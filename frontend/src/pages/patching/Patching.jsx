@@ -9,7 +9,7 @@ import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
-import { ScheduleTab, WindowRunsTab, ServerPolicyTab, MODE_LABEL, fmtWhen } from './PatchSchedule';
+import { ScheduleTab, RunsTab, ServerPolicyTab, ACTION_LABEL, relTime } from './PatchSchedule';
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
 
@@ -366,7 +366,7 @@ function ServerPanel({ server, eff, tenantId, onClose, canManage, isSuperadmin, 
         )}
 
         {tab === 'policy' && eff && (
-          <ServerPolicyTab tenantId={tenantId} eff={eff} canManage={canManage} isSuperadmin={isSuperadmin} onSaved={onPolicySaved} />
+          <ServerPolicyTab tenantId={tenantId} eff={eff} canManage={canManage} onSaved={onPolicySaved} />
         )}
 
         {tab === 'history' && !viewRun && (
@@ -487,13 +487,13 @@ export default function Patching() {
       </div>
 
       <div className="flex gap-1 border-b border-gray-800">
-        {[['servers', 'Serveri'], ['schedule', 'Raspored'], ['windowruns', 'Izvršavanja prozora']].map(([k, l]) => (
+        {[['servers', 'Serveri'], ['schedule', 'Zakazano'], ['runs', 'Izvršavanja']].map(([k, l]) => (
           <button key={k} onClick={() => setPageTab(k)}
             className={`px-3 py-2 text-sm border-b-2 -mb-px ${pageTab === k ? 'border-brand-500 text-gray-100' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
       </div>
-      {pageTab === 'schedule' && <ScheduleTab tenantId={tenantId} canManage={canManage} isSuperadmin={isSuperadmin} onChanged={load} />}
-      {pageTab === 'windowruns' && <WindowRunsTab tenantId={tenantId} />}
+      {pageTab === 'schedule' && <ScheduleTab tenantId={tenantId} servers={servers} canManage={canManage} isSuperadmin={isSuperadmin} onChanged={load} />}
+      {pageTab === 'runs' && <RunsTab tenantId={tenantId} />}
       {pageTab === 'servers' && <>
       {msg && <Alert type={msg.type} message={msg.text} onClose={() => setMsg(null)} />}
       {isSuperadmin && pending.length > 0 && (
@@ -534,13 +534,16 @@ export default function Patching() {
                     : <span className="text-gray-600 text-xs">—</span>}</td>
                   <td className="py-2.5 px-3 text-xs">{(() => {
                     const e = eff[s.id];
-                    if (!e || e.mode === 'off') return <span className="text-gray-600">{e ? 'isključeno' : '—'}</span>;
+                    if (!e) return <span className="text-gray-600">—</span>;
+                    if (e.scope === 'off') return <span className="text-gray-500">isključeno</span>;
+                    const n = e.schedules[0];
+                    if (!n) return <span className="text-gray-600">{e.scope === 'own' ? 'sopstvena (nema aktivne)' : 'nema politike'}</span>;
                     return (
-                      <div title={e.mode_inherited ? 'nasleđeno od tenanta' : 'podešeno za server'}>
-                        <span className={e.approval_blocked ? 'text-purple-300' : e.mode.startsWith('auto') ? 'text-green-400' : 'text-gray-300'}>
-                          {MODE_LABEL[e.mode]}{e.approval_blocked ? ' → samo provera' : ''}{!e.mode_inherited && ' *'}
+                      <div title={e.schedules.map(x => `${x.name}: ${ACTION_LABEL[x.action]}`).join('\n')}>
+                        <span className={n.blocked ? 'text-purple-300' : n.action === 'check_only' ? 'text-gray-300' : 'text-green-400'}>
+                          {n.name}{n.blocked ? ' (samo provera)' : ''}{e.scope === 'own' ? ' *' : ''}
                         </span>
-                        <div className="text-gray-500">{e.window_name ? `${e.window_name} · ${fmtWhen(e.next_window)}` : 'nema prozora'}</div>
+                        <div className="text-gray-500">{relTime(n.next)}{e.schedules.length > 1 ? ` · +${e.schedules.length - 1}` : ''}</div>
                       </div>
                     );
                   })()}</td>

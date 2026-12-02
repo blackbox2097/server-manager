@@ -99,10 +99,18 @@ async def execute_script(tid: str, body: ExecReq, user=Depends(get_current_user)
             timeout_override = row["timeout_sec"]
     if not content or not content.strip():
         raise HTTPException(400, "Sadrzaj skripte je prazan")
+    # PATCHING_SCHED_V2: skripte imaju prioritet i ne cekaju -- samo upozorenje ako na
+    # nekom serveru upravo traje azuriranje ili restart iz patchinga
+    busy = await fetch(
+        """SELECT DISTINCT s.name FROM patch_runs pr JOIN servers s ON s.id = pr.server_id
+           WHERE pr.server_id = ANY($1::uuid[]) AND (pr.status='running' OR pr.reboot_status='rebooting')""",
+        body.serverIds)
+    warning = (f"Na serveru {', '.join(r['name'] for r in busy)} je u toku ažuriranje (patching) -- "
+               "skripta je pokrenuta, ali proveri da ne koristi apt/dnf ili restart.") if busy else None
     try:
         eid = await run(tid, body.serverIds, content, name, body.scriptId, user["id"],
                        started_by_username=user.get("username"), timeout_override=timeout_override)
-        return {"executionId": eid, "message": f"Pokrenuto na {len(body.serverIds)} servera"}
+        return {"executionId": eid, "message": f"Pokrenuto na {len(body.serverIds)} servera", "warning": warning}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:

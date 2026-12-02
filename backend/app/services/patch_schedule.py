@@ -1,17 +1,24 @@
 # app/services/patch_schedule.py
-# PATCHING_SCHED_V1 (2.12.2026): zakazani patching.
-# - prozori odrzavanja (nedeljno / N-ti dan u mesecu), vreme u lokalnoj zoni servera aplikacije
-# - politika po tenantu, server je moze pregaziti (NULL = nasledjuje)
-# - u prozoru: provera -> primena po politici -> restart (ako je ukljucen i ima vremena u prozoru)
-# - najvise max_parallel servera istovremeno; nova primena ne pocinje ako do kraja prozora ostaje < 30 min
-# - na serverima sa odobrenjem automatika vazi samo ako je politiku postavio superadmin
-# - propusten prozor se ne nadoknadjuje; dnevna provera (bez primene) po tenantu
-# - zbirni mejl posle svakog prozora (primaoci alarma tenanta, glavni prekidac alerts_enabled)
+# PATCHING_SCHED_V2 (2.12.2026): zakazani patching -- politike sa cron rasporedom.
+# Forma i ponasanje kao "Zakazano" za skripte (APScheduler posao po politici, "Pokreni odmah",
+# pauza), plus: trajanje, sta radi (samo provera / primeni bezbednosna / primeni sva), restart,
+# pauziranje updatera, paralelno, obuhvat (svi serveri tenanta ili jedan server).
+# - politika servera potpuno zamenjuje politike tenanta za taj server; server moze biti iskljucen
+# - izvrsavanja jednog tenanta idu jedno za drugim, hronoloski; ako je izvrsavanje cekalo dok mu
+#   nije isteklo trajanje -- preskace se
+# - PRIORITET SKRIPTI (po serveru): dok na serveru radi izvrsavanje skripte -- patching ceka;
+#   ako je za server zakazana skripta u narednih 30 min -- primena i restart cekaju da ona prodje
+# - nova primena ne pocinje ako do kraja ostaje < 30 min, restart ne posle kraja
+# - na serverima sa odobrenjem automatska primena vazi samo ako je politiku sacuvao superadmin
+# - propusteno izvrsavanje se ne nadoknadjuje (misfire 10 min); mejl: alarm kad nesto ne uspe / uvek
 import asyncio
 import logging
-from datetime import datetime, timedelta, date, time as dtime
+import re
+from datetime import datetime, timedelta
 
 import asyncpg
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.jobstores.base import JobLookupError
 
 from app.database import fetch, fetchrow, execute
 from app.services import patching as svc
@@ -19,124 +26,215 @@ from app.services.bgtasks import create_bg_task
 
 logger = logging.getLogger(__name__)
 
-MODES = ("off", "check_only", "auto_security", "auto_all")
-MODE_LABEL = {"off": "Isključeno", "check_only": "Samo provera",
-              "auto_security": "Automatski: bezbednosna", "auto_all": "Automatski: sva"}
-START_GRACE_MIN = 10          # prozor se pokrece ako je tick zakasnio najvise ovoliko
-NO_NEW_APPLY_MIN = 30         # nova primena ne pocinje ako do kraja prozora ostaje manje
-NO_REBOOT_MIN = 5             # restart ne pocinje ako do kraja prozora ostaje manje
-DAILY_GRACE_MIN = 60
-_running_windows: set[str] = set()
+ACTIONS = ("check_only", "auto_security", "auto_all")
+ACTION_LABEL = {"check_only": "Samo provera", "auto_security": "Primeni bezbednosna", "auto_all": "Primeni sva"}
+MISFIRE_SEC = 600             # izvrsavanje se pokrece ako je zakasnilo najvise 10 min
+NO_NEW_APPLY_MIN = 30         # nova primena ne pocinje ako do kraja ostaje manje
+NO_REBOOT_MIN = 5             # restart ne pocinje ako do kraja ostaje manje
+SCRIPT_LOOKAHEAD_MIN = 30     # zakazana skripta u narednih N min ima prednost pred primenom/restartom
+SCRIPT_WAIT_POLL_SEC = 30
+_running: set[str] = set()
+_tenant_locks: dict[str, asyncio.Lock] = {}
+
+
+def _scheduler():
+    from app.services.monitor import scheduler
+    return scheduler
 
 
 def _tz():
-    from app.services.monitor import scheduler
-    return scheduler.timezone
+    return _scheduler().timezone
 
 
 def now_local() -> datetime:
     return datetime.now(_tz())
 
 
-# ── termini prozora ───────────────────────────────────────────────────────────
-def _matches(w: dict, d: date) -> bool:
-    wd = d.isoweekday()
-    if w["recurrence"] == "weekly":
-        return wd in (w["weekdays"] or [])
-    if w.get("month_weekday") != wd or not w.get("month_week"):
-        return False
-    if w["month_week"] == 5:   # poslednji takav dan u mesecu
-        return (d + timedelta(days=7)).month != d.month
-    return (d.day - 1) // 7 + 1 == w["month_week"]
+def _lock(tid: str) -> asyncio.Lock:
+    if tid not in _tenant_locks:
+        _tenant_locks[tid] = asyncio.Lock()
+    return _tenant_locks[tid]
 
 
-def _occ(w: dict, d: date) -> datetime:
-    st = w["start_time"] if isinstance(w["start_time"], dtime) else dtime.fromisoformat(str(w["start_time"]))
-    return datetime.combine(d, st).replace(tzinfo=_tz())
+# ── cron (standardnih 5 polja + "2nd-wed" / "last-sat" u polju dana u mesecu) ──
+_NTH = re.compile(r"^(1st|2nd|3rd|4th|5th|last)-(mon|tue|wed|thu|fri|sat|sun)$", re.I)
 
 
-def next_occurrence(w: dict, after: datetime | None = None) -> datetime | None:
-    after = after or now_local()
-    d = after.date()
-    for i in range(0, 400):
-        day = d + timedelta(days=i)
-        if _matches(w, day):
-            o = _occ(w, day)
-            if o > after:
-                return o
-    return None
+def make_trigger(expr: str) -> CronTrigger:
+    parts = (expr or "").split()
+    if len(parts) != 5:
+        raise ValueError("Cron izraz mora imati 5 polja: minut sat dan-u-mesecu mesec dan-u-nedelji")
+    minute, hour, day, month, dow = parts
+    m = _NTH.match(day)
+    try:
+        if m:   # APScheduler razume "2nd wed", "last sat"
+            return CronTrigger(minute=minute, hour=hour, day=f"{m.group(1).lower()} {m.group(2).lower()}",
+                               month=month, day_of_week=dow, timezone=_tz())
+        return CronTrigger.from_crontab(expr, timezone=_tz())
+    except ValueError as e:
+        raise ValueError(f"Neispravan cron izraz: {e}")
 
 
-def describe(w: dict) -> str:
-    names = ["", "pon", "uto", "sre", "čet", "pet", "sub", "ned"]
-    t = str(w["start_time"])[:5]
-    if w["recurrence"] == "weekly":
-        days = ", ".join(names[d] for d in sorted(w["weekdays"] or []))
-        rec = f"svake nedelje: {days}"
+def next_run(expr: str, after: datetime | None = None) -> datetime | None:
+    try:
+        return make_trigger(expr).get_next_fire_time(None, after or now_local())
+    except ValueError:
+        return None
+
+
+def _job_id(pid: str) -> str:
+    return f"patch_{pid}"
+
+
+def register(p: dict):
+    if not p["active"]:
+        unregister(str(p["id"]))
+        return
+    _scheduler().add_job(_fire, trigger=make_trigger(p["cron_expression"]), args=[str(p["id"])],
+                         id=_job_id(str(p["id"])), replace_existing=True, misfire_grace_time=MISFIRE_SEC)
+
+
+def unregister(pid: str):
+    try:
+        _scheduler().remove_job(_job_id(pid))
+    except JobLookupError:
+        pass
+
+
+def get_next(pid: str):
+    j = _scheduler().get_job(_job_id(pid))
+    return j.next_run_time if j else None
+
+
+async def load_all():
+    n = 0
+    for r in await fetch("SELECT * FROM patch_schedules WHERE active"):
+        try:
+            register(dict(r)); n += 1
+        except Exception as e:
+            logger.error(f"patch politika {r['id']}: {e}")
+    logger.info(f"Zakazani patching: {n} aktivnih politika")
+
+
+async def _fire(pid: str):
+    """APScheduler: zakazano vreme politike."""
+    occ = now_local().replace(second=0, microsecond=0)
+    await start_run(pid, occ, manual=False)
+
+
+async def start_run(pid: str, occ: datetime, manual: bool) -> str | None:
+    p = await fetchrow("""SELECT ps.*, s.name AS server_name FROM patch_schedules ps
+                          LEFT JOIN servers s ON s.id = ps.server_id WHERE ps.id=$1""", pid)
+    if not p or (not manual and not p["active"]):
+        return None
+    row = await fetchrow(
+        """INSERT INTO patch_schedule_runs (tenant_id, schedule_id, schedule_name, server_name, occurrence, ends_at, manual)
+           VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (schedule_id, occurrence) DO NOTHING RETURNING id""",
+        p["tenant_id"], p["id"], p["name"], p["server_name"], occ, occ + timedelta(minutes=p["duration_min"]), manual)
+    if not row:
+        return None
+    await execute("UPDATE patch_schedules SET last_run_at=NOW() WHERE id=$1", pid)
+    srid = str(row["id"])
+    create_bg_task(run_schedule(srid, str(p["tenant_id"])))
+    return srid
+
+
+# ── ko je obuhvacen ───────────────────────────────────────────────────────────
+async def servers_for(sched: dict) -> list[dict]:
+    """Politika servera -> taj server. Politika tenanta -> serveri tenanta koji nemaju
+    sopstvenu politiku. Iskljuceni serveri nikad."""
+    if sched["server_id"]:
+        rows = await fetch(
+            """SELECT id, name, patch_require_approval FROM servers
+               WHERE id=$1 AND active AND NOT patch_automation_off AND os_type = ANY($2::text[])""",
+            sched["server_id"], list(svc.PATCHABLE_OS))
     else:
-        full = ["", "ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota", "nedelja"]
-        wd = w.get("month_weekday") or 0
-        fem = wd in (3, 6, 7)   # sreda, subota, nedelja
-        nth = {1: ("prvi", "prva"), 2: ("drugi", "druga"), 3: ("treći", "treća"), 4: ("četvrti", "četvrta"),
-               5: ("poslednji", "poslednja")}.get(w.get("month_week"), ("?", "?"))[1 if fem else 0]
-        rec = f"{nth} {full[wd] if wd else '?'} u mesecu"
-    h, m = divmod(w["duration_min"], 60)
-    dur = f"{h} h" + (f" {m} min" if m else "") if h else f"{m} min"
-    return f"{rec} u {t}, traje {dur}"
+        rows = await fetch(
+            """SELECT s.id, s.name, s.patch_require_approval FROM servers s
+               WHERE s.tenant_id=$1 AND s.active AND NOT s.patch_automation_off AND s.os_type = ANY($2::text[])
+                 AND NOT EXISTS (SELECT 1 FROM patch_schedules ps WHERE ps.server_id = s.id)
+               ORDER BY s.name""", sched["tenant_id"], list(svc.PATCHABLE_OS))
+    return [dict(r) for r in rows]
 
 
-# ── efektivna politika ────────────────────────────────────────────────────────
-async def effective_policies(tenant_id: str) -> list[dict]:
-    """Za svaki server tenanta koji moze da se patchuje: efektivna politika i odakle dolazi."""
-    pol = await fetchrow("SELECT * FROM patch_policies WHERE tenant_id=$1", tenant_id)
-    pol = dict(pol) if pol else {"mode": "off", "window_id": None, "auto_reboot": False,
-                                 "pause_updaters": False, "set_by_superadmin": False}
-    default_w = await fetchrow("SELECT id FROM patch_windows WHERE tenant_id=$1 AND is_default AND active", tenant_id)
-    windows = {str(r["id"]): dict(r) for r in await fetch(
-        "SELECT * FROM patch_windows WHERE tenant_id=$1 AND active", tenant_id)}
+def _blocked(sched: dict, srv: dict) -> bool:
+    return bool(srv["patch_require_approval"] and sched["action"] != "check_only" and not sched["set_by_superadmin"])
+
+
+async def effective(tenant_id: str) -> list[dict]:
+    """Po serveru: koje politike vaze (tenanta / sopstvene / iskljuceno) i sledece izvrsavanje."""
+    scheds = [dict(r) for r in await fetch("SELECT * FROM patch_schedules WHERE tenant_id=$1", tenant_id)]
     rows = await fetch(
-        """SELECT id, name, os_type, patch_require_approval, patch_mode, patch_window_id,
-                  patch_auto_reboot, patch_pause_updaters, patch_policy_by_superadmin
-           FROM servers WHERE tenant_id=$1 AND active=true AND os_type = ANY($2::text[])""",
-        tenant_id, list(svc.PATCHABLE_OS))
+        """SELECT id, name, patch_automation_off, patch_require_approval FROM servers
+           WHERE tenant_id=$1 AND active AND os_type = ANY($2::text[])""", tenant_id, list(svc.PATCHABLE_OS))
     out = []
     for s in rows:
-        mode_own = s["patch_mode"] is not None
-        mode = s["patch_mode"] if mode_own else pol["mode"]
-        by_sa = s["patch_policy_by_superadmin"] if mode_own else pol["set_by_superadmin"]
-        wid = s["patch_window_id"] or pol.get("window_id") or (default_w["id"] if default_w else None)
-        wid = str(wid) if wid else None
-        w = windows.get(wid) if wid else None
-        blocked = bool(s["patch_require_approval"] and mode in ("auto_security", "auto_all") and not by_sa)
-        out.append({
-            "server_id": str(s["id"]), "server_name": s["name"], "os_type": s["os_type"],
-            "mode": mode, "mode_inherited": not mode_own,
-            "window_id": wid if w else None, "window_name": w["name"] if w else None,
-            "window_inherited": s["patch_window_id"] is None,
-            "next_window": next_occurrence(w).isoformat() if w and mode != "off" else None,
-            "auto_reboot": s["patch_auto_reboot"] if s["patch_auto_reboot"] is not None else pol["auto_reboot"],
-            "auto_reboot_inherited": s["patch_auto_reboot"] is None,
-            "pause_updaters": s["patch_pause_updaters"] if s["patch_pause_updaters"] is not None else pol["pause_updaters"],
-            "pause_updaters_inherited": s["patch_pause_updaters"] is None,
-            "require_approval": s["patch_require_approval"],
-            "approval_blocked": blocked,
-        })
+        own = [p for p in scheds if p["server_id"] == s["id"]]
+        scope = "off" if s["patch_automation_off"] else ("own" if own else "tenant")
+        mine = [] if scope == "off" else (own if own else [p for p in scheds if p["server_id"] is None])
+        items = []
+        for p in mine:
+            if not p["active"]:
+                continue
+            n = get_next(str(p["id"])) or next_run(p["cron_expression"])
+            items.append({"id": str(p["id"]), "name": p["name"], "action": p["action"],
+                          "auto_reboot": p["auto_reboot"], "next": n.isoformat() if n else None,
+                          "blocked": _blocked(p, dict(s))})
+        items.sort(key=lambda x: x["next"] or "9999")
+        out.append({"server_id": str(s["id"]), "server_name": s["name"], "scope": scope,
+                    "require_approval": s["patch_require_approval"], "schedules": items,
+                    "next": items[0]["next"] if items else None})
     return out
 
 
-# ── izvrsavanje prozora ───────────────────────────────────────────────────────
+# ── prioritet skripti ─────────────────────────────────────────────────────────
+async def _script_running(sid: str) -> str | None:
+    r = await fetchrow(
+        """SELECT e.script_name FROM execution_results er JOIN executions e ON e.id = er.execution_id
+           WHERE er.server_id=$1 AND er.status IN ('pending','running') AND e.status='running'
+           ORDER BY e.started_at DESC LIMIT 1""", sid)
+    return r["script_name"] if r else None
+
+
+async def _script_soon(sid: str, minutes: int) -> str | None:
+    from app.services.scheduler import get_next_run
+    limit = now_local() + timedelta(minutes=minutes)
+    for j in await fetch("SELECT id, name FROM scheduled_jobs WHERE active AND $1::uuid = ANY(server_ids)", sid):
+        nr = get_next_run(str(j["id"]))
+        if nr and nr <= limit:
+            return j["name"]
+    return None
+
+
+async def _yield_to_scripts(sid: str, ends: datetime, need_min: float, upcoming: bool) -> str | None:
+    """Ceka dok na serveru radi skripta (i, ako je upcoming, dok ne prodje skripta zakazana
+    u narednih 30 min). Vraca None kad sme da se nastavi, ili razlog ako je isteklo vreme."""
+    while True:
+        name = await _script_running(sid)
+        if not name and upcoming:
+            soon = await _script_soon(sid, SCRIPT_LOOKAHEAD_MIN)
+            if soon:
+                name = f"{soon} (zakazana uskoro)"
+        if not name:
+            return None
+        if _until_end(ends) < need_min:
+            return f"čekala se skripta „{name}“ dok nije isteklo trajanje"
+        await asyncio.sleep(SCRIPT_WAIT_POLL_SEC)
+
+
+# ── izvrsavanje ───────────────────────────────────────────────────────────────
 def _until_end(ends_at: datetime) -> float:
     return (ends_at - datetime.now(ends_at.tzinfo)).total_seconds() / 60
 
 
-async def _new_check(tid: str, sid: str, label: str, triggered_by: str, wrid: str | None) -> str | None:
+async def _new_check(tid: str, sid: str, label: str, srid: str) -> str | None:
     if await fetchrow("""SELECT 1 FROM patch_runs WHERE server_id=$1
-                         AND (reboot_status IN ('rebooting','pending_approval'))""", sid):
+                         AND reboot_status IN ('rebooting','pending_approval')""", sid):
         return None
     try:
         row = await fetchrow(
-            """INSERT INTO patch_runs (tenant_id, server_id, status, checked_by_name, triggered_by, window_run_id)
-               VALUES ($1, $2, 'checking', $3, $4, $5) RETURNING id""", tid, sid, label, triggered_by, wrid)
+            """INSERT INTO patch_runs (tenant_id, server_id, status, checked_by_name, triggered_by, schedule_run_id)
+               VALUES ($1, $2, 'checking', $3, 'schedule', $4) RETURNING id""", tid, sid, label, srid)
     except asyncpg.UniqueViolationError:
         return None
     await execute("""UPDATE patch_runs SET status='cancelled', completed_at=NOW()
@@ -146,14 +244,24 @@ async def _new_check(tid: str, sid: str, label: str, triggered_by: str, wrid: st
     return rid
 
 
-async def _server_in_window(wr: dict, pol: dict, label: str) -> dict:
-    sid, tid = pol["server_id"], str(wr["tenant_id"])
-    res = {"server": pol["server_name"], "serverId": sid, "result": "skipped", "note": None, "runId": None}
-    ends = wr["ends_at"]
-    if _until_end(ends) < NO_NEW_APPLY_MIN:
-        res["note"] = "prozor se zatvarao pre nego što je došao red na server"
+def _add(res: dict, text: str):
+    res["note"] = (res["note"] + "; " + text) if res.get("note") else text
+
+
+async def _one_server(sr: dict, sched: dict, srv: dict, label: str) -> dict:
+    sid, tid = str(srv["id"]), str(sr["tenant_id"])
+    res = {"server": srv["name"], "serverId": sid, "result": "skipped", "note": None, "runId": None}
+    ends = sr["ends_at"]
+    action = sched["action"]
+    blocked = _blocked(sched, srv)
+    if _until_end(ends) < 1:
+        res["note"] = "isteklo trajanje pre nego što je došao red na server"
         return res
-    rid = await _new_check(tid, sid, label, "schedule", str(wr["id"]))
+    why = await _yield_to_scripts(sid, ends, 1, upcoming=False)
+    if why:
+        res["note"] = why
+        return res
+    rid = await _new_check(tid, sid, label, str(sr["id"]))
     if not rid:
         res["note"] = "na serveru je već trajala provera, ažuriranje ili restart"
         return res
@@ -164,19 +272,16 @@ async def _server_in_window(wr: dict, pol: dict, label: str) -> dict:
         res.update(result="failed", note=f"provera nije uspela: {run['error'] or ''}"[:300])
         return res
     pkgs = run["packages"] or []
-    mode = pol["mode"]
-    do_reboot = pol["auto_reboot"] and mode in ("auto_security", "auto_all")   # "samo provera" ne menja nista
+    sec_count = sum(1 for p in pkgs if p.get("security"))
     if run["status"] == "up_to_date":
-        res.update(result="up_to_date", note=None)
-    elif mode == "check_only":
-        res.update(result="checked", note=f"{len(pkgs)} ažuriranja (samo provera)")
-        return res
-    elif pol["approval_blocked"]:
-        res.update(result="checked", note=f"{len(pkgs)} ažuriranja -- automatiku na ovom serveru mora da uključi superadmin")
-        return res
+        res["result"] = "up_to_date"
+    elif action == "check_only":
+        res.update(result="checked", note=f"{len(pkgs)} ažuriranja" + (f" ({sec_count} bezb.)" if sec_count else ""))
+    elif blocked:
+        res.update(result="checked", note=f"{len(pkgs)} ažuriranja -- automatsku primenu na ovom serveru mora da sačuva superadmin")
     else:
         selected = None
-        if mode == "auto_security":
+        if action == "auto_security":
             key = "id" if run["os_family"] == "windows" else "name"
             sec = [p[key] for p in pkgs if p.get("security")]
             if not sec:
@@ -184,15 +289,17 @@ async def _server_in_window(wr: dict, pol: dict, label: str) -> dict:
                 res.update(result="checked", note=f"{len(pkgs)} ažuriranja, {why} -- ništa nije primenjeno")
                 return res
             selected = sec if len(sec) < len(pkgs) else None
-        if _until_end(ends) < NO_NEW_APPLY_MIN:
-            res.update(result="checked", note=f"{len(pkgs)} ažuriranja -- prozor se zatvara, primena preskočena")
+        why = await _yield_to_scripts(sid, ends, NO_NEW_APPLY_MIN, upcoming=True)
+        if why or _until_end(ends) < NO_NEW_APPLY_MIN:
+            res.update(result="skipped", note=f"{len(pkgs)} ažuriranja -- primena preskočena: "
+                                              + (why or "trajanje ističe"))
             return res
         row = await fetchrow(
             """UPDATE patch_runs SET selected=$2, pause_updaters=$3, auto_reboot=false,
                       requested_by_name=$4, requested_at=NOW(), approved_by_name=$4,
                       status='running', started_at=NOW()
                WHERE id=$1 AND status='available' RETURNING id""",
-            rid, selected, bool(pol["pause_updaters"]) and run["os_family"] == "debian", label)
+            rid, selected, bool(sched["pause_updaters"]) and run["os_family"] == "debian", label)
         if not row:
             res["note"] = "stanje se promenilo pre primene"
             return res
@@ -204,201 +311,165 @@ async def _server_in_window(wr: dict, pol: dict, label: str) -> dict:
             res.update(result="failed", note=(run.get("error") or "ažuriranje nije uspelo")[:300])
             return res
         res.update(result="updated", note=f"{n} paketa")
-    # restart: posle uspesne primene ili kad provera kaze da vec treba
+    # restart: samo kod politika koje primenjuju, u okviru trajanja, posle skripti
     run = dict(await fetchrow("SELECT * FROM patch_runs WHERE id=$1", rid))
     if run.get("reboot_required"):
-        if not do_reboot:
-            res["note"] = ((res["note"] + "; ") if res["note"] else "") + "treba restart"
-            res["rebootRequired"] = True
-        elif pol["approval_blocked"]:
-            res["note"] = ((res["note"] + "; ") if res["note"] else "") + "treba restart (čeka superadmina)"
-            res["rebootRequired"] = True
-        elif _until_end(ends) < NO_REBOOT_MIN:
-            res["note"] = ((res["note"] + "; ") if res["note"] else "") + "treba restart -- prozor se zatvorio"
-            res["rebootRequired"] = True
+        if action == "check_only" or not sched["auto_reboot"]:
+            _add(res, "treba restart"); res["rebootRequired"] = True
+        elif blocked:
+            _add(res, "treba restart (čeka superadmina)"); res["rebootRequired"] = True
         else:
+            why = await _yield_to_scripts(sid, ends, NO_REBOOT_MIN, upcoming=True)
+            if why or _until_end(ends) < NO_REBOOT_MIN:
+                _add(res, "treba restart -- " + (why or "trajanje je isteklo")); res["rebootRequired"] = True
+                return res
             await execute("""UPDATE patch_runs SET reboot_status='rebooting', reboot_requested_by_name=$2,
                                     reboot_approved_by_name=$2, reboot_started_at=NOW() WHERE id=$1""", rid, label)
             await svc.run_reboot(rid)
             run = dict(await fetchrow("SELECT * FROM patch_runs WHERE id=$1", rid))
             if run.get("reboot_status") == "done":
-                res["note"] = ((res["note"] + "; ") if res["note"] else "") + f"restartovan ({run.get('reboot_downtime_sec')} s)"
+                _add(res, f"restartovan ({run.get('reboot_downtime_sec')} s)")
                 res["rebooted"] = True
                 if res["result"] == "up_to_date":
                     res["result"] = "rebooted"
             else:
-                res["note"] = ((res["note"] + "; ") if res["note"] else "") + f"restart nije uspeo: {run.get('reboot_error') or ''}"[:200]
+                _add(res, f"restart nije uspeo: {run.get('reboot_error') or ''}"[:200])
                 res["result"] = "failed"
     return res
 
 
-async def run_window(wrid: str):
-    if wrid in _running_windows:
+async def run_schedule(srid: str, tid: str):
+    if srid in _running:
         return
-    _running_windows.add(wrid)
-    wr = dict(await fetchrow("SELECT * FROM patch_window_runs WHERE id=$1", wrid))
-    results = []
+    _running.add(srid)
+    results: list[dict] = []
     try:
-        w = await fetchrow("SELECT * FROM patch_windows WHERE id=$1", wr["window_id"])
-        if not w:
-            return
-        label = f"zakazano: {wr['window_name']}"
-        pols = [p for p in await effective_policies(str(wr["tenant_id"]))
-                if p["window_id"] == str(wr["window_id"]) and p["mode"] != "off"]
-        logger.info(f"Patch prozor '{wr['window_name']}' ({wrid}): {len(pols)} servera, paralelno {w['max_parallel']}")
-        sem = asyncio.Semaphore(w["max_parallel"])
+        # izvrsavanja jednog tenanta idu jedno za drugim, redom kojim su zakazana --
+        # zakljucavanje je PRVI await, da red ostane hronoloski
+        async with _lock(tid):
+            sr = dict(await fetchrow("SELECT * FROM patch_schedule_runs WHERE id=$1", srid))
+            sched = await fetchrow("SELECT * FROM patch_schedules WHERE id=$1", sr["schedule_id"])
+            if not sched:
+                await execute("UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW() WHERE id=$1", srid)
+                return
+            sched = dict(sched)
+            if _until_end(sr["ends_at"]) < 1:
+                await execute("""UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW(),
+                                   summary=$2 WHERE id=$1""", srid,
+                              [{"server": "—", "result": "skipped",
+                                "note": "čekalo je prethodno izvršavanje dok nije isteklo trajanje"}])
+                return
+            await execute("UPDATE patch_schedule_runs SET status='running', started_at=NOW() WHERE id=$1", srid)
+            label = f"zakazano: {sched['name']}"
+            servers = await servers_for(sched)
+            logger.info(f"Patch politika '{sched['name']}' ({srid}): {len(servers)} servera, paralelno {sched['max_parallel']}")
+            sem = asyncio.Semaphore(sched["max_parallel"])
 
-        async def one(p):
-            async with sem:
-                try:
-                    r = await _server_in_window(wr, p, label)
-                except Exception as e:
-                    logger.exception(f"patch prozor {wrid}, server {p['server_name']}")
-                    r = {"server": p["server_name"], "serverId": p["server_id"], "result": "failed", "note": str(e)[:300]}
-                results.append(r)
-                await execute("UPDATE patch_window_runs SET summary=$2 WHERE id=$1", wrid, results)
+            async def one(srv):
+                async with sem:
+                    try:
+                        r = await _one_server(sr, sched, srv, label)
+                    except Exception as e:
+                        logger.exception(f"patch politika {srid}, server {srv['name']}")
+                        r = {"server": srv["name"], "serverId": str(srv["id"]), "result": "failed", "note": str(e)[:300]}
+                    results.append(r)
+                    await execute("UPDATE patch_schedule_runs SET summary=$2 WHERE id=$1", srid, results)
 
-        await asyncio.gather(*(one(p) for p in pols))
-        await execute("UPDATE patch_window_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
-                      wrid, results)
+            await asyncio.gather(*(one(s) for s in servers))
+            await execute("UPDATE patch_schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
+                          srid, results)
     except Exception as e:
-        logger.exception(f"patch prozor {wrid}")
-        await execute("UPDATE patch_window_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
-                      wrid, results + [{"server": "—", "result": "failed", "note": f"greška prozora: {e}"[:300]}])
+        logger.exception(f"patch politika {srid}")
+        await execute("UPDATE patch_schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
+                      srid, results + [{"server": "—", "result": "failed", "note": f"greška: {e}"[:300]}])
     finally:
-        _running_windows.discard(wrid)
+        _running.discard(srid)
         try:
-            await send_window_summary(wrid)
+            await send_summary(srid)
         except Exception as e:
-            logger.warning(f"patch prozor {wrid}: mejl nije poslat: {e}")
+            logger.warning(f"patch politika {srid}: mejl nije poslat: {e}")
 
 
-# ── zbirni mejl ───────────────────────────────────────────────────────────────
+# ── mejl (kao kod zakazanih skripti: alarm kad nesto ne uspe / uvek izvestaj) ──
 RESULT_LABEL = {"updated": ("Ažurirano", "#22c55e"), "rebooted": ("Restartovan", "#22c55e"),
                 "up_to_date": ("Ažurno", "#22c55e"), "checked": ("Provereno", "#eab308"),
                 "failed": ("Greška", "#ef4444"), "skipped": ("Preskočeno", "#9ca3af")}
 
 
-async def send_window_summary(wrid: str):
+async def send_summary(srid: str):
     from app.services.notify import send_email, get_recipients
-    wr = await fetchrow(
-        """SELECT wr.*, t.name AS tenant_name, t.alerts_enabled FROM patch_window_runs wr
-           JOIN tenants t ON t.id = wr.tenant_id WHERE wr.id=$1""", wrid)
-    if not wr or wr["emailed"] or not wr["alerts_enabled"]:
+    sr = await fetchrow(
+        """SELECT sr.*, t.name AS tenant_name, t.alerts_enabled, ps.notify_on_failure, ps.notify_always
+           FROM patch_schedule_runs sr JOIN tenants t ON t.id = sr.tenant_id
+           LEFT JOIN patch_schedules ps ON ps.id = sr.schedule_id WHERE sr.id=$1""", srid)
+    if not sr or sr["emailed"] or not sr["alerts_enabled"]:
         return
-    res = wr["summary"] or []
-    recipients = await get_recipients(str(wr["tenant_id"]))
+    res = sr["summary"] or []
+    problem = sr["status"] in ("interrupted", "skipped") or any(
+        r.get("result") in ("failed", "skipped") for r in res)
+    if not (sr["notify_always"] or (sr["notify_on_failure"] and problem)):
+        return
+    recipients = await get_recipients(str(sr["tenant_id"]))
     if not recipients or not res:
-        await execute("UPDATE patch_window_runs SET emailed=true WHERE id=$1", wrid)
+        await execute("UPDATE patch_schedule_runs SET emailed=true WHERE id=$1", srid)
         return
     cnt = {k: sum(1 for r in res if r.get("result") == k) for k in RESULT_LABEL}
     reboot_left = sum(1 for r in res if r.get("rebootRequired"))
     parts = []
     if cnt["updated"] + cnt["rebooted"]: parts.append(f"{cnt['updated'] + cnt['rebooted']} ažurirano")
+    if cnt["checked"]: parts.append(f"{cnt['checked']} ima ažuriranja")
     if cnt["failed"]: parts.append(f"{cnt['failed']} greška")
+    if cnt["skipped"]: parts.append(f"{cnt['skipped']} preskočeno")
     if reboot_left: parts.append(f"{reboot_left} treba restart")
-    if not parts: parts.append("bez promena")
-    interrupted = wr["status"] == "interrupted"
-    subject = (f"[Server Manager] [{wr['tenant_name']}] Patching: {wr['window_name']} — "
-               + (" · ".join(parts)) + (" (prekinuto)" if interrupted else ""))
-    order = ["failed", "updated", "rebooted", "checked", "up_to_date", "skipped"]
+    if not parts: parts.append("sve ažurno")
+    subject = (f"[Server Manager] [{sr['tenant_name']}] Patching: {sr['schedule_name']} — " + " · ".join(parts)
+               + {"interrupted": " (prekinuto)", "skipped": " (preskočeno)"}.get(sr["status"], ""))
+    order = ["failed", "skipped", "updated", "rebooted", "checked", "up_to_date"]
     rows = ""
-    for r in sorted(res, key=lambda r: (order.index(r.get("result", "skipped")) if r.get("result") in order else 9, r.get("server", ""))):
+    for r in sorted(res, key=lambda r: (order.index(r["result"]) if r.get("result") in order else 9, r.get("server", ""))):
         lbl, col = RESULT_LABEL.get(r.get("result"), (r.get("result"), "#9ca3af"))
         rows += (f'<tr><td style="padding:4px 8px;border-bottom:1px solid #eee;">{r.get("server")}</td>'
                  f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:{col};font-weight:600;">{lbl}</td>'
                  f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:#555;">{r.get("note") or ""}</td></tr>')
-    start = wr["started_at"].astimezone(_tz()).strftime("%d.%m.%Y %H:%M")
-    end = (wr["finished_at"] or datetime.now(_tz())).astimezone(_tz()).strftime("%H:%M")
+    start = (sr["started_at"] or sr["occurrence"]).astimezone(_tz()).strftime("%d.%m.%Y %H:%M")
+    end = (sr["finished_at"] or datetime.now(_tz())).astimezone(_tz()).strftime("%H:%M")
     body = f"""
     <div style="font-family:-apple-system,sans-serif;max-width:640px;">
-      <h2 style="color:#374151;">Patching — {wr['window_name']}</h2>
-      <p style="font-size:14px;color:#555;">{start} – {end}{' · <b style="color:#ef4444">prozor je prekinut restartom aplikacije</b>' if interrupted else ''}</p>
+      <h2 style="color:#374151;">Patching — {sr['schedule_name']}{(' (' + sr['server_name'] + ')') if sr['server_name'] else ''}</h2>
+      <p style="font-size:14px;color:#555;">{start} – {end}{' · ručno pokrenuto' if sr['manual'] else ''}</p>
       <table style="border-collapse:collapse;font-size:13px;width:100%;">
         <tr style="text-align:left;color:#888;"><th style="padding:4px 8px;">Server</th><th style="padding:4px 8px;">Rezultat</th><th style="padding:4px 8px;">Detalji</th></tr>
         {rows}
       </table>
-      <p style="color:#888;font-size:12px;margin-top:20px;">Server Manager — zakazani patching. Detalji i izlaz: Patching → Izvršavanja prozora.</p>
+      <p style="color:#888;font-size:12px;margin-top:20px;">Server Manager — zakazani patching. Detalji i izlaz: Patching → Izvršavanja.</p>
     </div>"""
     if await send_email(recipients, subject, body):
-        await execute("UPDATE patch_window_runs SET emailed=true WHERE id=$1", wrid)
-
-
-# ── tick (svakog minuta) ──────────────────────────────────────────────────────
-async def _daily_checks(now: datetime):
-    for p in await fetch("SELECT * FROM patch_policies WHERE daily_check"):
-        at = datetime.combine(now.date(), p["daily_check_time"]).replace(tzinfo=_tz())
-        if not (at <= now < at + timedelta(minutes=DAILY_GRACE_MIN)):
-            continue
-        row = await fetchrow("""UPDATE patch_policies SET last_daily_check=$2
-                                WHERE tenant_id=$1 AND last_daily_check IS DISTINCT FROM $2 RETURNING tenant_id""",
-                             p["tenant_id"], now.date())
-        if row:
-            create_bg_task(_daily_check_tenant(str(p["tenant_id"])))
-
-
-async def _daily_check_tenant(tid: str):
-    pols = [p for p in await effective_policies(tid) if p["mode"] != "off"]
-    sem = asyncio.Semaphore(5)
-
-    async def one(p):
-        async with sem:
-            last = await fetchrow("SELECT status FROM patch_runs WHERE server_id=$1 ORDER BY created_at DESC LIMIT 1",
-                                  p["server_id"])
-            if last and last["status"] in ("pending_approval", "checking", "running"):
-                return   # ne gazi zahtev koji ceka odobrenje i ne dira ono sto traje
-            rid = await _new_check(tid, p["server_id"], "dnevna provera", "daily_check", None)
-            if rid:
-                await svc.run_check(rid)
-
-    await asyncio.gather(*(one(p) for p in pols), return_exceptions=True)
-
-
-async def tick():
-    try:
-        now = now_local()
-        for w in await fetch("SELECT * FROM patch_windows WHERE active"):
-            w = dict(w)
-            for d in (now.date(), now.date() - timedelta(days=1)):
-                if not _matches(w, d):
-                    continue
-                occ = _occ(w, d)
-                if occ <= now < occ + timedelta(minutes=START_GRACE_MIN):
-                    row = await fetchrow(
-                        """INSERT INTO patch_window_runs (tenant_id, window_id, window_name, occurrence, ends_at)
-                           VALUES ($1, $2, $3, $4, $5) ON CONFLICT (window_id, occurrence) DO NOTHING RETURNING id""",
-                        w["tenant_id"], w["id"], w["name"], occ, occ + timedelta(minutes=w["duration_min"]))
-                    if row:
-                        create_bg_task(run_window(str(row["id"])))
-        await _daily_checks(now)
-    except Exception as e:
-        logger.error(f"patch tick: {e}")
-
-
-def start():
-    from app.services.monitor import scheduler
-    scheduler.add_job(tick, "cron", second=5, id="patch_schedule_tick", replace_existing=True,
-                      misfire_grace_time=50, coalesce=True, max_instances=1)
-    logger.info("Zakazani patching: tick svakog minuta")
+        await execute("UPDATE patch_schedule_runs SET emailed=true WHERE id=$1", srid)
 
 
 async def recover():
-    """Prozor koji je trajao kad je aplikacija restartovana: pojedinacna azuriranja/restarti
-    nastavljaju sami (patching.recover), a prozor se zatvara kao prekinut i salje se mejl."""
+    """Izvrsavanja koja su trajala/cekala kad je aplikacija restartovana: pojedinacna
+    azuriranja i restarti nastavljaju sami (patching.recover); izvrsavanje politike se
+    zatvara kao prekinuto (ili preskoceno ako nije ni pocelo) i salje se mejl."""
     try:
-        for r in await fetch("SELECT id FROM patch_window_runs WHERE status='running'"):
-            wrid = str(r["id"])
-            runs = await fetch(
-                """SELECT pr.id, pr.status, pr.reboot_status, s.name FROM patch_runs pr
-                   JOIN servers s ON s.id = pr.server_id WHERE pr.window_run_id=$1""", wrid)
-            summary = [{"server": x["name"], "runId": str(x["id"]),
-                        "result": {"completed": "updated", "up_to_date": "up_to_date", "available": "checked",
-                                   "failed": "failed", "check_failed": "failed"}.get(x["status"], "skipped"),
-                        "note": "prozor prekinut restartom aplikacije" + (
-                            " (ažuriranje nastavlja na serveru)" if x["status"] == "running" else "")}
-                       for x in runs]
-            await execute("UPDATE patch_window_runs SET status='interrupted', finished_at=NOW(), summary=$2 WHERE id=$1",
-                          wrid, summary)
-            create_bg_task(send_window_summary(wrid))
+        for r in await fetch("SELECT id, status FROM patch_schedule_runs WHERE status IN ('running','queued')"):
+            srid = str(r["id"])
+            if r["status"] == "queued":
+                await execute("""UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW(), summary=$2
+                                 WHERE id=$1""", srid,
+                              [{"server": "—", "result": "skipped", "note": "aplikacija je restartovana pre početka"}])
+            else:
+                runs = await fetch(
+                    """SELECT pr.id, pr.status, s.name FROM patch_runs pr
+                       JOIN servers s ON s.id = pr.server_id WHERE pr.schedule_run_id=$1""", srid)
+                summary = [{"server": x["name"], "runId": str(x["id"]),
+                            "result": {"completed": "updated", "up_to_date": "up_to_date", "available": "checked",
+                                       "failed": "failed", "check_failed": "failed"}.get(x["status"], "skipped"),
+                            "note": "prekinuto restartom aplikacije" + (
+                                " (ažuriranje nastavlja na serveru)" if x["status"] == "running" else "")}
+                           for x in runs]
+                await execute("""UPDATE patch_schedule_runs SET status='interrupted', finished_at=NOW(), summary=$2
+                                 WHERE id=$1""", srid, summary)
+            create_bg_task(send_summary(srid))
     except Exception as e:
         logger.error(f"patch schedule recover: {e}")

@@ -65,10 +65,10 @@ async def lifespan(app: FastAPI):
     # PATCHING_V1: azuriranja koja rade na serverima -- nastavi pracenje posle restarta
     from app.services.patching import recover as recover_patching
     await recover_patching()
-    # PATCHING_SCHED_V1: zakazani patching (prozori + dnevna provera)
+    # PATCHING_SCHED_V2: zakazani patching (politike sa cron rasporedom, kao zakazane skripte)
     from app.services import patch_schedule
     await patch_schedule.recover()
-    patch_schedule.start()
+    await patch_schedule.load_all()
     yield
     from app.services.monitor import scheduler
     if scheduler.running:

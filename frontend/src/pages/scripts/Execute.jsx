@@ -175,6 +175,7 @@ export default function Execute() {
   const [execId,   setExecId]   = useState(null);
   const [results,  setResults]  = useState({});
   const [error,    setError]    = useState('');
+  const [warning,  setWarning]  = useState('');   // PATCHING_SCHED_V2
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [timeoutMin, setTimeoutMin] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -259,7 +260,7 @@ export default function Execute() {
       setError('Maksimalno vreme izvršavanja mora biti između 1 i 60 minuta');
       return;
     }
-    setError(''); setRunning(true);
+    setError(''); setWarning(''); setRunning(true);
 
     // Inicijalizuj rezultate
     const initResults = {};
@@ -277,6 +278,7 @@ export default function Execute() {
         timeoutSec:    timeoutMinNum ? timeoutMinNum * 60 : null,
       });
       setExecId(data.executionId);
+      if (data.warning) setWarning(data.warning);
     } catch (err) {
       setError(err.response?.data?.error || 'Greška pri pokretanju');
       setRunning(false);
@@ -362,6 +364,7 @@ export default function Execute() {
           </div>
 
           {error && <Alert type="error" message={error} onClose={() => setError('')} />}
+          {warning && <Alert type="warning" message={warning} onClose={() => setWarning('')} />}
 
           {running ? (
             <div className="flex gap-2">

@@ -1135,76 +1135,85 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- ── PATCHING_SCHED_V1: zakazani patching (2.12.2026) ──
--- prozori odrzavanja po tenantu; vreme u lokalnoj zoni servera aplikacije
-CREATE TABLE IF NOT EXISTS patch_windows (
-    id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id      UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    name           TEXT        NOT NULL,
-    recurrence     TEXT        NOT NULL DEFAULT 'weekly' CHECK (recurrence IN ('weekly', 'monthly')),
-    weekdays       SMALLINT[]  NOT NULL DEFAULT '{}',   -- weekly: 1=pon .. 7=ned
-    month_week     SMALLINT,                           -- monthly: 1..4, 5 = poslednji
-    month_weekday  SMALLINT,                           -- monthly: 1=pon .. 7=ned
-    start_time     TIME        NOT NULL DEFAULT '02:00',
-    duration_min   INTEGER     NOT NULL DEFAULT 180 CHECK (duration_min BETWEEN 30 AND 1440),
-    max_parallel   INTEGER     NOT NULL DEFAULT 2 CHECK (max_parallel BETWEEN 1 AND 20),
-    is_default     BOOLEAN     NOT NULL DEFAULT false,
-    active         BOOLEAN     NOT NULL DEFAULT true,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS patch_windows_one_default ON patch_windows (tenant_id) WHERE is_default;
-GRANT SELECT, INSERT, UPDATE, DELETE ON patch_windows TO servermanager;
-
--- politika po tenantu; server moze da je pregazi (NULL = nasledjuje)
--- mode: off | check_only | auto_security | auto_all
-CREATE TABLE IF NOT EXISTS patch_policies (
-    tenant_id            UUID        PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
-    mode                 TEXT        NOT NULL DEFAULT 'off'
-                         CHECK (mode IN ('off', 'check_only', 'auto_security', 'auto_all')),
-    window_id            UUID        REFERENCES patch_windows(id) ON DELETE SET NULL,  -- NULL = podrazumevani
-    auto_reboot          BOOLEAN     NOT NULL DEFAULT false,
-    pause_updaters       BOOLEAN     NOT NULL DEFAULT false,
-    daily_check          BOOLEAN     NOT NULL DEFAULT false,
-    daily_check_time     TIME        NOT NULL DEFAULT '06:00',
-    last_daily_check     DATE,
-    set_by_superadmin    BOOLEAN     NOT NULL DEFAULT false,  -- automatika na serverima sa odobrenjem
-    updated_by_name      TEXT,
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-GRANT SELECT, INSERT, UPDATE, DELETE ON patch_policies TO servermanager;
-
-ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_mode           TEXT;
-ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_window_id      UUID REFERENCES patch_windows(id) ON DELETE SET NULL;
-ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_auto_reboot    BOOLEAN;
-ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_pause_updaters BOOLEAN;
-ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_policy_by_superadmin BOOLEAN NOT NULL DEFAULT false;
-DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'servers_patch_mode_check') THEN
-        ALTER TABLE servers ADD CONSTRAINT servers_patch_mode_check CHECK (
-            patch_mode IS NULL OR patch_mode IN ('off', 'check_only', 'auto_security', 'auto_all'));
+-- ── PATCHING_SCHED_V2: zakazani patching -- politike sa cron rasporedom (2.12.2026) ──
+-- zamenjuje SCHED_V1 (prozori + politika) iz istog dana -- ciscenje ako je V1 primenjen
+ALTER TABLE patch_runs DROP COLUMN IF EXISTS window_run_id;
+DROP TABLE IF EXISTS patch_window_runs;
+DROP TABLE IF EXISTS patch_policies;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_window_id;
+DROP TABLE IF EXISTS patch_windows;
+ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_patch_mode_check;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_mode;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_auto_reboot;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_pause_updaters;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_policy_by_superadmin;
+ALTER TABLE servers DROP CONSTRAINT IF EXISTS servers_patch_scope_check;
+ALTER TABLE servers DROP COLUMN IF EXISTS patch_scope;
+DO $$ BEGIN   -- probna verzija sa poljem "frequency" (nije izlazila van razvoja)
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'patch_schedules' AND column_name = 'frequency') THEN
+        ALTER TABLE patch_runs DROP COLUMN IF EXISTS schedule_run_id;
+        DROP TABLE IF EXISTS patch_schedule_runs;
+        DROP TABLE IF EXISTS patch_schedules;
     END IF;
 END $$;
 
--- jedno izvrsavanje prozora (za zbirni mejl i istoriju)
-CREATE TABLE IF NOT EXISTS patch_window_runs (
-    id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id      UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    window_id      UUID        REFERENCES patch_windows(id) ON DELETE SET NULL,
-    window_name    TEXT        NOT NULL,
-    occurrence     TIMESTAMPTZ NOT NULL,          -- planirani pocetak
-    ends_at        TIMESTAMPTZ NOT NULL,
-    status         TEXT        NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'interrupted')),
-    summary        JSONB,                         -- [{server, result, note, runId}]
-    emailed        BOOLEAN     NOT NULL DEFAULT false,
-    started_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    finished_at    TIMESTAMPTZ
+-- politika = cron raspored + trajanje + sta radi (forma kao "Zakazano" za skripte).
+-- server_id NULL = politika tenanta (svi serveri tenanta koji nemaju sopstvenu politiku);
+-- inace politika jednog servera -- tada potpuno zamenjuje politike tenanta za taj server.
+-- cron: standardnih 5 polja; dan u mesecu moze i "2nd-wed" / "last-sat" (N-ti dan u mesecu).
+CREATE TABLE IF NOT EXISTS patch_schedules (
+    id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id         UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    server_id         UUID        REFERENCES servers(id) ON DELETE CASCADE,
+    name              TEXT        NOT NULL,
+    cron_expression   TEXT        NOT NULL,
+    duration_min      INTEGER     NOT NULL DEFAULT 180 CHECK (duration_min BETWEEN 15 AND 1440),
+    action            TEXT        NOT NULL DEFAULT 'check_only'
+                      CHECK (action IN ('check_only', 'auto_security', 'auto_all')),
+    auto_reboot       BOOLEAN     NOT NULL DEFAULT false,
+    pause_updaters    BOOLEAN     NOT NULL DEFAULT false,
+    max_parallel      INTEGER     NOT NULL DEFAULT 2 CHECK (max_parallel BETWEEN 1 AND 20),
+    notify_on_failure BOOLEAN     NOT NULL DEFAULT true,
+    notify_always     BOOLEAN     NOT NULL DEFAULT false,
+    active            BOOLEAN     NOT NULL DEFAULT true,
+    set_by_superadmin BOOLEAN     NOT NULL DEFAULT false,  -- automatika na serverima sa odobrenjem
+    created_by        UUID        REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_name   TEXT,
+    last_run_at       TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS patch_window_runs_once ON patch_window_runs (window_id, occurrence);
-CREATE INDEX IF NOT EXISTS idx_patch_window_runs_tenant ON patch_window_runs (tenant_id, started_at DESC);
-GRANT SELECT, INSERT, UPDATE, DELETE ON patch_window_runs TO servermanager;
+CREATE INDEX IF NOT EXISTS idx_patch_schedules_tenant ON patch_schedules (tenant_id, server_id);
+GRANT SELECT, INSERT, UPDATE, DELETE ON patch_schedules TO servermanager;
 
-ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS window_run_id UUID REFERENCES patch_window_runs(id) ON DELETE SET NULL;
-ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS triggered_by  TEXT NOT NULL DEFAULT 'user';  -- user | schedule | daily_check
+-- server bez automatskog patchinga (ni tenantske ni sopstvene politike)
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_automation_off BOOLEAN NOT NULL DEFAULT false;
+
+-- jedno izvrsavanje politike (red po tenantu, hronoloski)
+CREATE TABLE IF NOT EXISTS patch_schedule_runs (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id     UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    schedule_id   UUID        REFERENCES patch_schedules(id) ON DELETE SET NULL,
+    schedule_name TEXT        NOT NULL,
+    server_name   TEXT,                           -- za politiku servera
+    occurrence    TIMESTAMPTZ NOT NULL,           -- planirani pocetak
+    ends_at       TIMESTAMPTZ NOT NULL,
+    manual        BOOLEAN     NOT NULL DEFAULT false,  -- "Pokreni odmah"
+    status        TEXT        NOT NULL DEFAULT 'queued'
+                  CHECK (status IN ('queued', 'running', 'done', 'interrupted', 'skipped')),
+    summary       JSONB,                          -- [{server, result, note, runId}]
+    emailed       BOOLEAN     NOT NULL DEFAULT false,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at    TIMESTAMPTZ,
+    finished_at   TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS patch_schedule_runs_once ON patch_schedule_runs (schedule_id, occurrence);
+CREATE INDEX IF NOT EXISTS idx_patch_schedule_runs_tenant ON patch_schedule_runs (tenant_id, occurrence DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON patch_schedule_runs TO servermanager;
+
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS schedule_run_id UUID REFERENCES patch_schedule_runs(id) ON DELETE SET NULL;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS triggered_by    TEXT NOT NULL DEFAULT 'user';  -- user | schedule
 SCHEMA
 
     # Superadmin lozinka — generisemo hash dinamicki
