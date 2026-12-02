@@ -44,6 +44,13 @@ map \$http_upgrade \$smp_connection {
     default upgrade;
     ''      '';
 }
+# WEBPROXY_CSP: proxy portovi su HTTP -- "upgrade-insecure-requests" iz CSP-a uredjaja
+# (npr. ESXi) bi browser prebacio na HTTPS (SSL_ERROR_RX_RECORD_TOO_LONG). Uklanja se
+# samo ta direktiva, ostatak CSP-a ostaje.
+map \$upstream_http_content_security_policy \$smp_csp {
+    "~*^(?<smp_a>.*?)upgrade-insecure-requests\s*;?(?<smp_b>.*)\$" "\$smp_a\$smp_b";
+    default \$upstream_http_content_security_policy;
+}
 server {
 ${LISTEN}
     server_name _;
@@ -99,6 +106,8 @@ ${LISTEN}
         proxy_redirect ~^https?://[^/]+\$ /;
         absolute_redirect off;
         proxy_hide_header Strict-Transport-Security;
+        proxy_hide_header Content-Security-Policy;
+        add_header        Content-Security-Policy \$smp_csp always;
 
         proxy_buffering         off;
         proxy_request_buffering off;
