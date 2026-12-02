@@ -10,6 +10,7 @@ import {
   Alert, Spinner, Empty, formatNetSpeed, exportToXlsx,
 } from '../../components/ui';
 import { getNetworkDeviceColumns, DEVICE_TYPES } from '../../utils/networkDeviceColumns';
+import { openWebProxy } from '../../utils/openWebProxy';
 
 function F({ label, children }) {
   return <div><label className="label">{label}</label>{children}</div>;
@@ -348,17 +349,11 @@ export default function NetworkDevices() {
   // dodeli port
   const handleWeb = async (device) => {
     setWebError('');
-    const win = window.open('', '_blank');
-    if (win) win.document.write('<p style="font-family:sans-serif">Otvaram web interfejs: ' + device.name.replace(/</g, '&lt;') + '...</p>');
     setWebOpening(device.id);
     try {
-      const { data } = await api.post(`/tenants/${tenantId}/network-devices/${device.id}/web`);
-      const url = `${window.location.protocol}//${window.location.hostname}:${data.port}/__smp_start?t=${encodeURIComponent(data.token)}`;
-      if (win) { win.opener = null; win.location.href = url; }
-      else setWebError('Browser je blokirao novi tab -- dozvoli popup prozore za Server Manager.');
-    } catch (err) {
-      if (win) win.close();
-      setWebError(`${device.name}: ${err.response?.data?.detail || 'web interfejs nije dostupan'}`);
+      await openWebProxy(`/tenants/${tenantId}/network-devices/${device.id}/web`, device.name);
+    } catch (e) {
+      setWebError(e.message);
     } finally {
       setWebOpening(null);
     }

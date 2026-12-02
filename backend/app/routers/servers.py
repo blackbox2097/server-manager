@@ -31,6 +31,36 @@ class ServerIn(BaseModel):
     warnCpuPct: int | None = None; warnRamPct: int | None = None; warnDiskPct: int | None = None
     emailAlerts: bool = True
     vmLinkId: str | None = None   # VMLINK_V1: id VM na hipervizoru (None/"" = nije povezan)
+    # WEBPROXY_SRV_V1: web interfejs servera i upravljacke kartice (iLO/iDRAC/IPMI)
+    webScheme: str | None = None; webPort: int | None = None
+    mgmtIp: str | None = None; mgmtScheme: str | None = None; mgmtPort: int | None = None
+
+    @field_validator("webScheme", "mgmtScheme", mode="before")
+    @classmethod
+    def check_web_scheme(cls, v):
+        if v in (None, ""):
+            return None
+        if v not in ("http", "https"):
+            raise ValueError("sema mora biti http ili https")
+        return v
+
+    @field_validator("webPort", "mgmtPort")
+    @classmethod
+    def check_web_port(cls, v):
+        if v is not None and not (1 <= v <= 65535):
+            raise ValueError("Port mora biti 1-65535")
+        return v
+
+    @field_validator("mgmtIp", mode="before")
+    @classmethod
+    def check_mgmt_ip(cls, v):
+        if v in (None, ""):
+            return None
+        import ipaddress
+        try:
+            return str(ipaddress.ip_address(str(v).strip()))
+        except ValueError:
+            raise ValueError("Neispravna IP adresa upravljacke kartice")
 
     @field_validator("warnCpuPct", "warnRamPct", "warnDiskPct")
     @classmethod
@@ -82,6 +112,36 @@ class ServerUp(BaseModel):
     warnCpuPct: int | None = None; warnRamPct: int | None = None; warnDiskPct: int | None = None
     emailAlerts: bool | None = None
     vmLinkId: str | None = None   # VMLINK_V1: menja se SAMO ako je polje poslato
+    # WEBPROXY_SRV_V1: web interfejs servera i upravljacke kartice (iLO/iDRAC/IPMI)
+    webScheme: str | None = None; webPort: int | None = None
+    mgmtIp: str | None = None; mgmtScheme: str | None = None; mgmtPort: int | None = None
+
+    @field_validator("webScheme", "mgmtScheme", mode="before")
+    @classmethod
+    def check_web_scheme(cls, v):
+        if v in (None, ""):
+            return None
+        if v not in ("http", "https"):
+            raise ValueError("sema mora biti http ili https")
+        return v
+
+    @field_validator("webPort", "mgmtPort")
+    @classmethod
+    def check_web_port(cls, v):
+        if v is not None and not (1 <= v <= 65535):
+            raise ValueError("Port mora biti 1-65535")
+        return v
+
+    @field_validator("mgmtIp", mode="before")
+    @classmethod
+    def check_mgmt_ip(cls, v):
+        if v in (None, ""):
+            return None
+        import ipaddress
+        try:
+            return str(ipaddress.ip_address(str(v).strip()))
+        except ValueError:
+            raise ValueError("Neispravna IP adresa upravljacke kartice")
 
     @field_validator("warnCpuPct", "warnRamPct", "warnDiskPct")
     @classmethod
@@ -166,6 +226,7 @@ async def list_servers(tid: str, user=Depends(get_current_user)):
                   s.total_cpu_cores, s.total_ram_mb, s.total_disk_gb, s.virt_type,
                   s.poll_interval_sec, s.is_docker_host,
                   s.warn_cpu_pct, s.warn_ram_pct, s.warn_disk_pct, s.email_alerts,
+                  s.web_scheme, s.web_port, host(s.mgmt_ip) AS mgmt_ip, s.mgmt_scheme, s.mgmt_port,
                   lk.vm_link_id, lk.vm_link_name, lk.vm_host_id, lk.vm_host_name, lk.vm_host_type,
                   s.status, s.last_seen_at, s.last_error, s.active, s.created_at,
                   sk.name AS ssh_key_name,
@@ -228,6 +289,7 @@ async def create_server(tid: str, body: ServerIn, req: Request, user=Depends(get
             body.warnCpuPct, body.warnRamPct, body.warnDiskPct, body.emailAlerts)
         if body.vmLinkId and body.osType not in _HV_TYPES:
             await _set_vm_link(tid, str(row["id"]), body.vmLinkId)
+        await _set_web_fields(str(row["id"]), body, set(_WEB_FIELDS))
         await log_event("server.create", user_id=user["id"], username=user.get("username"),
                         tenant_id=tid, ip_address=_ip(req),
                         resource_type="server", resource_id=str(row["id"]),
@@ -285,6 +347,7 @@ async def update_server(tid: str, sid: str, body: ServerUp, req: Request, user=D
     if not row: raise HTTPException(404, "Server nije pronadjen")
     if "vmLinkId" in body.model_fields_set and row["os_type"] not in _HV_TYPES:
         await _set_vm_link(tid, sid, body.vmLinkId or None)
+    await _set_web_fields(sid, body, body.model_fields_set)
     if body.isDockerHost is False and row["os_type"] == "linux":
         # flag skinut -> kontejneri vise ne pripadaju hostu
         from app.database import execute as _db_execute
@@ -297,6 +360,72 @@ async def update_server(tid: str, sid: str, body: ServerUp, req: Request, user=D
     return dict(row)
 
 
+# WEBPROXY_SRV_V1: polja web interfejsa -- menjaju se samo poslata (null brise)
+_WEB_FIELDS = {"webScheme": "web_scheme", "webPort": "web_port", "mgmtIp": "mgmt_ip",
+               "mgmtScheme": "mgmt_scheme", "mgmtPort": "mgmt_port"}
+
+
+async def _set_web_fields(sid: str, body, fields: set):
+    cols = [(col, getattr(body, f)) for f, col in _WEB_FIELDS.items() if f in fields]
+    if not cols:
+        return
+    from app.database import execute as _db_execute
+    sets = ", ".join(f"{c}=${i + 2}" + ("::inet" if c == "mgmt_ip" else "") for i, (c, _) in enumerate(cols))
+    await _db_execute(f"UPDATE servers SET {sets} WHERE id=$1", sid, *[v for _, v in cols])
+
+
+_HV_WEB_DEFAULT = {"proxmox": 8006, "esxi": 443}
+
+
+@router.post("/{tid}/servers/{sid}/web")
+async def open_server_web(tid: str, sid: str, req: Request, kind: str = "server",
+                          user=Depends(get_current_user)):
+    """WEBPROXY_SRV_V1: web interfejs servera (kind=server) ili iLO/iDRAC (kind=mgmt)
+    kroz Server Manager. Proxmox/ESXi uvek imaju web; ostali samo ako je podesen."""
+    await check_tenant_perm(tid, user, "perm_servers_manage")
+    from app.services import webproxy
+    from app.config import get_settings
+    if kind not in ("server", "mgmt"):
+        raise HTTPException(400, "kind mora biti server ili mgmt")
+    if not get_settings().webproxy_secret:
+        raise HTTPException(503, "Web proxy nije podesen na serveru (WEBPROXY_SECRET)")
+    s = await fetchrow(
+        """SELECT id, name, os_type, host(ip_address) AS ip, hv_api_host, hv_api_port,
+                  web_scheme, web_port, host(mgmt_ip) AS mgmt_ip, mgmt_scheme, mgmt_port
+           FROM servers WHERE id=$1 AND tenant_id=$2 AND active=true""", sid, tid)
+    if not s:
+        raise HTTPException(404, "Server nije pronadjen")
+    if kind == "mgmt":
+        if not s["mgmt_ip"]:
+            raise HTTPException(404, "Upravljacka kartica (iLO/iDRAC) nije podesena u formi servera")
+        host, scheme, port = s["mgmt_ip"], s["mgmt_scheme"], s["mgmt_port"]
+    elif s["os_type"] in _HV_WEB_DEFAULT:
+        host = s["hv_api_host"] or s["ip"]
+        scheme = s["web_scheme"] or "https"
+        port = s["web_port"] or s["hv_api_port"] or _HV_WEB_DEFAULT[s["os_type"]]
+    else:
+        if not (s["web_scheme"] or s["web_port"]):
+            raise HTTPException(404, "Web interfejs servera nije podesen u formi servera")
+        host, scheme, port = s["ip"], s["web_scheme"], s["web_port"]
+    client_ip = req.headers.get("x-real-ip") or _ip(req)
+    try:
+        scheme, port = await webproxy.detect_target(host, scheme, port)
+    except LookupError as e:
+        raise HTTPException(502, str(e))
+    try:
+        sess = await webproxy.open_session(
+            user=user, tenant_id=tid, resource_type="server" if kind == "server" else "server_mgmt",
+            resource_id=sid, client_ip=client_ip, host=host, scheme=scheme, port=port)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+    target = f"{scheme}://{host}:{port}"
+    await log_event("server.web_open", user_id=user["id"], username=user.get("username"),
+                    tenant_id=tid, ip_address=client_ip, resource_type="server", resource_id=sid,
+                    details={"name": s["name"], "kind": kind, "target": target,
+                             "proxyPort": sess["port"]})
+    return {"port": sess["port"], "token": sess["token"], "target": target}
+
+
 @router.delete("/{tid}/servers/{sid}")
 async def delete_server(tid: str, sid: str, req: Request, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_servers_manage")
@@ -306,6 +435,8 @@ async def delete_server(tid: str, sid: str, req: Request, user=Depends(get_curre
                       FROM d WHERE d.id = ANY(scheduled_jobs.server_ids))
            SELECT id, name FROM d""", sid, tid)
     if not row: raise HTTPException(404, "Server nije pronadjen")
+    from app.services.webproxy import close_for_resource  # WEBPROXY_SRV_V1
+    await close_for_resource(sid)
     await log_event("server.delete", user_id=user["id"], username=user.get("username"),
                     tenant_id=tid, ip_address=_ip(req),
                     resource_type="server", resource_id=sid, details={"name": row["name"]})

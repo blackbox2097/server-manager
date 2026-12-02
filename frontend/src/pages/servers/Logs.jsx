@@ -49,6 +49,7 @@ export function actionLabel(action, details) {
     'server.docker_container_monitor': 'Praćenje kontejnera promenjeno',
     'server.docker_stack_monitor': 'Praćenje stack-a promenjeno',
     'networkdevice.web_open': 'Otvoren web interfejs',
+    'server.web_open': 'Otvoren web interfejs servera',
     'networkdevice.create': 'Mrežni uređaj dodat', 'networkdevice.update': 'Mrežni uređaj izmenjen', 'networkdevice.delete': 'Mrežni uređaj obrisan',
     'networkdevice.status_warning': 'Upozorenje počelo', 'networkdevice.status_offline': 'Mrežni uređaj nedostupan',
     'networkdevice.status_online': 'Mrežni uređaj online', 'networkdevice.recovery': 'Mrežni uređaj se oporavio',
@@ -164,6 +165,9 @@ function detailsSummary(log) {
   }
   if (['ups.create', 'ups.update', 'ups.delete'].includes(log.action) && d.name) {
     return <div className="truncate">UPS: {d.name}{d.host ? ` (${d.host})` : ''}</div>;
+  }
+  if (log.action === 'server.web_open' && d.name) {
+    return <div className="truncate">Server: {d.name}{d.kind === 'mgmt' ? ' — iLO/iDRAC' : ''}{d.target ? ` (${d.target})` : ''}</div>;
   }
   if (log.action === 'networkdevice.web_open' && d.name) {
     return <div className="truncate">Uređaj: {d.name}{d.target ? ` (${d.target})` : ''}</div>;
@@ -313,10 +317,10 @@ function detailsExpanded(log) {
       </div>
     );
   }
-  if (log.action === 'networkdevice.web_open' && d.name) {
+  if ((log.action === 'networkdevice.web_open' || log.action === 'server.web_open') && d.name) {
     return (
       <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
-        <div>Uređaj: <span className="text-gray-300">{d.name}</span></div>
+        <div>{log.action === 'server.web_open' ? 'Server' : 'Uređaj'}: <span className="text-gray-300">{d.name}</span>{d.kind === 'mgmt' ? ' (iLO/iDRAC)' : ''}</div>
         {d.target && <div>Adresa: <span className="text-gray-300">{d.target}</span></div>}
         {d.proxyPort && <div>Proxy port: <span className="text-gray-300">{d.proxyPort}</span></div>}
       </div>

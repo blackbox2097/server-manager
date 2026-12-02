@@ -6,7 +6,7 @@
 // StatusOverview ne prosledjuje NIJEDAN handler (cross-tenant pregled bez
 // akcija) -- klik na ceo red umesto toga prebacuje tenant i navigira.
 import React from 'react';
-import { Server, ArrowDown, ArrowUp, Cpu, Plug, TerminalSquare, Edit, Trash2, RotateCw, ExternalLink, MailX } from 'lucide-react';
+import { Server, ArrowDown, ArrowUp, Cpu, Plug, TerminalSquare, Edit, Trash2, RotateCw, MailX, Globe, ServerCog } from 'lucide-react';
 import { StatusBadge, Badge, MetricCell, DiskCell, Spinner, formatUptime, formatNetSpeed } from '../components/ui';
 
 export const VIRT_LABELS = {
@@ -32,6 +32,7 @@ export function getServerColumns({
   navigate, openProcesses, handleTest, testing, testResult, restarting,
   openEdit, setDelConfirm, setRestartConfirm,
   canTerminal, canManage,
+  webOpening, handleWeb,
 } = {}) {
   return [
     { key: 'name', label: 'Server', render: s => (
@@ -164,12 +165,19 @@ export function getServerColumns({
               {restarting === s.id ? <Spinner size={14} /> : <RotateCw size={14} />}
             </button>
           )}
-          {['proxmox', 'esxi'].includes(s.os_type) && s.hv_api_host && (
-            <button className="btn-ghost text-xs py-1 px-2 text-purple-400 hover:text-purple-300 flex items-center"
-              onClick={() => window.open(`https://${s.hv_api_host}:${s.hv_api_port || 8006}`, '_blank', 'noopener,noreferrer')}
-              title="Otvori management konzolu">
-              <ExternalLink size={12} />
-              <span className="ml-1">Manage</span>
+          {/* WEBPROXY_SRV_V1: web servera i iLO/iDRAC kroz Server Manager */}
+          {handleWeb && (['proxmox', 'esxi'].includes(s.os_type) || s.web_scheme || s.web_port) && (
+            <button className="btn-ghost py-1 px-2 text-purple-400 hover:text-purple-300"
+              onClick={() => handleWeb(s, 'server')} disabled={webOpening === `${s.id}:server`}
+              title="Web interfejs servera (kroz Server Manager)">
+              {webOpening === `${s.id}:server` ? <Spinner size={14} /> : <Globe size={14} />}
+            </button>
+          )}
+          {handleWeb && s.mgmt_ip && (
+            <button className="btn-ghost py-1 px-2 text-sky-400 hover:text-sky-300"
+              onClick={() => handleWeb(s, 'mgmt')} disabled={webOpening === `${s.id}:mgmt`}
+              title={`iLO / iDRAC / IPMI (${s.mgmt_ip}) kroz Server Manager`}>
+              {webOpening === `${s.id}:mgmt` ? <Spinner size={14} /> : <ServerCog size={14} />}
             </button>
           )}
           <button className="btn-ghost py-1 px-2" onClick={() => openEdit(s)} title="Uredi">

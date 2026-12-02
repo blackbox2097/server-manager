@@ -10,6 +10,7 @@ import {
   Alert, Spinner, Empty, Table, formatUptime, formatNetSpeed, exportToXlsx
 } from '../../components/ui';
 import { getServerColumns } from '../../utils/serverColumns';
+import { openWebProxy } from '../../utils/openWebProxy';
 
 const VIRT_LABELS = {
   none: 'Fizička',
@@ -55,6 +56,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
     isDockerHost: false,
     warnCpuPct: '', warnRamPct: '', warnDiskPct: '', emailAlerts: true, // NSRV_WARN_V1
     vmLinkId: '', // VMLINK_V1
+    webScheme: '', webPort: '', mgmtIp: '', mgmtScheme: '', mgmtPort: '', // WEBPROXY_SRV_V1
     ...(server ? {
       name:          server.name          || '',
       vmLinkId:      server.vm_link_id    || '',
@@ -83,6 +85,8 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       isDockerHost: !!server.is_docker_host,
       warnCpuPct: server.warn_cpu_pct ?? '', warnRamPct: server.warn_ram_pct ?? '',
       warnDiskPct: server.warn_disk_pct ?? '', emailAlerts: server.email_alerts !== false,
+      webScheme: server.web_scheme || '', webPort: server.web_port ?? '',
+      mgmtIp: server.mgmt_ip || '', mgmtScheme: server.mgmt_scheme || '', mgmtPort: server.mgmt_port ?? '',
     } : {}),
   }));
 
@@ -145,6 +149,9 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         warnRamPct:  ((v) => (v === '' || v === null || v === undefined) ? null : parseInt(v, 10))(form.warnRamPct),
         warnDiskPct: ((v) => (v === '' || v === null || v === undefined) ? null : parseInt(v, 10))(form.warnDiskPct),
         vmLinkId: ['proxmox', 'hyperv', 'esxi'].includes(form.osType) ? undefined : (form.vmLinkId || null),
+        webScheme: form.webScheme || null, webPort: form.webPort === '' ? null : parseInt(form.webPort, 10) || null,
+        mgmtIp: form.mgmtIp.trim() || null, mgmtScheme: form.mgmtScheme || null,
+        mgmtPort: form.mgmtPort === '' ? null : parseInt(form.mgmtPort, 10) || null,
       };
       if (isEdit) await api.put(`/tenants/${tenantId}/servers/${server.id}`, payload);
       else        await api.post(`/tenants/${tenantId}/servers`, payload);
@@ -278,6 +285,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
           Upozorenja se u aplikaciji prikazuju uvek. Mejl za offline i oporavak ide po podešavanjima tenanta.
         </p>
       </div>
+
 
       </div>
       <div className="space-y-4">
@@ -452,6 +460,47 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         </div>
       )}
 
+      {/* WEBPROXY_SRV_V1: web interfejs kroz Server Manager */}
+      <div className="border border-gray-800 rounded-lg p-3 space-y-3">
+        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Web interfejs</p>
+        <div className="grid grid-cols-2 gap-3">
+          <F label="Server">
+            <select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
+              <option value="">{['proxmox', 'esxi'].includes(form.osType) ? 'Podrazumevano (HTTPS)' : 'Automatski (ako je port upisan)'}</option>
+              <option value="https">HTTPS</option>
+              <option value="http">HTTP</option>
+            </select>
+          </F>
+          <F label="Port">
+            <input className="input" type="number" min={1} max={65535} value={form.webPort}
+              onChange={e => set('webPort', e.target.value)}
+              placeholder={form.osType === 'proxmox' ? '8006' : form.osType === 'esxi' ? '443' : 'npr. 10000 (Webmin)'} />
+          </F>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <F label="iLO / iDRAC / IPMI IP">
+            <input className="input" value={form.mgmtIp} onChange={e => set('mgmtIp', e.target.value)} placeholder="nije podešeno" />
+          </F>
+          <F label="Šema">
+            <select className="input" value={form.mgmtScheme} onChange={e => set('mgmtScheme', e.target.value)}>
+              <option value="">Automatski</option>
+              <option value="https">HTTPS</option>
+              <option value="http">HTTP</option>
+            </select>
+          </F>
+          <F label="Port">
+            <input className="input" type="number" min={1} max={65535} value={form.mgmtPort}
+              onChange={e => set('mgmtPort', e.target.value)} placeholder="443 / 80" />
+          </F>
+        </div>
+        <p className="text-xs text-gray-500">
+          {['proxmox', 'esxi'].includes(form.osType)
+            ? 'Web hipervizora je uvek dostupan (API host i port iz desne kolone). '
+            : 'Za Linux/Windows dugme se pojavljuje tek kad upišeš port ili šemu. '}
+          Upravljačka kartica: dugme se pojavljuje kad je upisana IP adresa.
+        </p>
+      </div>
+
       </div>
       </div>
 
@@ -482,6 +531,8 @@ export default function Servers() {
   const [delConfirm, setDelConfirm] = useState(null);
   const [restartConfirm, setRestartConfirm] = useState(null);
   const [restarting, setRestarting] = useState(null);
+  const [webOpening, setWebOpening] = useState(null); // WEBPROXY_SRV_V1: `${id}:${kind}`
+  const [webError, setWebError] = useState('');
   const [testResult, setTestResult] = useState({});
   const [testing,    setTesting]    = useState(null);
   const [procModalServer, setProcModalServer] = useState(null);
@@ -559,6 +610,19 @@ export default function Servers() {
     setDelConfirm(null);
   };
 
+  const handleWeb = async (server, kind) => {
+    setWebError('');
+    setWebOpening(`${server.id}:${kind}`);
+    try {
+      await openWebProxy(`/tenants/${tenantId}/servers/${server.id}/web?kind=${kind}`,
+        kind === 'mgmt' ? `${server.name} (iLO/iDRAC)` : server.name);
+    } catch (e) {
+      setWebError(e.message);
+    } finally {
+      setWebOpening(null);
+    }
+  };
+
   const handleRestart = async (server) => {
     setRestarting(server.id);
     setRestartConfirm(null);
@@ -615,6 +679,7 @@ export default function Servers() {
   const columns = getServerColumns({
     navigate, openProcesses, handleTest, testing, testResult, restarting,
     openEdit, setDelConfirm, setRestartConfirm, canTerminal, canManage,
+    webOpening, handleWeb: canManage ? handleWeb : undefined,
   });
 
   const hypervisorColumns = columns.filter(c => c.key !== 'procs');
@@ -661,6 +726,7 @@ export default function Servers() {
         </div>
       </div>
 
+      {webError && <Alert type="error" message={webError} onClose={() => setWebError('')} />}
       {servers.length === 0 ? (
         <Empty icon={Server} title="Nema servera"
           subtitle="Dodaj prvi server u ovaj tenant"

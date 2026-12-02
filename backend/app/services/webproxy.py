@@ -108,9 +108,9 @@ async def open_session(*, user: dict, tenant_id: str, resource_type: str, resour
     row = await fetchrow(
         """UPDATE web_proxy_sessions
            SET target_scheme=$4, target_host=$5, target_port=$6, last_seen_at=NOW()
-           WHERE user_id=$1 AND resource_id=$2 AND client_ip=$3::inet
+           WHERE user_id=$1 AND resource_id=$2 AND client_ip=$3::inet AND resource_type=$7
            RETURNING port, token""",
-        user["id"], resource_id, client_ip, scheme, host, port)
+        user["id"], resource_id, client_ip, scheme, host, port, resource_type)
     if row:
         return {"port": row["port"], "token": row["token"], "reused": True}
     token = secrets.token_urlsafe(32)
