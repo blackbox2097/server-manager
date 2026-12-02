@@ -19,6 +19,7 @@ const CATEGORIES = [
   { label: 'Serveri',    prefix: 'server.'      },
   { label: 'Mrežni uređaji', prefix: 'networkdevice.' },
   { label: 'UPS', prefix: 'ups.' },
+  { label: 'Patching', prefix: 'patch.' },
   { label: 'Skripte',    prefix: 'script.'      },
   { label: 'Zakazivanje',prefix: 'schedule.'    },
   { label: 'Prijave',    prefix: 'auth.'        },
@@ -50,6 +51,10 @@ export function actionLabel(action, details) {
     'server.docker_stack_monitor': 'Praćenje stack-a promenjeno',
     'networkdevice.web_open': 'Otvoren web interfejs',
     'server.web_open': 'Otvoren web interfejs servera',
+    'patch.check': 'Provera ažuriranja', 'patch.started': 'Ažuriranje pokrenuto',
+    'patch.apply_requested': 'Zatraženo ažuriranje (čeka odobrenje)', 'patch.approved': 'Ažuriranje odobreno',
+    'patch.rejected': 'Ažuriranje odbijeno', 'patch.cancelled': 'Provera/zahtev otkazan',
+    'patch.completed': 'Ažuriranje završeno', 'patch.failed': 'Ažuriranje neuspešno',
     'networkdevice.create': 'Mrežni uređaj dodat', 'networkdevice.update': 'Mrežni uređaj izmenjen', 'networkdevice.delete': 'Mrežni uređaj obrisan',
     'networkdevice.status_warning': 'Upozorenje počelo', 'networkdevice.status_offline': 'Mrežni uređaj nedostupan',
     'networkdevice.status_online': 'Mrežni uređaj online', 'networkdevice.recovery': 'Mrežni uređaj se oporavio',
@@ -165,6 +170,9 @@ function detailsSummary(log) {
   }
   if (['ups.create', 'ups.update', 'ups.delete'].includes(log.action) && d.name) {
     return <div className="truncate">UPS: {d.name}{d.host ? ` (${d.host})` : ''}</div>;
+  }
+  if (log.action.startsWith('patch.') && d.name) {
+    return <div className="truncate">Server: {d.name}{d.count != null ? ` — ${d.count} paketa` : ''}{d.security ? ` (${d.security} bezb.)` : ''}{d.rebootRequired ? ' — treba restart' : ''}{d.error ? ` — ${d.error}` : ''}</div>;
   }
   if (log.action === 'server.web_open' && d.name) {
     return <div className="truncate">Server: {d.name}{d.kind === 'mgmt' ? ' — iLO/iDRAC' : ''}{d.target ? ` (${d.target})` : ''}</div>;

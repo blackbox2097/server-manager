@@ -1072,6 +1072,50 @@ DO $$ BEGIN
             (mgmt_port IS NULL OR mgmt_port BETWEEN 1 AND 65535));
     END IF;
 END $$;
+
+-- ── PATCHING_V1: rucni patching servera (2.12.2026) ──
+-- patch_require_approval: primenu (ne proveru) mora da odobri superadmin
+-- patch_mute_until: dok traje azuriranje (+10 min) nema mejla/automatizacije za promene statusa
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_require_approval BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_mute_until TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS patch_runs (
+    id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id          UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    server_id          UUID        NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    os_family          TEXT,                    -- debian | rhel | alpine | windows
+    status             TEXT        NOT NULL DEFAULT 'checking',
+    packages           JSONB,                   -- rezultat provere
+    held_back          JSONB,                   -- apt "kept back"
+    selected           JSONB,                   -- NULL = sve
+    pause_updaters     BOOLEAN     NOT NULL DEFAULT false,
+    paused_units       JSONB,
+    blockers           JSONB,                   -- {locks, updaters} pri proveri
+    check_output       TEXT,
+    apply_output       TEXT,
+    error              TEXT,
+    failure_reason     JSONB,                   -- {code, title, detail, hint}
+    reboot_required    BOOLEAN,
+    reboot_packages    JSONB,
+    remote             JSONB,                   -- {platform, mode} kad je azuriranje pokrenuto na serveru
+    checked_by         UUID        REFERENCES users(id) ON DELETE SET NULL,
+    checked_by_name    TEXT,
+    requested_by       UUID        REFERENCES users(id) ON DELETE SET NULL,
+    requested_by_name  TEXT,
+    approved_by        UUID        REFERENCES users(id) ON DELETE SET NULL,
+    approved_by_name   TEXT,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    check_done_at      TIMESTAMPTZ,
+    requested_at       TIMESTAMPTZ,
+    started_at         TIMESTAMPTZ,
+    completed_at       TIMESTAMPTZ,
+    CONSTRAINT patch_runs_status_check CHECK (status IN ('checking', 'check_failed', 'up_to_date', 'available',
+        'pending_approval', 'running', 'completed', 'failed', 'cancelled'))
+);
+CREATE INDEX IF NOT EXISTS idx_patch_runs_server ON patch_runs (server_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_patch_runs_tenant ON patch_runs (tenant_id, created_at DESC);
+-- najvise jedna provera ili primena u toku po serveru
+CREATE UNIQUE INDEX IF NOT EXISTS patch_runs_one_active ON patch_runs (server_id) WHERE status IN ('checking', 'running');
+GRANT SELECT, INSERT, UPDATE, DELETE ON patch_runs TO servermanager;
 SCHEMA
 
     # Superadmin lozinka — generisemo hash dinamicki

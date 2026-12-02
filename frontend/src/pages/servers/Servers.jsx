@@ -57,6 +57,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
     warnCpuPct: '', warnRamPct: '', warnDiskPct: '', emailAlerts: true, // NSRV_WARN_V1
     vmLinkId: '', // VMLINK_V1
     webScheme: '', webPort: '', mgmtIp: '', mgmtScheme: '', mgmtPort: '', // WEBPROXY_SRV_V1
+    patchRequireApproval: false, // PATCHING_V1
     ...(server ? {
       name:          server.name          || '',
       vmLinkId:      server.vm_link_id    || '',
@@ -87,6 +88,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       warnDiskPct: server.warn_disk_pct ?? '', emailAlerts: server.email_alerts !== false,
       webScheme: server.web_scheme || '', webPort: server.web_port ?? '',
       mgmtIp: server.mgmt_ip || '', mgmtScheme: server.mgmt_scheme || '', mgmtPort: server.mgmt_port ?? '',
+      patchRequireApproval: !!server.patch_require_approval,
     } : {}),
   }));
 
@@ -500,6 +502,17 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
           Upravljačka kartica: dugme se pojavljuje kad je upisana IP adresa.
         </p>
       </div>
+
+      {/* PATCHING_V1 */}
+      {['linux', 'windows', 'hyperv'].includes(form.osType) && (
+        <div className="border border-gray-800 rounded-lg p-3">
+          <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+            <input type="checkbox" checked={!!form.patchRequireApproval} onChange={e => set('patchRequireApproval', e.target.checked)} />
+            Patching: primenu ažuriranja odobrava superadmin
+          </label>
+          <p className="text-xs text-gray-500 mt-1 ml-6">Proveru može da pokrene svako sa dozvolom za servere; primena čeka odobrenje.</p>
+        </div>
+      )}
 
       </div>
       </div>

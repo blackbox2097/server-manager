@@ -34,6 +34,7 @@ class ServerIn(BaseModel):
     # WEBPROXY_SRV_V1: web interfejs servera i upravljacke kartice (iLO/iDRAC/IPMI)
     webScheme: str | None = None; webPort: int | None = None
     mgmtIp: str | None = None; mgmtScheme: str | None = None; mgmtPort: int | None = None
+    patchRequireApproval: bool | None = None   # PATCHING_V1: primenu odobrava superadmin
 
     @field_validator("webScheme", "mgmtScheme", mode="before")
     @classmethod
@@ -115,6 +116,7 @@ class ServerUp(BaseModel):
     # WEBPROXY_SRV_V1: web interfejs servera i upravljacke kartice (iLO/iDRAC/IPMI)
     webScheme: str | None = None; webPort: int | None = None
     mgmtIp: str | None = None; mgmtScheme: str | None = None; mgmtPort: int | None = None
+    patchRequireApproval: bool | None = None   # PATCHING_V1: primenu odobrava superadmin
 
     @field_validator("webScheme", "mgmtScheme", mode="before")
     @classmethod
@@ -227,6 +229,7 @@ async def list_servers(tid: str, user=Depends(get_current_user)):
                   s.poll_interval_sec, s.is_docker_host,
                   s.warn_cpu_pct, s.warn_ram_pct, s.warn_disk_pct, s.email_alerts,
                   s.web_scheme, s.web_port, host(s.mgmt_ip) AS mgmt_ip, s.mgmt_scheme, s.mgmt_port,
+                  s.patch_require_approval,
                   lk.vm_link_id, lk.vm_link_name, lk.vm_host_id, lk.vm_host_name, lk.vm_host_type,
                   s.status, s.last_seen_at, s.last_error, s.active, s.created_at,
                   sk.name AS ssh_key_name,
@@ -362,11 +365,14 @@ async def update_server(tid: str, sid: str, body: ServerUp, req: Request, user=D
 
 # WEBPROXY_SRV_V1: polja web interfejsa -- menjaju se samo poslata (null brise)
 _WEB_FIELDS = {"webScheme": "web_scheme", "webPort": "web_port", "mgmtIp": "mgmt_ip",
-               "mgmtScheme": "mgmt_scheme", "mgmtPort": "mgmt_port"}
+               "mgmtScheme": "mgmt_scheme", "mgmtPort": "mgmt_port",
+               "patchRequireApproval": "patch_require_approval"}
 
 
 async def _set_web_fields(sid: str, body, fields: set):
     cols = [(col, getattr(body, f)) for f, col in _WEB_FIELDS.items() if f in fields]
+    # patch_require_approval je NOT NULL -- None (nije poslato pri kreiranju) = false
+    cols = [(c, bool(v) if c == "patch_require_approval" else v) for c, v in cols]
     if not cols:
         return
     from app.database import execute as _db_execute
