@@ -118,6 +118,8 @@ from app.routers import device_models as device_models_router
 app.include_router(device_models_router.router)
 from app.routers import infra as infra_router
 app.include_router(infra_router.router)
+from app.routers import webproxy as webproxy_router  # WEBPROXY_V1
+app.include_router(webproxy_router.router)
 
 
 @app.get("/health")

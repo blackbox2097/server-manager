@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     server_warn_disk_pct: int = 90
     server_cpu_sustain_polls: int = 3   # CPU upozorenje tek na N-tom uzastopnom pollu iznad praga
 
+    # WEBPROXY_V1 (2.12.2026): web interfejs uredjaja kroz Server Manager (Nginx portovi)
+    webproxy_secret:    str = ""     # deli se sa Nginx konfiguracijom (X-SMP-Secret); prazno = iskljuceno
+    webproxy_port_min:  int = 20000
+    webproxy_port_max:  int = 20100
+    webproxy_idle_min:  int = 15     # sesija istice posle ovoliko minuta bez zahteva
+    webproxy_max_hours: int = 8      # i najkasnije posle ovoliko sati od otvaranja
+
     backup_dir: str = "/var/backups/servermanager"
     pm2_user:   str = "servermanager"
 

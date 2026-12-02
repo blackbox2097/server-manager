@@ -7,7 +7,7 @@
 // celije preko ovih istih definicija. StatusOverview.jsx (cross-tenant, bez
 // expand-a) koristi <Table> direktno sa getNetworkDeviceColumns({}).
 import React from 'react';
-import { ChevronRight, ChevronDown, Router, Edit, Trash2, Plug, MailX } from 'lucide-react';
+import { ChevronRight, ChevronDown, Router, Edit, Trash2, Plug, MailX, Globe } from 'lucide-react';
 import { StatusBadge, Badge, Spinner, formatUptimeFull } from '../components/ui';
 
 export const DEVICE_TYPES = [
@@ -25,6 +25,7 @@ export function getNetworkDeviceColumns({
   expanded, toggleExpand,
   testing, handleTest,
   canManage, openEdit, setDelConfirm,
+  webOpening, handleWeb,
 } = {}) {
   return [
     ...(toggleExpand ? [{
@@ -74,6 +75,11 @@ export function getNetworkDeviceColumns({
           {handleTest && (
             <button className="icon-btn" title="Testiraj" disabled={testing === d.id} onClick={() => handleTest(d)}>
               {testing === d.id ? <Spinner size={14} /> : <Plug size={14} />}
+            </button>
+          )}
+          {handleWeb && (
+            <button className="icon-btn" title="Web interfejs (kroz Server Manager)" disabled={webOpening === d.id} onClick={() => handleWeb(d)}>
+              {webOpening === d.id ? <Spinner size={14} /> : <Globe size={14} />}
             </button>
           )}
           {canManage && <>

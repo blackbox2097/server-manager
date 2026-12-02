@@ -26,12 +26,14 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
     v3PrivProtocol: 'AES', v3PrivPassword: '',
     pollIntervalSec: 60, rawRetentionHours: 72, rollupBucketMinutes: 60, rollupRetentionDays: 90,
     emailAlerts: true, // NW_WARN_V1
+    webScheme: '', webPort: '', // WEBPROXY_V1: '' = automatski
     ...(isEdit ? {
       name: device.name, description: device.description || '', ipAddress: device.ip_address,
       deviceType: device.device_type, vendor: device.vendor || '', model: device.model || '', location: device.location || '',
       snmpPort: device.snmp_port, snmpVersion: device.snmp_version,
       pollIntervalSec: device.poll_interval_sec,
       emailAlerts: device.email_alerts !== false,
+      webScheme: device.web_scheme || '', webPort: device.web_port ?? '',
     } : {}),
   }));
   const [saving, setSaving] = useState(false);
@@ -49,6 +51,8 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
         community: form.community || undefined,
         v3AuthPassword: form.v3AuthPassword || undefined,
         v3PrivPassword: form.v3PrivPassword || undefined,
+        webScheme: form.webScheme || null,
+        webPort: form.webPort === '' ? null : parseInt(form.webPort) || null,
       };
       if (isEdit) await api.put(`/tenants/${tenantId}/network-devices/${device.id}`, payload);
       else        await api.post(`/tenants/${tenantId}/network-devices`, payload);
@@ -87,6 +91,21 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
           <datalist id="location-suggestions">
             {locations.map(loc => <option key={loc} value={loc} />)}
           </datalist>
+        </F>
+      </div>
+      {/* WEBPROXY_V1: web interfejs kroz Server Manager */}
+      <div className="grid grid-cols-2 gap-3">
+        <F label="Web interfejs">
+          <select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
+            <option value="">Automatski (HTTPS pa HTTP)</option>
+            <option value="https">HTTPS</option>
+            <option value="http">HTTP</option>
+          </select>
+        </F>
+        <F label="Web port (opciono)">
+          <input className="input" type="number" min={1} max={65535} value={form.webPort}
+            onChange={e => set('webPort', e.target.value)}
+            placeholder={form.webScheme === 'http' ? '80' : form.webScheme === 'https' ? '443' : '443 / 80'} />
         </F>
       </div>
 
@@ -268,6 +287,8 @@ export default function NetworkDevices() {
   const [expanded, setExpanded] = useState(() => new Set());
   const [ifaceCache, setIfaceCache] = useState({});
   const [ifaceLoading, setIfaceLoading] = useState(null);
+  const [webOpening, setWebOpening] = useState(null); // WEBPROXY_V1
+  const [webError, setWebError] = useState('');
 
   const editDeviceRef = React.useRef(null);
 
@@ -320,6 +341,27 @@ export default function NetworkDevices() {
     if (!delConfirm) return;
     await api.delete(`/tenants/${tenantId}/network-devices/${delConfirm.id}`);
     setDelConfirm(null); fetchDevices();
+  };
+
+  // WEBPROXY_V1: web interfejs uredjaja kroz Server Manager -- tab se otvara
+  // ODMAH (inace ga browser blokira kao popup), adresa se upisuje kad backend
+  // dodeli port
+  const handleWeb = async (device) => {
+    setWebError('');
+    const win = window.open('', '_blank');
+    if (win) win.document.write('<p style="font-family:sans-serif">Otvaram web interfejs: ' + device.name.replace(/</g, '&lt;') + '...</p>');
+    setWebOpening(device.id);
+    try {
+      const { data } = await api.post(`/tenants/${tenantId}/network-devices/${device.id}/web`);
+      const url = `${window.location.protocol}//${window.location.hostname}:${data.port}/__smp_start?t=${encodeURIComponent(data.token)}`;
+      if (win) { win.opener = null; win.location.href = url; }
+      else setWebError('Browser je blokirao novi tab -- dozvoli popup prozore za Server Manager.');
+    } catch (err) {
+      if (win) win.close();
+      setWebError(`${device.name}: ${err.response?.data?.detail || 'web interfejs nije dostupan'}`);
+    } finally {
+      setWebOpening(null);
+    }
   };
 
   const handleTest = async (device) => {
@@ -395,6 +437,7 @@ export default function NetworkDevices() {
     expanded, toggleExpand,
     testing, handleTest,
     canManage, openEdit, setDelConfirm,
+    webOpening, handleWeb: canManage ? handleWeb : undefined,
   });
 
   if (loading) return <Spinner />;
@@ -432,6 +475,7 @@ export default function NetworkDevices() {
         </div>
       </div>
 
+      {webError && <Alert type="error" message={webError} onClose={() => setWebError('')} />}
       {devices.length === 0 ? (
         <Empty icon={Router} title="Nema mrežnih uređaja"
           subtitle="Dodaj ruter, svič ili AP za SNMP monitoring"

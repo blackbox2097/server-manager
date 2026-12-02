@@ -1,0 +1,55 @@
+# app/routers/webproxy.py
+# WEBPROXY_V1: interni endpointi koje zove SAMO Nginx sa proxy portova
+# (zaglavlje X-SMP-Secret = WEBPROXY_SECRET iz .env). Bez tajne -> 404, pa
+# preko glavnog sajta (/api/) nisu upotrebljivi.
+import secrets
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse, HTMLResponse
+
+from app.config import get_settings
+from app.services import webproxy
+
+router = APIRouter(prefix="/api/webproxy", tags=["webproxy"], include_in_schema=False)
+
+_DENIED = """<!doctype html><html><head><meta charset="utf-8"><title>Server Manager</title></head>
+<body style="font-family:sans-serif;background:#111;color:#ddd;padding:40px">
+<h2>Web interfejs nije dostupan</h2>
+<p>Sesija je istekla ili je otvorena sa druge adrese. Otvori web interfejs ponovo iz Server Managera.</p>
+</body></html>"""
+
+
+def _ctx(req: Request) -> tuple[int, str]:
+    secret = get_settings().webproxy_secret
+    if not secret or not secrets.compare_digest(req.headers.get("x-smp-secret", ""), secret):
+        raise HTTPException(404)
+    try:
+        port = int(req.headers.get("x-smp-port", ""))
+    except ValueError:
+        raise HTTPException(404)
+    client = req.headers.get("x-smp-client", "")
+    if not client:
+        raise HTTPException(404)
+    return port, client
+
+
+@router.get("/auth")
+async def auth(req: Request):
+    port, client = _ctx(req)
+    t = await webproxy.authorize(port, client, req.cookies)
+    if not t:
+        return Response(status_code=403)
+    return Response(status_code=204, headers={
+        "X-SMP-Target": t["target"], "X-SMP-Host": t["host"],
+        "X-SMP-Cookie": webproxy.strip_own_cookies(req.headers.get("cookie", ""))})
+
+
+@router.get("/start")
+async def start(req: Request, t: str | None = None):
+    port, client = _ctx(req)
+    cookie = await webproxy.start(port, client, t)
+    if not cookie:
+        return HTMLResponse(_DENIED, status_code=403)
+    resp = RedirectResponse("/", status_code=302)
+    resp.set_cookie(cookie, t, httponly=True, samesite="lax", path="/")
+    return resp

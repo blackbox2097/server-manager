@@ -36,6 +36,24 @@ class NetworkDeviceIn(BaseModel):
     rollupBucketMinutes: int = 60
     rollupRetentionDays: int = 90
     emailAlerts: bool = True   # NW_WARN_V1: mejl za upozorenja (samo warning)
+    webScheme: str | None = None  # WEBPROXY_V1: None = automatski (HTTPS pa HTTP)
+    webPort: int | None = None    # None = podrazumevani (443/80)
+
+    @field_validator("webScheme")
+    @classmethod
+    def check_web_scheme(cls, v):
+        if v in (None, ""):
+            return None
+        if v not in ("http", "https"):
+            raise ValueError("webScheme mora biti http ili https")
+        return v
+
+    @field_validator("webPort")
+    @classmethod
+    def check_web_port(cls, v):
+        if v is not None and not (1 <= v <= 65535):
+            raise ValueError("Web port mora biti 1-65535")
+        return v
 
     @field_validator("snmpVersion")
     @classmethod
@@ -63,7 +81,7 @@ async def list_network_devices(tid: str, user=Depends(get_current_user)):
         """SELECT id, name, description, ip_address, device_type, vendor, model, location,
                   snmp_port, snmp_version, poll_interval_sec, status, sys_descr,
                   sys_uptime_ticks, last_seen_at, last_error, active, created_at,
-                  email_alerts, warning_kind,
+                  email_alerts, warning_kind, web_scheme, web_port,
                   (SELECT COUNT(*) FROM network_device_interfaces WHERE device_id=network_devices.id) AS interface_count
            FROM network_devices WHERE tenant_id=$1 AND active=true ORDER BY name""",
         tid)
@@ -80,8 +98,8 @@ async def create_network_device(tid: str, req: Request, body: NetworkDeviceIn, u
                   snmp_port, snmp_version, community_enc, v3_username, v3_security_level,
                   v3_auth_protocol, v3_auth_password_enc, v3_priv_protocol, v3_priv_password_enc,
                   poll_interval_sec, raw_retention_hours, rollup_bucket_minutes,
-                  rollup_retention_days, created_by, email_alerts)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+                  rollup_retention_days, created_by, email_alerts, web_scheme, web_port)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
                RETURNING id, name, ip_address, device_type, snmp_version, status, created_at""",
             tid, body.name, _n(body.description), body.ipAddress, body.deviceType, _n(body.vendor), _n(body.model), _n(body.location),
             body.snmpPort, body.snmpVersion,
@@ -91,7 +109,7 @@ async def create_network_device(tid: str, req: Request, body: NetworkDeviceIn, u
             _n(body.v3PrivProtocol),
             encrypt(body.v3PrivPassword) if body.v3PrivPassword else None,
             body.pollIntervalSec, body.rawRetentionHours, body.rollupBucketMinutes,
-            body.rollupRetentionDays, user["id"], body.emailAlerts)
+            body.rollupRetentionDays, user["id"], body.emailAlerts, body.webScheme, body.webPort)
         await log_event("networkdevice.create", user_id=user["id"], username=user.get("username"),
                         tenant_id=tid, ip_address=_ip(req), resource_type="network_device",
                         resource_id=str(row["id"]), details={"name": body.name})
@@ -115,7 +133,7 @@ async def update_network_device(tid: str, did: str, req: Request, body: NetworkD
              v3_priv_protocol=$15,
              v3_priv_password_enc = COALESCE($16, v3_priv_password_enc),
              poll_interval_sec=$17, raw_retention_hours=$18, rollup_bucket_minutes=$19,
-             rollup_retention_days=$20, email_alerts=$23
+             rollup_retention_days=$20, email_alerts=$23, web_scheme=$24, web_port=$25
            WHERE id=$21 AND tenant_id=$22
            RETURNING id, name, ip_address, device_type, snmp_version, status""",
         body.name, _n(body.description), body.ipAddress, body.deviceType, _n(body.vendor), _n(body.model), _n(body.location),
@@ -126,7 +144,7 @@ async def update_network_device(tid: str, did: str, req: Request, body: NetworkD
         _n(body.v3PrivProtocol),
         encrypt(body.v3PrivPassword) if body.v3PrivPassword else None,
         body.pollIntervalSec, body.rawRetentionHours, body.rollupBucketMinutes,
-        body.rollupRetentionDays, did, tid, body.emailAlerts)
+        body.rollupRetentionDays, did, tid, body.emailAlerts, body.webScheme, body.webPort)
     if not row:
         raise HTTPException(404, "Uredjaj nije pronadjen")
     await log_event("networkdevice.update", user_id=user["id"], username=user.get("username"),
@@ -143,10 +161,43 @@ async def delete_network_device(tid: str, did: str, req: Request, user=Depends(g
         did, tid)
     if not row:
         raise HTTPException(404, "Uredjaj nije pronadjen")
+    from app.services.webproxy import close_for_resource  # WEBPROXY_V1
+    await close_for_resource(did)
     await log_event("networkdevice.delete", user_id=user["id"], username=user.get("username"),
                     tenant_id=tid, ip_address=_ip(req), resource_type="network_device",
                     resource_id=did, details={"name": row["name"]})
     return {"ok": True}
+
+
+# WEBPROXY_V1: otvaranje web interfejsa uredjaja kroz Server Manager (Nginx proxy port)
+@router.post("/{tid}/network-devices/{did}/web")
+async def open_web(tid: str, did: str, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, "perm_network_manage")
+    from app.services import webproxy
+    if not get_settings().webproxy_secret:
+        raise HTTPException(503, "Web proxy nije podesen na serveru (WEBPROXY_SECRET)")
+    dev = await fetchrow(
+        """SELECT id, name, host(ip_address) AS ip, web_scheme, web_port
+           FROM network_devices WHERE id=$1 AND tenant_id=$2 AND active=true""", did, tid)
+    if not dev:
+        raise HTTPException(404, "Uredjaj nije pronadjen")
+    client_ip = req.headers.get("x-real-ip") or _ip(req)
+    try:
+        scheme, port = await webproxy.detect_target(dev["ip"], dev["web_scheme"], dev["web_port"])
+    except LookupError as e:
+        raise HTTPException(502, str(e))
+    try:
+        sess = await webproxy.open_session(
+            user=user, tenant_id=tid, resource_type="network_device", resource_id=did,
+            client_ip=client_ip, host=dev["ip"], scheme=scheme, port=port)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
+    target = f"{scheme}://{dev['ip']}:{port}"
+    await log_event("networkdevice.web_open", user_id=user["id"], username=user.get("username"),
+                    tenant_id=tid, ip_address=client_ip, resource_type="network_device",
+                    resource_id=did, details={"name": dev["name"], "target": target,
+                                              "proxyPort": sess["port"]})
+    return {"port": sess["port"], "token": sess["token"], "target": target}
 
 
 @router.post("/{tid}/network-devices/{did}/test")

@@ -1024,6 +1024,37 @@ DO $$ BEGIN
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_infra_devices_attached ON infra_devices (attached_to_id) WHERE attached_to_id IS NOT NULL;
+
+-- ── WEBPROXY_V1: web interfejs uredjaja kroz Server Manager (2.12.2026) ──
+-- port iz opsega (Nginx) vezan za korisnika, IP i token; istice posle neaktivnosti
+CREATE TABLE IF NOT EXISTS web_proxy_sessions (
+    port            INTEGER     PRIMARY KEY,
+    token           TEXT        NOT NULL,
+    client_ip       INET        NOT NULL,
+    user_id         UUID        REFERENCES users(id) ON DELETE CASCADE,
+    username        TEXT,
+    tenant_id       UUID        REFERENCES tenants(id) ON DELETE CASCADE,
+    resource_type   TEXT        NOT NULL,
+    resource_id     UUID        NOT NULL,
+    target_scheme   TEXT        NOT NULL CHECK (target_scheme IN ('http', 'https')),
+    target_host     TEXT        NOT NULL,
+    target_port     INTEGER     NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_web_proxy_sessions_resource ON web_proxy_sessions (resource_id);
+GRANT SELECT, INSERT, UPDATE, DELETE ON web_proxy_sessions TO servermanager;
+
+-- web interfejs mreznog uredjaja: NULL = automatski (HTTPS 443 pa HTTP 80)
+ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS web_scheme TEXT;
+ALTER TABLE network_devices ADD COLUMN IF NOT EXISTS web_port   INTEGER;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'network_devices_web_check') THEN
+        ALTER TABLE network_devices ADD CONSTRAINT network_devices_web_check CHECK (
+            (web_scheme IS NULL OR web_scheme IN ('http', 'https')) AND
+            (web_port IS NULL OR web_port BETWEEN 1 AND 65535));
+    END IF;
+END $$;
 SCHEMA
 
     # Superadmin lozinka — generisemo hash dinamicki
@@ -1242,6 +1273,14 @@ NGINXEOF
     systemctl enable nginx --quiet
     systemctl restart nginx
     log "Nginx konfigurisan"
+
+    # WEBPROXY_V1: web interfejs uredjaja kroz Server Manager (portovi 20000-20100)
+    local SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ -f "${SCRIPT_DIR}/scripts/webproxy-nginx.sh" ]]; then
+        bash "${SCRIPT_DIR}/scripts/webproxy-nginx.sh" "${CONFIG_DIR}/.env" "${APP_PORT}" \
+            && log "Nginx web proxy konfigurisan" \
+            || warn "Nginx web proxy nije konfigurisan -- pokreni rucno scripts/webproxy-nginx.sh"
+    fi
 }
 
 # ── Firewall ──────────────────────────────────────────────────────────────────
@@ -1253,6 +1292,7 @@ setup_firewall() {
     ufw allow ssh   > /dev/null
     ufw allow http  > /dev/null
     ufw allow https > /dev/null
+    ufw allow 20000:20100/tcp > /dev/null   # WEBPROXY_V1: web interfejs uredjaja
 
     echo ""
     echo -e "${YELLOW}Da li koristis neke od ovih servisa?${NC}"
