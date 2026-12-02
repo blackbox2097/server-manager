@@ -9,13 +9,14 @@ import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
+import { ScheduleTab, WindowRunsTab, ServerPolicyTab, MODE_LABEL, fmtWhen } from './PatchSchedule';
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
 
 function fmtTime(v) {
   if (!v) return '—';
   const d = new Date(v);
-  return d.toLocaleString('sr-RS', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString('sr-Latn-RS', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 // \r u apt izlazu ("Reading database ... 35%") -- prikazi samo poslednji deo linije
@@ -276,7 +277,7 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
   );
 }
 
-function ServerPanel({ server, tenantId, onClose, canManage, isSuperadmin }) {
+function ServerPanel({ server, eff, tenantId, onClose, canManage, isSuperadmin, onPolicySaved }) {
   const [tab, setTab] = useState('current');
   const [run, setRun] = useState(null);
   const [history, setHistory] = useState([]);
@@ -345,7 +346,7 @@ function ServerPanel({ server, tenantId, onClose, canManage, isSuperadmin }) {
         {err && <Alert type="error" message={err} onClose={() => setErr('')} />}
         <div className="flex items-center justify-between border-b border-gray-800">
           <div className="flex gap-1">
-            {[['current', 'Trenutno'], ['history', `Istorija (${history.length})`]].map(([k, l]) => (
+            {[['current', 'Trenutno'], ['history', `Istorija (${history.length})`], ...(eff ? [['policy', 'Politika']] : [])].map(([k, l]) => (
               <button key={k} onClick={() => { setTab(k); setViewRun(null); }}
                 className={`px-3 py-2 text-sm border-b-2 -mb-px ${tab === k ? 'border-brand-500 text-gray-100' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
             ))}
@@ -362,6 +363,10 @@ function ServerPanel({ server, tenantId, onClose, canManage, isSuperadmin }) {
             : run.status === 'checking' ? <div className="flex items-center justify-center gap-2 text-sm text-blue-300 py-8"><Loader2 size={16} className="animate-spin" /> Proveravam ažuriranja (apt update / Windows Update)...</div>
             : run.status === 'cancelled' ? <div className="text-sm text-gray-500 py-6 text-center">Poslednja provera je odbačena. {canManage && 'Pokreni novu proveru.'}</div>
             : <RunView key={run.id} run={run} server={server} liveText={liveText} onAction={act} busy={busy} canManage={canManage} isSuperadmin={isSuperadmin} />
+        )}
+
+        {tab === 'policy' && eff && (
+          <ServerPolicyTab tenantId={tenantId} eff={eff} canManage={canManage} isSuperadmin={isSuperadmin} onSaved={onPolicySaved} />
         )}
 
         {tab === 'history' && !viewRun && (
@@ -409,11 +414,20 @@ export default function Patching() {
   const [openId, setOpenId] = useState(null);
   const [msg, setMsg] = useState(null);
   const [checkingAll, setCheckingAll] = useState(false);
+  const [pageTab, setPageTab] = useState('servers');   // PATCHING_SCHED_V1
+  const [eff, setEff] = useState({});
   const timer = useRef(null);
 
   const load = useCallback(async () => {
     if (!tenantId) return;
-    try { const { data } = await api.get(`/tenants/${tenantId}/patching/servers`); setServers(data); } catch {}
+    try {
+      const [{ data }, e] = await Promise.all([
+        api.get(`/tenants/${tenantId}/patching/servers`),
+        api.get(`/tenants/${tenantId}/patching/effective`).catch(() => ({ data: [] })),
+      ]);
+      setServers(data);
+      setEff(Object.fromEntries(e.data.map(x => [x.server_id, x])));
+    } catch {}
     setLoading(false);
   }, [tenantId]);
 
@@ -472,6 +486,15 @@ export default function Patching() {
         </div>
       </div>
 
+      <div className="flex gap-1 border-b border-gray-800">
+        {[['servers', 'Serveri'], ['schedule', 'Raspored'], ['windowruns', 'Izvršavanja prozora']].map(([k, l]) => (
+          <button key={k} onClick={() => setPageTab(k)}
+            className={`px-3 py-2 text-sm border-b-2 -mb-px ${pageTab === k ? 'border-brand-500 text-gray-100' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
+        ))}
+      </div>
+      {pageTab === 'schedule' && <ScheduleTab tenantId={tenantId} canManage={canManage} isSuperadmin={isSuperadmin} onChanged={load} />}
+      {pageTab === 'windowruns' && <WindowRunsTab tenantId={tenantId} />}
+      {pageTab === 'servers' && <>
       {msg && <Alert type={msg.type} message={msg.text} onClose={() => setMsg(null)} />}
       {isSuperadmin && pending.length > 0 && (
         <div className="flex items-center gap-2 border border-purple-800 bg-purple-950/40 rounded-lg p-3 text-sm text-purple-200">
@@ -489,6 +512,7 @@ export default function Patching() {
             <thead>
               <tr className="border-b border-gray-800 text-left text-xs text-gray-500 uppercase tracking-wider">
                 <th className="py-2.5 px-3">Server</th><th className="py-2.5 px-3">Stanje</th><th className="py-2.5 px-3">Restart</th>
+                <th className="py-2.5 px-3">Automatika</th>
                 <th className="py-2.5 px-3">Poslednja provera</th><th className="py-2.5 px-3">Poslednje ažuriranje</th><th className="py-2.5 px-3"></th>
               </tr>
             </thead>
@@ -508,6 +532,18 @@ export default function Patching() {
                     : s.reboot_required ? <span className="flex items-center gap-1 text-yellow-400 text-xs"><RotateCcw size={12} />treba</span>
                     : s.reboot_status === 'failed' ? <span className="text-red-400 text-xs">neuspeo</span>
                     : <span className="text-gray-600 text-xs">—</span>}</td>
+                  <td className="py-2.5 px-3 text-xs">{(() => {
+                    const e = eff[s.id];
+                    if (!e || e.mode === 'off') return <span className="text-gray-600">{e ? 'isključeno' : '—'}</span>;
+                    return (
+                      <div title={e.mode_inherited ? 'nasleđeno od tenanta' : 'podešeno za server'}>
+                        <span className={e.approval_blocked ? 'text-purple-300' : e.mode.startsWith('auto') ? 'text-green-400' : 'text-gray-300'}>
+                          {MODE_LABEL[e.mode]}{e.approval_blocked ? ' → samo provera' : ''}{!e.mode_inherited && ' *'}
+                        </span>
+                        <div className="text-gray-500">{e.window_name ? `${e.window_name} · ${fmtWhen(e.next_window)}` : 'nema prozora'}</div>
+                      </div>
+                    );
+                  })()}</td>
                   <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.check_done_at)}</td>
                   <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.last_patched_at)}</td>
                   <td className="py-2.5 px-3 text-right" onClick={e => e.stopPropagation()}>
@@ -525,8 +561,10 @@ export default function Patching() {
         </div>
       )}
 
-      {openServer && <ServerPanel server={openServer} tenantId={tenantId} onClose={() => { setOpenId(null); load(); }}
-        canManage={canManage} isSuperadmin={isSuperadmin} />}
+      </>}
+
+      {openServer && <ServerPanel server={openServer} eff={eff[openServer.id]} tenantId={tenantId} onClose={() => { setOpenId(null); load(); }}
+        canManage={canManage} isSuperadmin={isSuperadmin} onPolicySaved={load} />}
     </div>
   );
 }

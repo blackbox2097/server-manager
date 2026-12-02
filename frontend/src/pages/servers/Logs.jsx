@@ -59,6 +59,8 @@ export function actionLabel(action, details) {
     'patch.reboot_rejected': 'Restart odbijen', 'patch.reboot_cancelled': 'Zahtev za restart otkazan',
     'patch.reboot_started': 'Restart pokrenut (patching)', 'patch.reboot_done': 'Server se vratio posle restarta',
     'patch.reboot_failed': 'Restart neuspešan',
+    'patch.window_saved': 'Prozor održavanja sačuvan', 'patch.window_deleted': 'Prozor održavanja obrisan',
+    'patch.policy_updated': 'Politika patchinga izmenjena',
     'networkdevice.create': 'Mrežni uređaj dodat', 'networkdevice.update': 'Mrežni uređaj izmenjen', 'networkdevice.delete': 'Mrežni uređaj obrisan',
     'networkdevice.status_warning': 'Upozorenje počelo', 'networkdevice.status_offline': 'Mrežni uređaj nedostupan',
     'networkdevice.status_online': 'Mrežni uređaj online', 'networkdevice.recovery': 'Mrežni uređaj se oporavio',
@@ -174,6 +176,12 @@ function detailsSummary(log) {
   }
   if (['ups.create', 'ups.update', 'ups.delete'].includes(log.action) && d.name) {
     return <div className="truncate">UPS: {d.name}{d.host ? ` (${d.host})` : ''}</div>;
+  }
+  if (log.action === 'patch.policy_updated') {
+    return <div className="truncate">{d.scope === 'server' ? `Server: ${d.name}` : 'Tenant'} — režim: {d.mode}{d.autoReboot ? ', automatski restart' : ''}{d.dailyCheck ? ', dnevna provera' : ''}</div>;
+  }
+  if (log.action === 'patch.window_saved' && d.name) {
+    return <div className="truncate">{d.name} — {d.description}</div>;
   }
   if (log.action.startsWith('patch.') && d.name) {
     return <div className="truncate">Server: {d.name}{d.count != null ? ` — ${d.count} paketa` : ''}{d.security ? ` (${d.security} bezb.)` : ''}{d.rebootRequired ? ' — treba restart' : ''}{d.downtimeSec != null ? ` — nedostupan ${d.downtimeSec} s` : ''}{d.autoReboot ? ' — uz automatski restart' : ''}{d.error ? ` — ${d.error}` : ''}</div>;

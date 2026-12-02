@@ -331,3 +331,214 @@ async def reboot_cancel(tid: str, rid: str, req: Request, user=Depends(get_curre
                     user_id=user["id"], username=user.get("username"), tenant_id=tid, ip_address=_ip(req),
                     resource_type="server", resource_id=str(r["server_id"]), details={"name": r["name"], "runId": rid})
     return {"ok": True}
+
+
+# ── PATCHING_SCHED_V1: prozori odrzavanja, politika, izvrsavanja prozora ──────
+from datetime import time as _dtime   # noqa: E402
+from pydantic import field_validator   # noqa: E402
+from app.services import patch_schedule as sched   # noqa: E402
+
+
+class WindowIn(BaseModel):
+    name: str
+    recurrence: str = "weekly"
+    weekdays: list[int] = []
+    monthWeek: int | None = None
+    monthWeekday: int | None = None
+    startTime: str = "02:00"
+    durationMin: int = 180
+    maxParallel: int = 2
+    isDefault: bool = False
+    active: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("Naziv je obavezan")
+        return v[:100]
+
+    @field_validator("startTime")
+    @classmethod
+    def _time(cls, v):
+        try:
+            return _dtime.fromisoformat(v.strip()[:5]).strftime("%H:%M")
+        except Exception:
+            raise ValueError("Vreme pocetka mora biti HH:MM")
+
+    def check(self):
+        if self.recurrence not in ("weekly", "monthly"):
+            raise HTTPException(400, "Ponavljanje mora biti nedeljno ili mesecno")
+        if self.recurrence == "weekly":
+            days = sorted(set(self.weekdays))
+            if not days or any(d < 1 or d > 7 for d in days):
+                raise HTTPException(400, "Izaberi bar jedan dan u nedelji")
+            self.weekdays = days
+        else:
+            if self.monthWeek not in (1, 2, 3, 4, 5) or self.monthWeekday not in range(1, 8):
+                raise HTTPException(400, "Za mesecni prozor izaberi koji (prvi..poslednji) i dan u nedelji")
+        if not (30 <= self.durationMin <= 1440):
+            raise HTTPException(400, "Trajanje mora biti 30 min do 24 h")
+        if not (1 <= self.maxParallel <= 20):
+            raise HTTPException(400, "Paralelno: 1 do 20 servera")
+
+
+def _window_out(w) -> dict:
+    d = svc._jsonable(w)
+    d["start_time"] = str(w["start_time"])[:5]
+    d["weekdays"] = list(w["weekdays"] or [])
+    d["description"] = sched.describe(dict(w))
+    nxt = sched.next_occurrence(dict(w)) if w["active"] else None
+    d["next_occurrence"] = nxt.isoformat() if nxt else None
+    return d
+
+
+@router.get("/{tid}/patching/windows")
+async def list_windows(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch("SELECT * FROM patch_windows WHERE tenant_id=$1 ORDER BY is_default DESC, name", tid)
+    return [_window_out(r) for r in rows]
+
+
+async def _save_window(tid: str, wid: str | None, body: WindowIn, user: dict, req: Request):
+    body.check()
+    if body.isDefault:
+        await execute("UPDATE patch_windows SET is_default=false WHERE tenant_id=$1 AND is_default AND id IS DISTINCT FROM $2::uuid",
+                      tid, wid)
+    vals = (body.name, body.recurrence, body.weekdays if body.recurrence == "weekly" else [],
+            body.monthWeek if body.recurrence == "monthly" else None,
+            body.monthWeekday if body.recurrence == "monthly" else None,
+            _dtime.fromisoformat(body.startTime), body.durationMin, body.maxParallel, body.isDefault, body.active)
+    if wid:
+        row = await fetchrow(
+            """UPDATE patch_windows SET name=$3, recurrence=$4, weekdays=$5, month_week=$6, month_weekday=$7,
+                      start_time=$8, duration_min=$9, max_parallel=$10, is_default=$11, active=$12
+               WHERE id=$1 AND tenant_id=$2 RETURNING *""", wid, tid, *vals)
+        if not row:
+            raise HTTPException(404, "Prozor nije pronadjen")
+    else:
+        first = not await fetchrow("SELECT 1 FROM patch_windows WHERE tenant_id=$1", tid)
+        row = await fetchrow(
+            """INSERT INTO patch_windows (tenant_id, name, recurrence, weekdays, month_week, month_weekday,
+                      start_time, duration_min, max_parallel, is_default, active)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *""",
+            tid, *vals[:8], vals[8] or first, vals[9])
+    await log_event("patch.window_saved", user_id=user["id"], username=user.get("username"), tenant_id=tid,
+                    ip_address=_ip(req), resource_type="patch_window", resource_id=str(row["id"]),
+                    details={"name": row["name"], "description": sched.describe(dict(row))})
+    return _window_out(row)
+
+
+@router.post("/{tid}/patching/windows")
+async def create_window(tid: str, body: WindowIn, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    return await _save_window(tid, None, body, user, req)
+
+
+@router.put("/{tid}/patching/windows/{wid}")
+async def update_window(tid: str, wid: str, body: WindowIn, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    return await _save_window(tid, wid, body, user, req)
+
+
+@router.delete("/{tid}/patching/windows/{wid}")
+async def delete_window(tid: str, wid: str, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    row = await fetchrow("DELETE FROM patch_windows WHERE id=$1 AND tenant_id=$2 RETURNING name", wid, tid)
+    if not row:
+        raise HTTPException(404, "Prozor nije pronadjen")
+    await log_event("patch.window_deleted", user_id=user["id"], username=user.get("username"), tenant_id=tid,
+                    ip_address=_ip(req), resource_type="patch_window", resource_id=wid, details={"name": row["name"]})
+    return {"ok": True}
+
+
+class PolicyIn(BaseModel):
+    mode: str = "off"
+    windowId: str | None = None
+    autoReboot: bool = False
+    pauseUpdaters: bool = False
+    dailyCheck: bool = False
+    dailyCheckTime: str = "06:00"
+
+
+@router.get("/{tid}/patching/policy")
+async def get_policy(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    row = await fetchrow("SELECT * FROM patch_policies WHERE tenant_id=$1", tid)
+    if not row:
+        return {"mode": "off", "window_id": None, "auto_reboot": False, "pause_updaters": False,
+                "daily_check": False, "daily_check_time": "06:00", "set_by_superadmin": False}
+    d = svc._jsonable(row)
+    d["window_id"] = str(row["window_id"]) if row["window_id"] else None
+    d["daily_check_time"] = str(row["daily_check_time"])[:5]
+    return d
+
+
+@router.put("/{tid}/patching/policy")
+async def put_policy(tid: str, body: PolicyIn, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    if body.mode not in sched.MODES:
+        raise HTTPException(400, "Nepoznat rezim")
+    if body.windowId and not await fetchrow("SELECT 1 FROM patch_windows WHERE id=$1 AND tenant_id=$2", body.windowId, tid):
+        raise HTTPException(400, "Prozor ne pripada ovom tenantu")
+    try:
+        dct = _dtime.fromisoformat(body.dailyCheckTime.strip()[:5])
+    except Exception:
+        raise HTTPException(400, "Vreme dnevne provere mora biti HH:MM")
+    sa = user["role"] == "superadmin"
+    await execute(
+        """INSERT INTO patch_policies (tenant_id, mode, window_id, auto_reboot, pause_updaters, daily_check,
+                  daily_check_time, set_by_superadmin, updated_by_name, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+           ON CONFLICT (tenant_id) DO UPDATE SET mode=$2, window_id=$3, auto_reboot=$4, pause_updaters=$5,
+                  daily_check=$6, daily_check_time=$7, set_by_superadmin=$8, updated_by_name=$9, updated_at=NOW()""",
+        tid, body.mode, body.windowId, body.autoReboot, body.pauseUpdaters, body.dailyCheck, dct, sa,
+        user.get("username"))
+    await log_event("patch.policy_updated", user_id=user["id"], username=user.get("username"), tenant_id=tid,
+                    ip_address=_ip(req), resource_type="tenant", resource_id=tid,
+                    details={"scope": "tenant", "mode": body.mode, "autoReboot": body.autoReboot,
+                             "dailyCheck": body.dailyCheck})
+    return await get_policy(tid, user)
+
+
+class ServerPolicyIn(BaseModel):
+    mode: str | None = None            # None = nasledi
+    windowId: str | None = None
+    autoReboot: bool | None = None
+    pauseUpdaters: bool | None = None
+
+
+@router.put("/{tid}/patching/servers/{sid}/policy")
+async def put_server_policy(tid: str, sid: str, body: ServerPolicyIn, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    if body.mode is not None and body.mode not in sched.MODES:
+        raise HTTPException(400, "Nepoznat rezim")
+    if body.windowId and not await fetchrow("SELECT 1 FROM patch_windows WHERE id=$1 AND tenant_id=$2", body.windowId, tid):
+        raise HTTPException(400, "Prozor ne pripada ovom tenantu")
+    row = await fetchrow(
+        """UPDATE servers SET patch_mode=$3, patch_window_id=$4, patch_auto_reboot=$5, patch_pause_updaters=$6,
+                  patch_policy_by_superadmin=$7
+           WHERE id=$1 AND tenant_id=$2 AND active=true RETURNING name""",
+        sid, tid, body.mode, body.windowId, body.autoReboot, body.pauseUpdaters, user["role"] == "superadmin")
+    if not row:
+        raise HTTPException(404, "Server nije pronadjen")
+    await log_event("patch.policy_updated", user_id=user["id"], username=user.get("username"), tenant_id=tid,
+                    ip_address=_ip(req), resource_type="server", resource_id=sid,
+                    details={"scope": "server", "name": row["name"], "mode": body.mode or "nasledjeno",
+                             "autoReboot": body.autoReboot})
+    return {"ok": True}
+
+
+@router.get("/{tid}/patching/effective")
+async def effective(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    return await sched.effective_policies(tid)
+
+
+@router.get("/{tid}/patching/window-runs")
+async def list_window_runs(tid: str, limit: int = 30, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch("SELECT * FROM patch_window_runs WHERE tenant_id=$1 ORDER BY started_at DESC LIMIT $2",
+                       tid, min(max(limit, 1), 200))
+    return [svc._jsonable(r) for r in rows]
