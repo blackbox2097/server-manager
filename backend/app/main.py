@@ -62,6 +62,9 @@ async def lifespan(app: FastAPI):
     start_notify_digest()
     from app.services.scheduler import load_all_jobs
     await load_all_jobs()
+    # PATCHING_V1: azuriranja koja rade na serverima -- nastavi pracenje posle restarta
+    from app.services.patching import recover as recover_patching
+    await recover_patching()
     yield
     from app.services.monitor import scheduler
     if scheduler.running:
@@ -120,6 +123,8 @@ from app.routers import infra as infra_router
 app.include_router(infra_router.router)
 from app.routers import webproxy as webproxy_router  # WEBPROXY_V1
 app.include_router(webproxy_router.router)
+from app.routers import patching as patching_router  # PATCHING_V1
+app.include_router(patching_router.router)
 
 
 @app.get("/health")

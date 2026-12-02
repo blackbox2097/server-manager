@@ -1,0 +1,239 @@
+# app/routers/patching.py
+# PATCHING_V1 (2.12.2026): rucni patching -- provera, izbor, primena, odobrenje superadmina.
+import asyncpg
+from fastapi import APIRouter, HTTPException, Depends, Request
+from pydantic import BaseModel
+
+from app.database import fetch, fetchrow, execute
+from app.services.auth import get_current_user, check_tenant_perm
+from app.services.audit import log_event
+from app.services.bgtasks import create_bg_task
+from app.services import patching as svc
+
+router = APIRouter(prefix="/api/tenants", tags=["patching"])
+
+PERM = "perm_servers_manage"
+
+
+def _ip(req: Request) -> str | None:
+    return req.headers.get("x-real-ip") or (req.client.host if req.client else None)
+
+
+@router.get("/{tid}/patching/servers")
+async def list_patch_servers(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch(
+        """SELECT s.id, s.name, host(s.ip_address) AS ip_address, s.os_type, s.os_name, s.status,
+                  s.patch_require_approval,
+                  r.id AS run_id, r.status AS run_status, r.os_family,
+                  jsonb_array_length(COALESCE(r.packages, '[]'::jsonb)) AS update_count,
+                  (SELECT count(*) FROM jsonb_array_elements(COALESCE(r.packages, '[]'::jsonb)) e
+                    WHERE (e->>'security')::boolean) AS security_count,
+                  r.reboot_required, r.error, r.check_done_at, r.completed_at, r.created_at AS run_created_at,
+                  r.requested_by_name,
+                  (SELECT max(completed_at) FROM patch_runs x
+                    WHERE x.server_id = s.id AND x.status = 'completed') AS last_patched_at
+           FROM servers s
+           LEFT JOIN LATERAL (
+               SELECT * FROM patch_runs WHERE server_id = s.id ORDER BY created_at DESC LIMIT 1
+           ) r ON true
+           WHERE s.tenant_id=$1 AND s.active=true AND s.os_type = ANY($2::text[])
+           ORDER BY s.name""", tid, list(svc.PATCHABLE_OS))
+    out = []
+    for r in rows:
+        d = svc._jsonable(r)
+        d["id"] = str(r["id"])
+        d["run_id"] = str(r["run_id"]) if r["run_id"] else None
+        out.append(d)
+    return out
+
+
+async def _start_check(tid: str, sid: str, user: dict) -> str:
+    s = await fetchrow(
+        "SELECT id, name, os_type FROM servers WHERE id=$1 AND tenant_id=$2 AND active=true", sid, tid)
+    if not s:
+        raise HTTPException(404, "Server nije pronadjen")
+    if s["os_type"] not in svc.PATCHABLE_OS:
+        raise HTTPException(400, "Patching nije podrzan za ovaj tip servera")
+    try:
+        row = await fetchrow(
+            """INSERT INTO patch_runs (tenant_id, server_id, status, checked_by, checked_by_name)
+               VALUES ($1, $2, 'checking', $3, $4) RETURNING id""",
+            tid, sid, user["id"], user.get("username"))
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, f"{s['name']}: provera ili azuriranje vec traje")
+    # starije nepokrenute provere istog servera vise ne vaze
+    await execute("""UPDATE patch_runs SET status='cancelled', completed_at=NOW()
+                     WHERE server_id=$1 AND id<>$2 AND status IN ('available','pending_approval')""",
+                  sid, row["id"])
+    rid = str(row["id"])
+    await svc._update(rid)
+    create_bg_task(svc.run_check(rid))
+    return rid
+
+
+@router.post("/{tid}/patching/servers/{sid}/check")
+async def check_server(tid: str, sid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    return {"runId": await _start_check(tid, sid, user)}
+
+
+class CheckAll(BaseModel):
+    serverIds: list[str] | None = None
+
+
+@router.post("/{tid}/patching/check-all")
+async def check_all(tid: str, body: CheckAll, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    rows = await fetch(
+        """SELECT s.id FROM servers s WHERE s.tenant_id=$1 AND s.active=true AND s.os_type = ANY($2::text[])
+             AND NOT EXISTS (SELECT 1 FROM patch_runs r WHERE r.server_id=s.id AND r.status IN ('checking','running'))""",
+        tid, list(svc.PATCHABLE_OS))
+    ids = [str(r["id"]) for r in rows if not body.serverIds or str(r["id"]) in body.serverIds]
+    started = []
+    for sid in ids:
+        try:
+            started.append(await _start_check(tid, sid, user))
+        except HTTPException:
+            pass
+    return {"started": len(started)}
+
+
+@router.get("/{tid}/patching/runs")
+async def list_runs(tid: str, serverId: str | None = None, limit: int = 50, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch(
+        f"""SELECT {svc.summary_cols('r')}, s.name AS server_name
+            FROM patch_runs r JOIN servers s ON s.id = r.server_id
+            WHERE r.tenant_id=$1 AND ($2::uuid IS NULL OR r.server_id=$2::uuid)
+            ORDER BY r.created_at DESC LIMIT $3""", tid, serverId, min(max(limit, 1), 200))
+    return [svc._jsonable(r) for r in rows]
+
+
+@router.get("/{tid}/patching/runs/{rid}")
+async def get_run(tid: str, rid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    r = await fetchrow(
+        """SELECT r.*, s.name AS server_name, s.patch_require_approval
+           FROM patch_runs r JOIN servers s ON s.id = r.server_id
+           WHERE r.id=$1 AND r.tenant_id=$2""", rid, tid)
+    if not r:
+        raise HTTPException(404, "Pokretanje nije pronadjeno")
+    d = svc._jsonable(r)
+    d.pop("remote", None)
+    return d
+
+
+class ApplyIn(BaseModel):
+    packages: list[str] | None = None   # None = sve; Linux: imena paketa, Windows: UpdateID
+    pauseUpdaters: bool = False
+
+
+async def _begin_apply(rid: str, from_status: str):
+    try:
+        row = await fetchrow(
+            """UPDATE patch_runs SET status='running', started_at=NOW()
+               WHERE id=$1 AND status=$2 RETURNING id""", rid, from_status)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "Za ovaj server vec traje provera ili azuriranje")
+    if not row:
+        raise HTTPException(409, "Stanje se u medjuvremenu promenilo -- osvezi")
+    await svc._update(rid)
+    create_bg_task(svc.run_apply(rid))
+
+
+@router.post("/{tid}/patching/runs/{rid}/apply")
+async def apply_run(tid: str, rid: str, body: ApplyIn, req: Request, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user, PERM)
+    r = await fetchrow(
+        """SELECT r.id, r.status, r.os_family, r.packages, r.server_id, r.tenant_id,
+                  s.name, s.patch_require_approval
+           FROM patch_runs r JOIN servers s ON s.id = r.server_id
+           WHERE r.id=$1 AND r.tenant_id=$2""", rid, tid)
+    if not r:
+        raise HTTPException(404, "Pokretanje nije pronadjeno")
+    if r["status"] != "available":
+        raise HTTPException(409, "Azuriranje moze da se primeni samo posle provere koja je nasla azuriranja")
+    pkgs = r["packages"] or []
+    key = "id" if r["os_family"] == "windows" else "name"
+    allowed = {p.get(key) for p in pkgs}
+    selected = None
+    if body.packages is not None:
+        sel = list(dict.fromkeys(body.packages))
+        if not sel:
+            raise HTTPException(400, "Nista nije izabrano")
+        bad = [p for p in sel if p not in allowed]
+        if bad:
+            raise HTTPException(400, f"Nije na listi provere: {', '.join(bad[:3])}")
+        if len(sel) < len(allowed):
+            selected = sel
+    try:   # provera imena/ID-ova pre bilo cega
+        if r["os_family"] == "windows":
+            svc.P.windows_apply_script(rid, selected, "x", "y")
+        else:
+            svc.P.apply_command(r["os_family"], selected)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    needs_approval = bool(r["patch_require_approval"]) and user["role"] != "superadmin"
+    await execute(
+        """UPDATE patch_runs SET selected=$2, pause_updaters=$3, requested_by=$4, requested_by_name=$5,
+                                 requested_at=NOW() WHERE id=$1""",
+        rid, selected, body.pauseUpdaters and r["os_family"] == "debian", user["id"], user.get("username"))
+    count = len(selected) if selected is not None else len(allowed)
+    if needs_approval:
+        await execute("UPDATE patch_runs SET status='pending_approval' WHERE id=$1 AND status='available'", rid)
+        await svc._update(rid)
+        await log_event("patch.apply_requested", user_id=user["id"], username=user.get("username"),
+                        tenant_id=tid, ip_address=_ip(req), resource_type="server",
+                        resource_id=str(r["server_id"]), details={"name": r["name"], "runId": rid, "count": count})
+        return {"status": "pending_approval"}
+    await execute("UPDATE patch_runs SET approved_by=$2, approved_by_name=$3 WHERE id=$1",
+                  rid, user["id"], user.get("username"))
+    await log_event("patch.started", user_id=user["id"], username=user.get("username"),
+                    tenant_id=tid, ip_address=_ip(req), resource_type="server",
+                    resource_id=str(r["server_id"]), details={"name": r["name"], "runId": rid, "count": count})
+    await _begin_apply(rid, "available")
+    return {"status": "running"}
+
+
+@router.post("/{tid}/patching/runs/{rid}/approve")
+async def approve_run(tid: str, rid: str, req: Request, user=Depends(get_current_user)):
+    if user["role"] != "superadmin":
+        raise HTTPException(403, "Samo superadmin odobrava azuriranja")
+    r = await fetchrow(
+        """SELECT r.status, r.server_id, s.name FROM patch_runs r JOIN servers s ON s.id=r.server_id
+           WHERE r.id=$1 AND r.tenant_id=$2""", rid, tid)
+    if not r:
+        raise HTTPException(404, "Pokretanje nije pronadjeno")
+    if r["status"] != "pending_approval":
+        raise HTTPException(409, "Ovo azuriranje ne ceka odobrenje")
+    await execute("UPDATE patch_runs SET approved_by=$2, approved_by_name=$3 WHERE id=$1",
+                  rid, user["id"], user.get("username"))
+    await log_event("patch.approved", user_id=user["id"], username=user.get("username"),
+                    tenant_id=tid, ip_address=_ip(req), resource_type="server",
+                    resource_id=str(r["server_id"]), details={"name": r["name"], "runId": rid})
+    await _begin_apply(rid, "pending_approval")
+    return {"status": "running"}
+
+
+@router.post("/{tid}/patching/runs/{rid}/cancel")
+async def cancel_run(tid: str, rid: str, req: Request, user=Depends(get_current_user)):
+    """Otkazuje proveru koja ceka primenu ili zahtev koji ceka odobrenje.
+    Azuriranje koje vec radi se NE prekida (prekinut apt/dpkg kvari bazu paketa)."""
+    await check_tenant_perm(tid, user, PERM)
+    r = await fetchrow(
+        """SELECT r.status, r.server_id, r.requested_by, s.name FROM patch_runs r
+           JOIN servers s ON s.id=r.server_id WHERE r.id=$1 AND r.tenant_id=$2""", rid, tid)
+    if not r:
+        raise HTTPException(404, "Pokretanje nije pronadjeno")
+    if r["status"] not in ("available", "pending_approval"):
+        raise HTTPException(409, "Moze se otkazati samo provera ili zahtev koji ceka odobrenje")
+    rejected = r["status"] == "pending_approval" and user["role"] == "superadmin"
+    await execute("""UPDATE patch_runs SET status='cancelled', completed_at=NOW() WHERE id=$1
+                     AND status IN ('available','pending_approval')""", rid)
+    await svc._update(rid)
+    await log_event("patch.rejected" if rejected else "patch.cancelled", user_id=user["id"],
+                    username=user.get("username"), tenant_id=tid, ip_address=_ip(req),
+                    resource_type="server", resource_id=str(r["server_id"]),
+                    details={"name": r["name"], "runId": rid})
+    return {"ok": True}

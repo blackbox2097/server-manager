@@ -141,13 +141,21 @@ async def _log_status_transition(srv: dict, old_status: str, new_status: str,
     is_recovery = new_status == "online" and old_status in ("warning", "offline")
     action = "server.recovery" if is_recovery else f"server.status_{new_status}"
 
+    # PATCHING_V1: dok traje azuriranje (patch_mute_until) -- samo audit, bez mejla i automatizacije
+    mute = srv.get("patch_mute_until")
+    muted = bool(mute and mute > datetime.now(timezone.utc))
+
     from app.services.automation import check_status_trigger
-    if is_recovery:
+    if muted:
+        pass
+    elif is_recovery:
         create_bg_task(check_status_trigger(srv, "recovery"))
     elif new_status == "offline":
         create_bg_task(check_status_trigger(srv, "offline"))
 
     details = {"name": srv["name"], "from": old_status, "to": new_status}
+    if muted:
+        details["patching"] = True
     if metrics:
         details["cpuPercent"]  = metrics["cpuPercent"]
         details["ramPercent"]  = metrics["ramPercent"]
@@ -170,6 +178,8 @@ async def _log_status_transition(srv: dict, old_status: str, new_status: str,
         details=details, success=(new_status != "offline"), error_message=error
     ))
 
+    if muted:
+        return
     notify_srv = dict(srv)
     if error:
         notify_srv["last_error"] = error

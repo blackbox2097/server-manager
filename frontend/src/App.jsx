@@ -29,6 +29,7 @@ import Sites from './pages/infra/Sites';
 import Site from './pages/infra/Site';
 import RoomView from './pages/infra/RoomView';
 import StatusOverview from './pages/dashboard/StatusOverview';
+import Patching from './pages/patching/Patching';
 
 function ProtectedRoute({ children, superadminOnly }) {
   const { user } = useAuthStore();
@@ -75,6 +76,7 @@ export default function App() {
       <Route path="/automation"    element={<Page component={Automation} />} />
       <Route path="/network-devices" element={<Page component={NetworkDevices} />} />
       <Route path="/ups" element={<Page component={UpsDevices} />} />
+      <Route path="/patching" element={<Page component={Patching} />} />
       <Route path="/device-models" element={<Page component={DeviceModels} superadminOnly />} />
       <Route path="/admin/device-models" element={<Navigate to="/device-models" replace />} />
       <Route path="/infra" element={<Page component={Sites} />} />

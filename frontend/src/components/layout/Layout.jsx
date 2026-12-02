@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Server, Activity, Terminal, BookOpen, Users,
-  ChevronDown, LogOut, Shield, Menu, X, KeyRound, RefreshCw, Key, Clock, Bell, Mail, FileText, Database, Zap, Router, BatteryCharging, Boxes, Building2, Warehouse, LayoutDashboard, List, Workflow
+  ChevronDown, LogOut, Shield, Menu, X, KeyRound, RefreshCw, Key, Clock, Bell, Mail, FileText, Database, Zap, Router, BatteryCharging, Boxes, Building2, Warehouse, LayoutDashboard, List, Workflow, PackageCheck
 } from 'lucide-react';
 import clsx from 'clsx';
 import useAuthStore from '../../store/authStore';
@@ -26,7 +26,8 @@ const nav = [
     { to: '/execute',    icon: Terminal, label: 'Izvršavanje' },
     { to: '/schedules',  icon: Clock,    label: 'Zakazano' },
     { to: '/automation', icon: Zap,      label: 'Automatizacija' },
-  ] },
+  ]},
+  { to: '/patching', icon: PackageCheck, label: 'Patching' }, // PATCHING_V1
   { to: '/alerts', icon: Bell,     label: 'Alarmi' },
   { to: '/logs',   icon: FileText, label: 'Logovi' },
   { label: 'Infrastruktura', icon: Building2, items: [
