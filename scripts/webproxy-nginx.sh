@@ -38,9 +38,11 @@ cat > "$NEW" << NGINXEOF
 # Web interfejs uredjaja kroz Server Manager. Port vazi samo za IP i token
 # korisnika koji ga je otvorio (backend /api/webproxy/auth), istice posle
 # neaktivnosti.
+# WEBPROXY_KEEPALIVE: bez "Connection: close" ka uredjaju (stariji Allied Telesis
+# na close prekida konekciju pre kraja odgovora); prazno = zaglavlje se ne salje
 map \$http_upgrade \$smp_connection {
     default upgrade;
-    ''      close;
+    ''      '';
 }
 server {
 ${LISTEN}
