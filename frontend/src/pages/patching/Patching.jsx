@@ -8,7 +8,7 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { Modal, Alert, Spinner, Empty } from '../../components/ui';
+import { Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
 
@@ -61,6 +61,61 @@ function Diagnosis({ run }) {
       {fr?.hint && <div className="text-gray-300 text-xs">{fr.hint}</div>}
       {fr && run.error && fr.title !== run.error && <div className="text-gray-500 text-xs">{run.error}</div>}
     </div>
+  );
+}
+
+// PATCHING_REBOOT_V1: restart posle primene (dugme / zahtev / odobrenje / status)
+function RebootBox({ run, server, onAction, busy, canManage, isSuperadmin }) {
+  const [confirm, setConfirm] = useState(false);
+  const rs = run.reboot_status;
+  const canReboot = !['checking', 'running'].includes(run.status);
+  const needsApproval = server.patch_require_approval && !isSuperadmin;
+  if (rs === 'rebooting') return (
+    <div className="flex items-center gap-2 border border-blue-800 bg-blue-950/40 rounded-lg p-3 text-sm text-blue-200">
+      <Loader2 size={15} className="animate-spin" /> Server se restartuje — čekam da se vrati (SSH){run.reboot_approved_by_name ? ` · pokrenuo ${run.reboot_approved_by_name}` : ''}
+    </div>
+  );
+  if (rs === 'pending_approval') return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border border-purple-800 bg-purple-950/40 rounded-lg p-3 text-sm text-purple-200">
+      <span className="flex items-center gap-2"><Clock size={15} /> Restart čeka odobrenje superadmina{run.reboot_requested_by_name ? ` (zatražio ${run.reboot_requested_by_name})` : ''}</span>
+      <span className="flex gap-2">
+        {canManage && <button className="btn btn-secondary py-1" disabled={busy} onClick={() => onAction('reboot-cancel', run)}>{isSuperadmin ? 'Odbij' : 'Otkaži'}</button>}
+        {isSuperadmin && <button className="btn btn-primary py-1" disabled={busy} onClick={() => onAction('reboot-approve', run)}>Odobri restart</button>}
+      </span>
+    </div>
+  );
+  const doneLine = rs === 'done' && (
+    <div className="flex items-center gap-2 text-xs text-green-400">
+      <CheckCircle2 size={13} /> Restartovan {fmtTime(run.reboot_done_at)} — server je bio nedostupan {run.reboot_downtime_sec} s
+    </div>
+  );
+  const failLine = rs === 'failed' && (
+    <div className="border border-red-900 bg-red-950/40 rounded-lg p-3 text-sm text-red-300">Restart nije uspeo: {run.reboot_error}</div>
+  );
+  if (!run.reboot_required) return <>{doneLine}{failLine}</>;
+  return (
+    <>
+      {doneLine}{failLine}
+      <div className="flex flex-wrap items-center justify-between gap-2 border border-yellow-800 bg-yellow-950/40 rounded-lg p-3 text-sm text-yellow-200">
+        <div className="flex items-start gap-2">
+          <RotateCcw size={15} className="mt-0.5 flex-shrink-0" />
+          <div>Server treba restart da bi ažuriranja bila potpuno primenjena.
+            {(run.reboot_packages || []).length > 0 && <div className="text-xs text-yellow-300/70 mt-0.5">{run.reboot_packages.slice(0, 6).join(', ')}</div>}
+          </div>
+        </div>
+        {canReboot && canManage && (
+          <button className="btn btn-secondary py-1.5 whitespace-nowrap" disabled={busy} onClick={() => setConfirm(true)}>
+            {needsApproval ? <><Lock size={13} /> Zatraži restart</> : <><RotateCcw size={13} /> Restartuj server</>}
+          </button>
+        )}
+      </div>
+      <ConfirmDialog open={confirm} danger title="Restart servera"
+        message={needsApproval
+          ? `Zahtev za restart servera "${server.name}" ide superadminu na odobrenje.`
+          : `Server "${server.name}" će biti restartovan i nedostupan nekoliko minuta. Alarmi za njega su utišani dok se ne vrati.`}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => { setConfirm(false); onAction('reboot', run); }} />
+    </>
   );
 }
 
@@ -137,10 +192,11 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
   const keyOf = p => (isWin ? p.id : p.name);
   const [selected, setSelected] = useState(() => new Set((run.packages || []).map(keyOf)));
   const [pause, setPause] = useState(false);
+  const [autoReboot, setAutoReboot] = useState(false);
   useEffect(() => { setSelected(new Set((run.packages || []).map(keyOf))); }, [run.id]); // eslint-disable-line
   const needsApproval = server.patch_require_approval && !isSuperadmin;
   const total = (run.packages || []).length;
-  const output = run.status === 'running' ? liveText : (run.apply_output || liveText);
+  const output = (run.status === 'running' || run.reboot_status === 'rebooting') ? liveText : (run.apply_output || liveText);
 
   return (
     <div className="space-y-3">
@@ -153,14 +209,7 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
         {run.completed_at && ['completed', 'failed'].includes(run.status) && <span>Završeno: {fmtTime(run.completed_at)}</span>}
       </div>
 
-      {run.reboot_required && (
-        <div className="flex items-start gap-2 border border-yellow-800 bg-yellow-950/40 rounded-lg p-3 text-sm text-yellow-200">
-          <RotateCcw size={15} className="mt-0.5 flex-shrink-0" />
-          <div>Server treba restart da bi ažuriranja bila potpuno primenjena.
-            {(run.reboot_packages || []).length > 0 && <div className="text-xs text-yellow-300/70 mt-0.5">{run.reboot_packages.slice(0, 6).join(', ')}</div>}
-          </div>
-        </div>
-      )}
+      <RebootBox run={run} server={server} onAction={onAction} busy={busy} canManage={canManage} isSuperadmin={isSuperadmin} />
       {['failed', 'check_failed'].includes(run.status) && <Diagnosis run={run} />}
       {run.status === 'available' && run.blockers?.locks?.length > 0 && (
         <Alert type="warning" message={`Pri proveri je package manager koristio: ${run.blockers.locks.map(l => `${l.name} (PID ${l.pid})`).join(', ')}. Primena će sačekati da završi.`} />
@@ -174,7 +223,10 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
           <PackageTable run={run} selected={selected} setSelected={setSelected} canEdit={canManage} />
           {canManage && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer" title="Ako server posle ažuriranja prijavi da treba restart, restartuje se odmah i čeka se da se vrati (SSH)">
+                  <input type="checkbox" checked={autoReboot} onChange={e => setAutoReboot(e.target.checked)} /> Restartuj automatski ako je potrebno
+                </label>
                 {run.os_family === 'debian' && (
                   <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer" title="unattended-upgrades, PackageKit i apt-daily tajmeri se pauziraju tokom ažuriranja i posle se uvek ponovo pokreću">
                     <input type="checkbox" checked={pause} onChange={e => setPause(e.target.checked)} /> Pauziraj automatske updatere tokom ažuriranja
@@ -184,7 +236,7 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
               <div className="flex items-center gap-2">
                 <button className="btn btn-secondary" disabled={busy} onClick={() => onAction('cancel', run)}>Odbaci proveru</button>
                 <button className="btn btn-primary" disabled={busy || selected.size === 0}
-                  onClick={() => onAction('apply', run, { packages: selected.size === total ? null : [...selected], pauseUpdaters: pause })}>
+                  onClick={() => onAction('apply', run, { packages: selected.size === total ? null : [...selected], pauseUpdaters: pause, autoReboot })}>
                   {busy ? <Spinner size={14} /> : needsApproval
                     ? <><Lock size={14} /> Zatraži odobrenje ({selected.size}/{total})</>
                     : <>Primeni {selected.size === total ? 'sve' : 'izabrano'} ({selected.size}/{total})</>}
@@ -201,6 +253,7 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
           <div className="text-sm text-purple-200">
             {run.requested_by_name || 'Operater'} je zatražio ažuriranje {run.selected ? `${run.selected.length} od ${total}` : `svih ${total}`} paketa.
             {run.pause_updaters ? ' (automatski updateri se pauziraju)' : ''}
+            {run.auto_reboot && <span className="text-yellow-300"> Uz automatski restart ako bude potreban.</span>}
           </div>
           {run.selected && (
             <div className="text-xs text-gray-400 max-h-24 overflow-y-auto">
@@ -215,9 +268,9 @@ function RunView({ run, server, liveText, onAction, busy, canManage, isSuperadmi
       )}
 
       {run.status === 'running' && (
-        <div className="text-xs text-gray-400">Ažuriranje radi na samom serveru — zatvaranje ovog prozora ili prekid veze ga ne prekidaju. Alarmi za server su utišani dok traje.</div>
+        <div className="text-xs text-gray-400">Ažuriranje radi na samom serveru — zatvaranje ovog prozora ili prekid veze ga ne prekidaju. Alarmi za server su utišani dok traje.{run.auto_reboot ? ' Posle ažuriranja sledi automatski restart ako bude potreban.' : ''}</div>
       )}
-      {['running', 'completed', 'failed'].includes(run.status) && <Console text={output} live={run.status === 'running'} />}
+      {['running', 'completed', 'failed'].includes(run.status) && <Console text={output} live={run.status === 'running' || run.reboot_status === 'rebooting'} />}
       {['check_failed'].includes(run.status) && run.check_output && <Console text={run.check_output} />}
     </div>
   );
@@ -239,7 +292,7 @@ function ServerPanel({ server, tenantId, onClose, canManage, isSuperadmin }) {
       const { data } = await api.get(`/tenants/${tenantId}/patching/runs/${rid}`);
       runIdRef.current = data.id;
       setRun(data);
-      if (data.status !== 'running') setLiveText(data.apply_output || '');
+      if (data.status !== 'running' && data.reboot_status !== 'rebooting') setLiveText(data.apply_output || '');
       else setLiveText(t => (t && t.length > (data.apply_output || '').length ? t : (data.apply_output || '')));
     } catch {}
   }, [tenantId]);
@@ -256,7 +309,7 @@ function ServerPanel({ server, tenantId, onClose, canManage, isSuperadmin }) {
   useEffect(() => {
     const u1 = ws.on('patch_run', d => {
       if (d.server_id !== server.id) return;
-      if (d.id === runIdRef.current || ['checking', 'running'].includes(d.status) || runIdRef.current == null) loadRun(d.id);
+      if (d.id === runIdRef.current || ['checking', 'running'].includes(d.status) || d.reboot_status === 'rebooting' || runIdRef.current == null) loadRun(d.id);
       loadHistory();
     });
     const u2 = ws.on('patch_output', d => {
@@ -386,7 +439,7 @@ export default function Patching() {
 
   const filtered = useMemo(() => servers.filter(s => !q || [s.name, s.ip_address, s.os_name].filter(Boolean)
     .some(v => v.toLowerCase().includes(q.toLowerCase()))), [servers, q]);
-  const pending = servers.filter(s => s.run_status === 'pending_approval');
+  const pending = servers.filter(s => s.run_status === 'pending_approval' || s.reboot_status === 'pending_approval');
   const totals = useMemo(() => ({
     updates: servers.filter(s => s.run_status === 'available').length,
     security: servers.filter(s => s.run_status === 'available' && s.security_count > 0).length,
@@ -449,7 +502,12 @@ export default function Patching() {
                     <div className="text-xs text-gray-500">{s.ip_address} · {s.os_family ? OS_LABEL[s.os_family] : (s.os_name || s.os_type)}</div>
                   </td>
                   <td className="py-2.5 px-3"><StatusCell s={s} /></td>
-                  <td className="py-2.5 px-3">{s.reboot_required ? <span className="flex items-center gap-1 text-yellow-400 text-xs"><RotateCcw size={12} />treba</span> : <span className="text-gray-600 text-xs">—</span>}</td>
+                  <td className="py-2.5 px-3">{
+                    s.reboot_status === 'rebooting' ? <span className="flex items-center gap-1 text-blue-300 text-xs"><Loader2 size={12} className="animate-spin" />restartuje se</span>
+                    : s.reboot_status === 'pending_approval' ? <span className="flex items-center gap-1 text-purple-300 text-xs"><Clock size={12} />čeka odobrenje</span>
+                    : s.reboot_required ? <span className="flex items-center gap-1 text-yellow-400 text-xs"><RotateCcw size={12} />treba</span>
+                    : s.reboot_status === 'failed' ? <span className="text-red-400 text-xs">neuspeo</span>
+                    : <span className="text-gray-600 text-xs">—</span>}</td>
                   <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.check_done_at)}</td>
                   <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.last_patched_at)}</td>
                   <td className="py-2.5 px-3 text-right" onClick={e => e.stopPropagation()}>

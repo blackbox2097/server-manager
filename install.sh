@@ -1116,6 +1116,24 @@ CREATE INDEX IF NOT EXISTS idx_patch_runs_tenant ON patch_runs (tenant_id, creat
 -- najvise jedna provera ili primena u toku po serveru
 CREATE UNIQUE INDEX IF NOT EXISTS patch_runs_one_active ON patch_runs (server_id) WHERE status IN ('checking', 'running');
 GRANT SELECT, INSERT, UPDATE, DELETE ON patch_runs TO servermanager;
+
+-- ── PATCHING_REBOOT_V1: restart posle primene (2.12.2026) ──
+-- restart postoji samo posle primene; gde primenu odobrava superadmin, odobrava i restart
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS auto_reboot             BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_status           TEXT;  -- pending_approval|rebooting|done|failed
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_requested_by_name TEXT;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_approved_by_name TEXT;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_started_at       TIMESTAMPTZ;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_done_at          TIMESTAMPTZ;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_error            TEXT;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_downtime_sec     INTEGER;
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS reboot_boot_id          TEXT;  -- boot id pre restarta (heartbeat)
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'patch_runs_reboot_status_check') THEN
+        ALTER TABLE patch_runs ADD CONSTRAINT patch_runs_reboot_status_check CHECK (
+            reboot_status IS NULL OR reboot_status IN ('pending_approval', 'rebooting', 'done', 'failed'));
+    END IF;
+END $$;
 SCHEMA
 
     # Superadmin lozinka — generisemo hash dinamicki

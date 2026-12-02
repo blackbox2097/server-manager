@@ -216,7 +216,9 @@ def _cleanup(rem: _Remote, rid: str, keep_log: bool):
 _SUMMARY_LIST = ["id", "tenant_id", "server_id", "os_family", "status", "packages", "selected", "held_back",
                  "pause_updaters", "reboot_required", "reboot_packages", "error", "failure_reason", "blockers",
                  "checked_by_name", "requested_by_name", "approved_by_name",
-                 "created_at", "check_done_at", "requested_at", "started_at", "completed_at"]
+                 "created_at", "check_done_at", "requested_at", "started_at", "completed_at",
+                 "auto_reboot", "reboot_status", "reboot_requested_by_name", "reboot_approved_by_name",
+                 "reboot_started_at", "reboot_done_at", "reboot_error", "reboot_downtime_sec"]
 _SUMMARY_COLS = ", ".join(_SUMMARY_LIST)
 
 
@@ -521,16 +523,140 @@ async def run_apply(rid: str, resume: bool = False):
             await _set_mute(sid, 10)   # kratak period posle (servisi se podizu)
         except Exception:
             pass
+        final = dict(await fetchrow("SELECT * FROM patch_runs WHERE id=$1", rid))
         await _audit("patch.completed" if status == "completed" else "patch.failed",
-                     dict(await fetchrow("SELECT * FROM patch_runs WHERE id=$1", rid)), srv_name,
-                     success=status == "completed", by="approved", error=err_text,
-                     rebootRequired=fields.get("reboot_required"))
+                     final, srv_name, success=status == "completed", by="approved",
+                     error=err_text, rebootRequired=fields.get("reboot_required"))
         _following.discard(rid)
+        # PATCHING_REBOOT_V1: automatski restart (izabran pri primeni, odobren zajedno sa njom)
+        if status == "completed" and final.get("auto_reboot") and final.get("reboot_required"):
+            await execute("UPDATE patch_runs SET reboot_approved_by_name=approved_by_name, "
+                          "reboot_requested_by_name=COALESCE(requested_by_name, approved_by_name) WHERE id=$1", rid)
+            create_bg_task(run_reboot(rid))
 
 
 def _now():
     from datetime import datetime, timezone
     return datetime.now(timezone.utc)
+
+
+# ── restart servera posle primene (PATCHING_REBOOT_V1) ────────────────────────
+# Povratak se proverava preko SSH-a i boot ID-a: server je "vracen" tek kad se
+# javi sa DRUGIM boot ID-om (ne oslanja se na to da smo uhvatili trenutak pada).
+BOOT_ID_LINUX = "cat /proc/sys/kernel/random/boot_id"
+BOOT_ID_WINDOWS = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
+REBOOT_LINUX = ('setsid sh -c "sleep 2; systemctl reboot || /sbin/reboot" >/dev/null 2>&1 < /dev/null & '
+                'echo RESTART_INITIATED')
+REBOOT_WINDOWS = ("shutdown.exe /r /t 10 /f /d p:2:17 /c 'Server Manager: restart posle azuriranja'; "
+                  "if ($LASTEXITCODE -eq 0) { Write-Output 'RESTART_INITIATED' } "
+                  "else { Write-Output \"shutdown exit $LASTEXITCODE\" }")
+WIN_REBOOT_PENDING = (
+    "$p = (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired')"
+    " -or (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending');"
+    " Write-Output ('REBOOT:' + $(if ($p) { 'yes' } else { 'no' })); Write-Output 'INSPECT_DONE'")
+REBOOT_TIMEOUT_SEC = {"linux": 15 * 60, "windows": 45 * 60}   # Windows zna dugo da primenjuje azuriranja pri restartu
+REBOOT_POLL_SEC = 10
+_rebooting: set[str] = set()
+
+
+def _boot_id(rem: _Remote) -> str:
+    out, _, code = rem.run(BOOT_ID_WINDOWS if rem.windows else BOOT_ID_LINUX, 30)
+    lines = (out or "").strip().splitlines()
+    bid = lines[-1].strip() if lines else ""
+    if code != 0 or not bid:
+        raise RuntimeError("boot ID nije procitan")
+    return bid
+
+
+async def _inspect_reboot(rem: _Remote, family: str | None) -> dict | None:
+    try:
+        if rem.windows:
+            return P.parse_inspect((await _io(rem.run, WIN_REBOOT_PENDING, 60))[0])
+        if family in P.INSPECT:
+            return P.parse_inspect((await _io(rem.run, P.INSPECT[family], 60, True))[0])
+    except Exception:
+        return None
+    return None
+
+
+async def run_reboot(rid: str, resume: bool = False):
+    if rid in _rebooting:
+        return
+    _rebooting.add(rid)
+    run = dict(await fetchrow("SELECT * FROM patch_runs WHERE id=$1", rid))
+    sid, tid = str(run["server_id"]), str(run["tenant_id"])
+    out = _Out(rid, tid, sid, run.get("apply_output") or "")
+    srv_name = "?"
+    rem = None
+    t_start = time.time()
+    try:
+        srv = await load_server(sid)
+        srv_name = srv["name"]
+        platform = "windows" if srv["os_type"] in ("windows", "hyperv") else "linux"
+        await _set_mute(sid, REBOOT_TIMEOUT_SEC[platform] // 60 + 15)
+        if not resume:
+            await _update(rid, reboot_status="rebooting", reboot_started_at=_now(), reboot_error=None,
+                          reboot_done_at=None, reboot_downtime_sec=None)
+            rem = _Remote(srv)
+            before = await _io(_boot_id, rem)
+            await execute("UPDATE patch_runs SET reboot_boot_id=$2 WHERE id=$1", rid, before)
+            o, e, _ = await _io(rem.run, REBOOT_WINDOWS if rem.windows else REBOOT_LINUX, 60, True)
+            if "RESTART_INITIATED" not in o:
+                raise RuntimeError(f"Server nije prihvatio komandu za restart: {(e or o or 'bez izlaza').strip()[:200]}")
+            await _io(rem.close)
+            rem = None
+            await out.emit(f"\n[ServerManager] restart pokrenut ({srv_name}) -- cekam da se server vrati (SSH)...\n")
+            await out.flush()
+            await _audit("patch.reboot_started", run, srv_name, by="approved")
+        else:
+            before = run.get("reboot_boot_id")
+            if run.get("reboot_started_at"):
+                t_start = run["reboot_started_at"].timestamp()
+            await out.emit("\n[ServerManager] nastavljam cekanje na povratak servera (restart aplikacije)\n")
+        seen_down = False
+        while True:
+            await asyncio.sleep(REBOOT_POLL_SEC)
+            probe = _Remote(srv)
+            try:
+                now_id = await _io(_boot_id, probe)
+            except Exception:
+                now_id = None
+            finally:
+                await _io(probe.close)
+            if now_id is None and not seen_down:
+                seen_down = True
+                await out.emit(f"[ServerManager] server je nedostupan ({int(time.time() - t_start)} s)\n")
+            elif now_id is not None and now_id != before:
+                down = int(time.time() - t_start)
+                await out.emit(f"[ServerManager] server se vratio posle {down} s (novi boot)\n")
+                rem = _Remote(srv)
+                reboot = await _inspect_reboot(rem, run.get("os_family"))
+                fields = dict(reboot_status="done", reboot_done_at=_now(), reboot_downtime_sec=down)
+                if reboot and reboot.get("complete") and reboot.get("reboot") is not None:
+                    fields["reboot_required"] = reboot["reboot"]
+                    fields["reboot_packages"] = reboot["rebootPackages"]
+                    if reboot["reboot"]:
+                        await out.emit("[ServerManager] server i dalje prijavljuje da treba restart\n")
+                await out.flush()
+                await _update(rid, **fields)
+                await _audit("patch.reboot_done", run, srv_name, by="approved", downtimeSec=down)
+                break
+            if time.time() - t_start > REBOOT_TIMEOUT_SEC[platform]:
+                raise RuntimeError(f"Server se nije vratio za {REBOOT_TIMEOUT_SEC[platform] // 60} minuta"
+                                   + ("" if seen_down else " (nije ni pao -- restart mozda nije krenuo)"))
+    except Exception as e:
+        await out.emit(f"[ServerManager] GRESKA pri restartu: {e}\n")
+        await out.flush()
+        await _update(rid, reboot_status="failed", reboot_error=str(e)[:500], reboot_done_at=_now())
+        await _audit("patch.reboot_failed", run, srv_name, success=False, by="approved", error=str(e)[:300])
+    finally:
+        if rem:
+            await _io(rem.close)
+        try:
+            await _set_mute(sid, 5)
+        except Exception:
+            pass
+        _rebooting.discard(rid)
 
 
 # ── posle restarta aplikacije ─────────────────────────────────────────────────
@@ -539,6 +665,11 @@ async def recover():
         await execute("""UPDATE patch_runs SET status='check_failed', check_done_at=NOW(),
                            error='Provera prekinuta restartom aplikacije -- pokreni ponovo'
                          WHERE status='checking'""")
+        for r in await fetch("SELECT id FROM patch_runs WHERE reboot_status='rebooting' AND reboot_boot_id IS NOT NULL"):
+            create_bg_task(run_reboot(str(r["id"]), resume=True))
+        await execute("""UPDATE patch_runs SET reboot_status='failed', reboot_done_at=NOW(),
+                           reboot_error='Aplikacija je restartovana pre slanja komande za restart'
+                         WHERE reboot_status='rebooting' AND reboot_boot_id IS NULL""")
         rows = await fetch("SELECT id, remote FROM patch_runs WHERE status='running'")
         for r in rows:
             if r["remote"]:

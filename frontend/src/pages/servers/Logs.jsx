@@ -55,6 +55,10 @@ export function actionLabel(action, details) {
     'patch.apply_requested': 'Zatraženo ažuriranje (čeka odobrenje)', 'patch.approved': 'Ažuriranje odobreno',
     'patch.rejected': 'Ažuriranje odbijeno', 'patch.cancelled': 'Provera/zahtev otkazan',
     'patch.completed': 'Ažuriranje završeno', 'patch.failed': 'Ažuriranje neuspešno',
+    'patch.reboot_requested': 'Zatražen restart (patching)', 'patch.reboot_approved': 'Restart odobren',
+    'patch.reboot_rejected': 'Restart odbijen', 'patch.reboot_cancelled': 'Zahtev za restart otkazan',
+    'patch.reboot_started': 'Restart pokrenut (patching)', 'patch.reboot_done': 'Server se vratio posle restarta',
+    'patch.reboot_failed': 'Restart neuspešan',
     'networkdevice.create': 'Mrežni uređaj dodat', 'networkdevice.update': 'Mrežni uređaj izmenjen', 'networkdevice.delete': 'Mrežni uređaj obrisan',
     'networkdevice.status_warning': 'Upozorenje počelo', 'networkdevice.status_offline': 'Mrežni uređaj nedostupan',
     'networkdevice.status_online': 'Mrežni uređaj online', 'networkdevice.recovery': 'Mrežni uređaj se oporavio',
@@ -172,7 +176,7 @@ function detailsSummary(log) {
     return <div className="truncate">UPS: {d.name}{d.host ? ` (${d.host})` : ''}</div>;
   }
   if (log.action.startsWith('patch.') && d.name) {
-    return <div className="truncate">Server: {d.name}{d.count != null ? ` — ${d.count} paketa` : ''}{d.security ? ` (${d.security} bezb.)` : ''}{d.rebootRequired ? ' — treba restart' : ''}{d.error ? ` — ${d.error}` : ''}</div>;
+    return <div className="truncate">Server: {d.name}{d.count != null ? ` — ${d.count} paketa` : ''}{d.security ? ` (${d.security} bezb.)` : ''}{d.rebootRequired ? ' — treba restart' : ''}{d.downtimeSec != null ? ` — nedostupan ${d.downtimeSec} s` : ''}{d.autoReboot ? ' — uz automatski restart' : ''}{d.error ? ` — ${d.error}` : ''}</div>;
   }
   if (log.action === 'server.web_open' && d.name) {
     return <div className="truncate">Server: {d.name}{d.kind === 'mgmt' ? ' — iLO/iDRAC' : ''}{d.target ? ` (${d.target})` : ''}</div>;
