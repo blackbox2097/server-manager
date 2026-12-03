@@ -4,6 +4,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import useAuthStore from './store/authStore';
 import ws from './services/ws';
 import Layout    from './components/layout/Layout';
+import RestoreGate from './components/RestoreGate';   // RESTORE_V2
 import Login     from './pages/auth/Login';
 import Dashboard from './pages/dashboard/Dashboard';
 import Monitoring from './pages/dashboard/Monitoring';
@@ -55,6 +56,7 @@ export default function App() {
   }, [accessToken]);
 
   return (
+    <RestoreGate>
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login />} />
       <Route path="/dashboard"     element={<Page component={Dashboard}  />} />
@@ -85,5 +87,6 @@ export default function App() {
       <Route path="/status-overview/:type" element={<Page component={StatusOverview} />} />
       <Route path="*"              element={<Navigate to="/dashboard" replace />} />
     </Routes>
+    </RestoreGate>
   );
 }

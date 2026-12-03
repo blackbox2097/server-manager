@@ -71,7 +71,7 @@ export default function Login() {
         </form>
 
         <p className="text-center text-xs text-gray-700 mt-6">
-          Server Manager v1.0
+          Server Manager v{__APP_VERSION__}
         </p>
       </div>
     </div>

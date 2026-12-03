@@ -82,7 +82,6 @@ function RestoreModal({ backup, onClose, onDone }) {
   const [restoring, setRestoring] = useState(false);
   const [error, setError]         = useState('');
   const [initiated, setInitiated] = useState(false);
-  const [checkingHealth, setCheckingHealth] = useState(false);
 
   useEffect(() => {
     api.get('/admin/backup/summary')
@@ -97,29 +96,13 @@ function RestoreModal({ backup, onClose, onDone }) {
     try {
       await api.post(`/admin/backup/${backup.filename}/restore`,
         { confirmText, passphrase: needsPass ? passphrase : undefined });
+      // RESTORE_V2: dalji tok prikazuje RestoreGate (ekran napretka preko celog interfejsa)
+      window.dispatchEvent(new Event('sm-restore-started'));
       setInitiated(true);
-      pollHealth();
     } catch (err) {
       setError(err.response?.data?.detail || 'Restore nije uspeo');
       setRestoring(false);
     }
-  };
-
-  const pollHealth = () => {
-    setCheckingHealth(true);
-    let attempts = 0;
-    const interval = setInterval(async () => {
-      attempts++;
-      try {
-        const res = await fetch('/health');
-        if (res.ok) {
-          clearInterval(interval);
-          setCheckingHealth(false);
-          setTimeout(() => { window.location.href = '/login'; }, 1500);
-        }
-      } catch {}
-      if (attempts > 60) { clearInterval(interval); setCheckingHealth(false); }
-    }, 3000);
   };
 
   return (
@@ -128,18 +111,8 @@ function RestoreModal({ backup, onClose, onDone }) {
         <div className="flex justify-center py-8"><Spinner size={24} className="text-brand-500" /></div>
       ) : initiated ? (
         <div className="text-center py-6 space-y-3">
-          {checkingHealth ? (
-            <>
-              <Loader2 size={32} className="mx-auto text-brand-500 animate-spin" />
-              <p className="text-sm text-gray-300">Restore u toku — aplikacija se restartuje...</p>
-              <p className="text-xs text-gray-600">Ovo obično traje 30-60 sekundi. Stranica će se sama osvežiti.</p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-green-400">Aplikacija je ponovo online!</p>
-              <p className="text-xs text-gray-600">Preusmeravam na login...</p>
-            </>
-          )}
+          <Loader2 size={32} className="mx-auto text-brand-500 animate-spin" />
+          <p className="text-sm text-gray-300">Restore je pokrenut — za koji trenutak se prikazuje napredak.</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -252,8 +225,21 @@ export default function Backup() {
     }
   };
 
-  const handleDownload = (filename) => {
-    window.open(`/api/admin/backup/${filename}/download`, '_blank');
+  // BACKUP_DL_V1: preuzimanje kroz api (Authorization zaglavlje) -- window.open ga ne salje ("Not authenticated")
+  const [downloading, setDownloading] = useState(null);
+  const handleDownload = async (filename) => {
+    setDownloading(filename); setError('');
+    try {
+      const { data } = await api.get(`/admin/backup/${encodeURIComponent(filename)}/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setError(`Preuzimanje nije uspelo${err.response?.status ? ` (HTTP ${err.response.status})` : ''}`);
+    } finally {
+      setDownloading(null);
+    }
   };
 
   const handleDelete = async (filename) => {
@@ -362,8 +348,9 @@ export default function Backup() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <button className="btn-ghost py-1 px-2" onClick={() => handleDownload(b.filename)} title="Preuzmi">
-                    <Download size={14} />
+                  <button className="btn-ghost py-1 px-2" onClick={() => handleDownload(b.filename)} title="Preuzmi"
+                    disabled={downloading === b.filename}>
+                    {downloading === b.filename ? <Spinner size={14} /> : <Download size={14} />}
                   </button>
                   <button className="btn-ghost py-1 px-2 text-yellow-500 hover:text-yellow-400"
                     onClick={() => setRestoreTarget(b)} title="Vrati bazu iz ovog backup-a">

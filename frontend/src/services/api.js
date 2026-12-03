@@ -26,6 +26,10 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
+    // RESTORE_V2: backend ne odgovara (ugasen/restartuje se) -> RestoreGate proverava da li traje restore
+    if (!error.response || [502, 503, 504].includes(error.response.status)) {
+      window.dispatchEvent(new Event('sm-backend-down'));
+    }
 
     if (error.response?.status === 401 && !original._retry && !original.url?.includes('/auth/')) {
       if (isRefreshing) {
