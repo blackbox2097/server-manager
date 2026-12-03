@@ -429,7 +429,8 @@ async def open_server_web(tid: str, sid: str, req: Request, kind: str = "server"
                     tenant_id=tid, ip_address=client_ip, resource_type="server", resource_id=sid,
                     details={"name": s["name"], "kind": kind, "target": target,
                              "proxyPort": sess["port"]})
-    return {"port": sess["port"], "token": sess["token"], "target": target}
+    return {"port": sess["port"], "token": sess["token"], "target": target,
+            "scheme": sess.get("scheme", "http")}   # WEBPROXY_TLS_V1: sema proxy porta
 
 
 @router.delete("/{tid}/servers/{sid}")

@@ -13,6 +13,16 @@ export const HELP = {
       'Mejl se šalje po podešavanju svakog rasporeda (alarm na grešku ili uvek izveštaj), primaocima sa stranice „Alarmi“.',
     ],
   },
+  webproxyCa: {
+    title: 'Kako da uvezem CA sertifikat?',
+    items: [
+      'Web interfejsi uređaja na **https** (ESXi, Proxmox, iLO…) otvaraju se preko https porta Server Managera. Bez uvezenog CA sertifikata browser pokazuje upozorenje koje možeš da preskočiš preko „Advanced“.',
+      '**Windows (Chrome, Edge, i Firefox koji koristi sertifikate Windows-a):** dupli klik na preuzeti fajl → Install Certificate → Current User → „Place all certificates in the following store“ → **Trusted Root Certification Authorities** → Finish.',
+      '**Firefox (sopstvena lista):** Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import → označi „Trust this CA to identify websites“.',
+      'Za sve računare u domenu CA može da se rasporedi preko GPO-a (Computer Configuration → Policies → Windows Settings → Security Settings → Public Key Policies → Trusted Root Certification Authorities).',
+      'CA je lokalna za ovaj Server Manager i služi samo za njegove proxy portove. Posle uvoza otvori web interfejs ponovo.',
+    ],
+  },
   patchScope: {
     title: 'Politike patchinga — za koje servere važe?',
     items: [

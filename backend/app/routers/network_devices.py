@@ -197,7 +197,8 @@ async def open_web(tid: str, did: str, req: Request, user=Depends(get_current_us
                     tenant_id=tid, ip_address=client_ip, resource_type="network_device",
                     resource_id=did, details={"name": dev["name"], "target": target,
                                               "proxyPort": sess["port"]})
-    return {"port": sess["port"], "token": sess["token"], "target": target}
+    return {"port": sess["port"], "token": sess["token"], "target": target,
+            "scheme": sess.get("scheme", "http")}   # WEBPROXY_TLS_V1: sema proxy porta
 
 
 @router.post("/{tid}/network-devices/{did}/test")

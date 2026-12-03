@@ -4,8 +4,10 @@
 # preko glavnog sajta (/api/) nisu upotrebljivi.
 import secrets
 
-from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse, HTMLResponse
+import os
+
+from fastapi import APIRouter, HTTPException, Request, Response, Depends
+from fastapi.responses import RedirectResponse, HTMLResponse, FileResponse
 
 from app.config import get_settings
 from app.services import webproxy
@@ -53,3 +55,18 @@ async def start(req: Request, t: str | None = None):
     resp = RedirectResponse("/", status_code=302)
     resp.set_cookie(cookie, t, httponly=True, samesite="lax", path="/")
     return resp
+
+
+
+# WEBPROXY_TLS_V1: CA sertifikat Server Managera (javni deo) -- korisnik ga jednom uveze u
+# browser/Windows i https proxy portovi su bez upozorenja. Treba samo prijava, ne i tajna.
+from app.services.auth import get_current_user   # noqa: E402
+
+
+@router.get("/ca.crt")
+async def ca_cert(user=Depends(get_current_user)):
+    path = get_settings().webproxy_ca_cert
+    if not path or not os.path.isfile(path):
+        raise HTTPException(404, "CA sertifikat ne postoji -- koristi se sopstveni sertifikat ili "
+                                 "https portovi jos nisu podeseni (scripts/webproxy-nginx.sh)")
+    return FileResponse(path, media_type="application/x-x509-ca-cert", filename="ServerManager-CA.crt")

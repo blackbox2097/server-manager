@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { Modal, Alert, Spinner } from '../ui';
+import HelpBox from '../HelpBox';
 
 // Sidebar: stavka ({ to }) ili grupa ({ label, items }) -- redosled je redosled u meniju.
 // Grupe se otvaraju/zatvaraju (stanje u localStorage); aktivna grupa je uvek otvorena.
@@ -171,6 +172,22 @@ export default function Layout({ children }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [refreshing,   setRefreshing]   = useState(false);
+  const [caOpen,       setCaOpen]       = useState(false);   // WEBPROXY_TLS_V1
+  const [caError,      setCaError]      = useState('');
+  const downloadCa = async () => {
+    setCaError('');
+    try {
+      const { data } = await api.get('/webproxy/ca.crt', { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'ServerManager-CA.crt'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      let msg = 'CA sertifikat nije dostupan';
+      try { msg = JSON.parse(await e.response.data.text()).detail || msg; } catch {}
+      setCaError(msg);
+    }
+  };
 
   const isSuperadmin = user?.role === 'superadmin';
   const location = useLocation();
@@ -313,6 +330,12 @@ export default function Layout({ children }) {
                   <KeyRound size={14} className="text-gray-500" />
                   Promeni lozinku
                 </button>
+                <button
+                  className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-gray-300 hover:bg-gray-700 transition-colors"
+                  onClick={() => { setCaOpen(true); setUserMenuOpen(false); }}>
+                  <Shield size={14} className="text-gray-500" />
+                  CA sertifikat za web interfejse
+                </button>
                 <div className="border-t border-gray-700" />
                 <button
                   className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-red-400 hover:bg-gray-700 transition-colors"
@@ -349,6 +372,22 @@ export default function Layout({ children }) {
       </div>
 
       <ChangePasswordModal open={changePwOpen} onClose={() => setChangePwOpen(false)} />
+
+      <Modal open={caOpen} onClose={() => setCaOpen(false)} title="CA sertifikat za web interfejse">
+
+        <div className="space-y-4">
+
+          <p className="text-sm text-gray-300">Uvezi CA sertifikat Server Managera jednom, i web interfejsi uređaja na https (ESXi, Proxmox, iLO…) otvaraće se bez upozorenja.</p>
+
+          {caError && <Alert type="error" message={caError} />}
+
+          <button className="btn-primary" onClick={downloadCa}><Shield size={14} /> Preuzmi ServerManager-CA.crt</button>
+
+          <HelpBox topic="webproxyCa" />
+
+        </div>
+
+      </Modal>
     </div>
   );
 }

@@ -1,14 +1,26 @@
 #!/bin/bash
-# scripts/webproxy-nginx.sh -- WEBPROXY_V1 (2.12.2026)
+# scripts/webproxy-nginx.sh -- WEBPROXY_V1 (2.12.2026), WEBPROXY_TLS_V1 (3.12.2026)
 # Nginx konfiguracija za "web interfejs uredjaja kroz Server Manager".
 # Idempotentno: dopisuje WEBPROXY_SECRET u .env ako ga nema, generise
 # /etc/nginx/sites-available/servermanager-webproxy za opseg portova iz .env,
 # otvara opseg u ufw-u i reload-uje Nginx (samo ako nginx -t prodje).
+#
+# WEBPROXY_TLS_V1: proxy port ima istu semu kao uredjaj. Web interfejsi na https (ESXi,
+# Proxmox, iLO...) podrazumevaju https -- ESXi sam zove https://.../sdk, Proxmox upisuje
+# kolacic sa oznakom Secure -- pa preko http proxy-ja prijava ne radi.
+#   WEBPROXY_PORT_MIN .. WEBPROXY_TLS_PORT_MIN-1  -> http  (uredjaji na http)
+#   WEBPROXY_TLS_PORT_MIN .. WEBPROXY_PORT_MAX    -> https (uredjaji na https)
+# Sertifikat Server Managera za https portove:
+#   - WEBPROXY_TLS_CERT / WEBPROXY_TLS_KEY u .env -> sopstveni (npr. od interne CA firme)
+#   - inace lokalna CA Server Managera u /etc/servermanager/webproxy-tls/ (pravi se jednom);
+#     ca.crt se jednom uveze u browser/Windows i upozorenja nestaju na svim portovima
+#     (preuzimanje iz aplikacije: korisnicki meni -> "CA sertifikat za web interfejse").
 # Pokretanje: sudo bash webproxy-nginx.sh [/etc/servermanager/.env] [app_port]
 ENV_FILE="${1:-/etc/servermanager/.env}"
 APP_PORT="${2:-3000}"
 CONF=/etc/nginx/sites-available/servermanager-webproxy
 LINK=/etc/nginx/sites-enabled/servermanager-webproxy
+TLS_DIR=/etc/servermanager/webproxy-tls
 
 [[ $EUID -eq 0 ]] || { echo "Pokreni sa sudo"; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Nema $ENV_FILE"; exit 1; }
@@ -23,36 +35,65 @@ if [[ -z "$SECRET" ]]; then
 fi
 PMIN=$(getenv WEBPROXY_PORT_MIN); PMIN=${PMIN:-20000}
 PMAX=$(getenv WEBPROXY_PORT_MAX); PMAX=${PMAX:-20100}
+TMIN=$(getenv WEBPROXY_TLS_PORT_MIN); TMIN=${TMIN:-20050}
 [[ "$PMIN" =~ ^[0-9]+$ && "$PMAX" =~ ^[0-9]+$ && $PMIN -le $PMAX ]] || { echo "Los opseg portova: $PMIN-$PMAX"; exit 1; }
+[[ "$TMIN" =~ ^[0-9]+$ && $TMIN -gt $PMIN ]] || { echo "Los WEBPROXY_TLS_PORT_MIN: $TMIN (mora biti > $PMIN)"; exit 1; }
 
-LISTEN=""
-for ((p=PMIN; p<=PMAX; p++)); do
-    LISTEN+="    listen ${p};"$'\n'
-    # IPv6 samo ako ga host ima (inace nginx -t pada)
-    [[ -e /proc/net/if_inet6 ]] && LISTEN+="    listen [::]:${p};"$'\n'
-done
+# ── sertifikat za https portove ──────────────────────────────────────────────
+CERT=$(getenv WEBPROXY_TLS_CERT); KEY=$(getenv WEBPROXY_TLS_KEY)
+if [[ $TMIN -le $PMAX ]]; then
+    if [[ -n "$CERT" || -n "$KEY" ]]; then
+        [[ -f "$CERT" && -f "$KEY" ]] || { echo "WEBPROXY_TLS_CERT/KEY iz .env ne postoje: $CERT / $KEY"; exit 1; }
+        echo "https portovi: sopstveni sertifikat $CERT"
+    else
+        # lokalna CA Server Managera (10 god.) + sertifikat servera (825 dana, obnavlja se sam)
+        mkdir -p "$TLS_DIR"; chmod 755 "$TLS_DIR"
+        if [[ ! -f "$TLS_DIR/ca.key" || ! -f "$TLS_DIR/ca.crt" ]]; then
+            openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
+                -keyout "$TLS_DIR/ca.key" -out "$TLS_DIR/ca.crt" \
+                -subj "/O=Server Manager/CN=Server Manager CA ($(hostname))" \
+                -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+                -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null \
+                || { echo "GRESKA: CA sertifikat nije napravljen"; exit 1; }
+            chmod 600 "$TLS_DIR/ca.key"; chmod 644 "$TLS_DIR/ca.crt"
+            echo "Napravljena lokalna CA: $TLS_DIR/ca.crt"
+        fi
+        # imena i adrese servera (SAN) -- novi sertifikat ako se promene ili uskoro istice
+        SAN="DNS:$(hostname)"
+        FQDN=$(hostname -f 2>/dev/null); [[ -n "$FQDN" && "$FQDN" != "$(hostname)" ]] && SAN+=",DNS:$FQDN"
+        for ip in $(hostname -I 2>/dev/null); do SAN+=",IP:$ip"; done
+        SAN+=",IP:127.0.0.1"
+        if [[ ! -f "$TLS_DIR/server.crt" || "$(cat "$TLS_DIR/san.txt" 2>/dev/null)" != "$SAN" ]] \
+           || ! openssl x509 -checkend 2592000 -noout -in "$TLS_DIR/server.crt" >/dev/null 2>&1; then
+            EXT=$(mktemp)
+            printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' "$SAN" > "$EXT"
+            openssl req -newkey rsa:2048 -nodes -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.csr" \
+                -subj "/O=Server Manager/CN=$(hostname)" 2>/dev/null \
+            && openssl x509 -req -in "$TLS_DIR/server.csr" -CA "$TLS_DIR/ca.crt" -CAkey "$TLS_DIR/ca.key" \
+                -CAcreateserial -days 825 -sha256 -extfile "$EXT" -out "$TLS_DIR/server.crt" 2>/dev/null \
+            || { rm -f "$EXT"; echo "GRESKA: sertifikat servera nije napravljen"; exit 1; }
+            rm -f "$EXT" "$TLS_DIR/server.csr"
+            chmod 600 "$TLS_DIR/server.key"; chmod 644 "$TLS_DIR/server.crt"
+            echo "$SAN" > "$TLS_DIR/san.txt"
+            echo "Sertifikat servera za https portove: $SAN"
+        fi
+        CERT="$TLS_DIR/server.crt"; KEY="$TLS_DIR/server.key"
+    fi
+fi
 
-NEW=$(mktemp)
-cat > "$NEW" << NGINXEOF
-# GENERISANO: scripts/webproxy-nginx.sh (WEBPROXY_V1) -- ne menjati rucno
-# Web interfejs uredjaja kroz Server Manager. Port vazi samo za IP i token
-# korisnika koji ga je otvorio (backend /api/webproxy/auth), istice posle
-# neaktivnosti.
-# WEBPROXY_KEEPALIVE: bez "Connection: close" ka uredjaju (stariji Allied Telesis
-# na close prekida konekciju pre kraja odgovora); prazno = zaglavlje se ne salje
-map \$http_upgrade \$smp_connection {
-    default upgrade;
-    ''      '';
+listen_lines() {   # $1 od, $2 do, $3 "" ili " ssl"
+    local out="" p
+    for ((p=$1; p<=$2; p++)); do
+        out+="    listen ${p}$3;"$'\n'
+        # IPv6 samo ako ga host ima (inace nginx -t pada)
+        [[ -e /proc/net/if_inet6 ]] && out+="    listen [::]:${p}$3;"$'\n'
+    done
+    printf '%s' "$out"
 }
-# WEBPROXY_CSP: proxy portovi su HTTP -- "upgrade-insecure-requests" iz CSP-a uredjaja
-# (npr. ESXi) bi browser prebacio na HTTPS (SSL_ERROR_RX_RECORD_TOO_LONG). Uklanja se
-# samo ta direktiva, ostatak CSP-a ostaje.
-map \$upstream_http_content_security_policy \$smp_csp {
-    "~*^(?<smp_a>.*?)upgrade-insecure-requests\s*;?(?<smp_b>.*)\$" "\$smp_a\$smp_b";
-    default \$upstream_http_content_security_policy;
-}
-server {
-${LISTEN}
+HMAX=$(( TMIN - 1 < PMAX ? TMIN - 1 : PMAX ))
+
+# zajednicki deo oba server bloka (http i https)
+BODY=$(cat << BODYEOF
     server_name _;
     access_log /var/log/nginx/sm-webproxy.access.log;
     error_log  /var/log/nginx/sm-webproxy.error.log warn;
@@ -115,8 +156,48 @@ ${LISTEN}
         proxy_read_timeout      3600s;
         proxy_send_timeout      3600s;
     }
+BODYEOF
+)
+
+NEW=$(mktemp)
+{
+cat << NGINXEOF
+# GENERISANO: scripts/webproxy-nginx.sh (WEBPROXY_V1 + WEBPROXY_TLS_V1) -- ne menjati rucno
+# Web interfejs uredjaja kroz Server Manager. Port vazi samo za IP i token
+# korisnika koji ga je otvorio (backend /api/webproxy/auth), istice posle
+# neaktivnosti. Portovi ${PMIN}-${HMAX}: http, ${TMIN}-${PMAX}: https (ista sema kao uredjaj).
+# WEBPROXY_KEEPALIVE: bez "Connection: close" ka uredjaju (stariji Allied Telesis
+# na close prekida konekciju pre kraja odgovora); prazno = zaglavlje se ne salje
+map \$http_upgrade \$smp_connection {
+    default upgrade;
+    ''      '';
+}
+# WEBPROXY_CSP: na http portovima "upgrade-insecure-requests" iz CSP-a uredjaja bi browser
+# prebacio na https -- uklanja se samo ta direktiva, ostatak CSP-a ostaje.
+map \$upstream_http_content_security_policy \$smp_csp {
+    "~*^(?<smp_a>.*?)upgrade-insecure-requests\s*;?(?<smp_b>.*)\$" "\$smp_a\$smp_b";
+    default \$upstream_http_content_security_policy;
+}
+server {
+$(listen_lines "$PMIN" "$HMAX" "")
+${BODY}
 }
 NGINXEOF
+if [[ $TMIN -le $PMAX ]]; then
+cat << NGINXEOF
+server {
+$(listen_lines "$TMIN" "$PMAX" " ssl")
+    ssl_certificate     ${CERT};
+    ssl_certificate_key ${KEY};
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:smp_ssl:2m;
+    # obican http zahtev na https port -> ista adresa preko https
+    error_page 497 =307 https://\$host:\$server_port\$request_uri;
+${BODY}
+}
+NGINXEOF
+fi
+} > "$NEW"
 
 if [[ -f "$CONF" ]] && cmp -s "$NEW" "$CONF"; then
     rm -f "$NEW"; echo "Nginx webproxy konfiguracija nepromenjena"
@@ -125,7 +206,7 @@ else
     install -m 640 -o root -g root "$NEW" "$CONF"; rm -f "$NEW"
     ln -sf "$CONF" "$LINK"
     if nginx -t 2>/tmp/smp-nginx-test.log; then
-        { systemctl reload nginx 2>/dev/null || nginx -s reload; } && echo "Nginx webproxy konfiguracija primenjena (portovi ${PMIN}-${PMAX})"
+        { systemctl reload nginx 2>/dev/null || nginx -s reload; } && echo "Nginx webproxy konfiguracija primenjena (http ${PMIN}-${HMAX}, https ${TMIN}-${PMAX})"
     else
         cat /tmp/smp-nginx-test.log
         if [[ -f "${CONF}.bak" ]]; then mv "${CONF}.bak" "$CONF"; else rm -f "$CONF" "$LINK"; fi

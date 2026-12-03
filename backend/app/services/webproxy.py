@@ -96,9 +96,21 @@ def _cookie_name(port: int) -> str:
     return f"smp_{port}"
 
 
+def port_range(scheme: str) -> tuple[int, int, str]:
+    """WEBPROXY_TLS_V1: (od, do, sema proxy porta) -- proxy port ima istu semu kao uredjaj."""
+    cfg = get_settings()
+    lo, hi, tls = cfg.webproxy_port_min, cfg.webproxy_port_max, cfg.webproxy_tls_port_min
+    if tls > hi:                       # https portovi iskljuceni -> sve preko http
+        return lo, hi, "http"
+    if scheme == "https":
+        return tls, hi, "https"
+    return lo, min(tls - 1, hi), "http"
+
+
 async def open_session(*, user: dict, tenant_id: str, resource_type: str, resource_id: str,
                        client_ip: str, host: str, scheme: str, port: int) -> dict:
     cfg = get_settings()
+    lo, hi, proxy_scheme = port_range(scheme)
     await execute(
         """DELETE FROM web_proxy_sessions
            WHERE last_seen_at < NOW() - make_interval(mins => $1)
@@ -109,10 +121,15 @@ async def open_session(*, user: dict, tenant_id: str, resource_type: str, resour
         """UPDATE web_proxy_sessions
            SET target_scheme=$4, target_host=$5, target_port=$6, last_seen_at=NOW()
            WHERE user_id=$1 AND resource_id=$2 AND client_ip=$3::inet AND resource_type=$7
+             AND port BETWEEN $8 AND $9
            RETURNING port, token""",
-        user["id"], resource_id, client_ip, scheme, host, port, resource_type)
+        user["id"], resource_id, client_ip, scheme, host, port, resource_type, lo, hi)
     if row:
-        return {"port": row["port"], "token": row["token"], "reused": True}
+        return {"port": row["port"], "token": row["token"], "reused": True, "scheme": proxy_scheme}
+    # postojeca sesija na portu pogresne seme (promenjena sema uredjaja) -> nova
+    await execute("""DELETE FROM web_proxy_sessions
+                     WHERE user_id=$1 AND resource_id=$2 AND client_ip=$3::inet AND resource_type=$4""",
+                  user["id"], resource_id, client_ip, resource_type)
     token = secrets.token_urlsafe(32)
     for _ in range(3):
         row = await fetchrow(
@@ -125,11 +142,11 @@ async def open_session(*, user: dict, tenant_id: str, resource_type: str, resour
                ORDER BY random() LIMIT 1
                ON CONFLICT (port) DO NOTHING
                RETURNING port""",
-            cfg.webproxy_port_min, cfg.webproxy_port_max, token, client_ip,
+            lo, hi, token, client_ip,
             user["id"], user.get("username"), tenant_id, resource_type, resource_id,
             scheme, host, port)
         if row:
-            return {"port": row["port"], "token": token, "reused": False}
+            return {"port": row["port"], "token": token, "reused": False, "scheme": proxy_scheme}
     raise RuntimeError("Svi proxy portovi su zauzeti -- pokusaj ponovo za par minuta")
 
 

@@ -10,7 +10,9 @@ export async function openWebProxy(endpoint, label) {
     + String(label).replace(/</g, '&lt;') + '...</p>');
   try {
     const { data } = await api.post(endpoint);
-    const url = `${window.location.protocol}//${window.location.hostname}:${data.port}/__smp_start?t=${encodeURIComponent(data.token)}`;
+    // WEBPROXY_TLS_V1: proxy port ima istu semu kao uredjaj (https uredjaji -> https port)
+    const scheme = data.scheme ? `${data.scheme}:` : window.location.protocol;
+    const url = `${scheme}//${window.location.hostname}:${data.port}/__smp_start?t=${encodeURIComponent(data.token)}`;
     if (!win) throw new Error('Browser je blokirao novi tab -- dozvoli popup prozore za Server Manager.');
     win.opener = null;
     win.location.href = url;

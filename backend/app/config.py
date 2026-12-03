@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     webproxy_secret:    str = ""     # deli se sa Nginx konfiguracijom (X-SMP-Secret); prazno = iskljuceno
     webproxy_port_min:  int = 20000
     webproxy_port_max:  int = 20100
+    # WEBPROXY_TLS_V1: od ovog porta do webproxy_port_max su https portovi (uredjaji na https);
+    # ispod su http. Mora se poklapati sa scripts/webproxy-nginx.sh (isti kljuc u .env).
+    webproxy_tls_port_min: int = 20050
+    webproxy_ca_cert:   str = "/etc/servermanager/webproxy-tls/ca.crt"   # lokalna CA (preuzimanje iz aplikacije)
     webproxy_idle_min:  int = 15     # sesija istice posle ovoliko minuta bez zahteva
     webproxy_max_hours: int = 8      # i najkasnije posle ovoliko sati od otvaranja
 
