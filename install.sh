@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Server Manager — Instalacioni skript (Python/FastAPI verzija)
-# Ubuntu 24.04 / 26.04 LTS minimalna instalacija
+# Ubuntu 24.04 LTS (minimalna instalacija). Novije verzije nisu testirane.
 # Pokretanje: sudo bash install.sh
+# Ponovno pokretanje je bezbedno: postojeci /etc/servermanager/.env (kljucevi, lozinka baze)
+# se ZADRZAVA, firewall pravila se samo dopunjuju.
+# Bez pitanja (npr. automatizovano): SM_EXTRA_PORTS="10000 9090" sudo -E bash install.sh
+# INSTALL_V1 (3.12.2026): Node/PM2, requirements.txt, build frontenda, cuvanje .env, nginx upload/IP
 # =============================================================================
 
 set -euo pipefail
@@ -28,14 +32,15 @@ DB_NAME="servermanager"
 DB_USER="servermanager"
 DB_PASS="${SM_DB_PASS:-}"
 
-# ── Provjere ──────────────────────────────────────────────────────────────────
+# ── Provere ──────────────────────────────────────────────────────────────────
 check_prerequisites() {
-    info "Provjeravam preduslove..."
+    info "Proveravam preduslove..."
     [[ $EUID -eq 0 ]] || die "Pokrenuti kao root: sudo bash install.sh"
     . /etc/os-release
     [[ "$ID" == "ubuntu" ]] || die "Samo Ubuntu je podržan"
     local ver="${VERSION_ID%%.*}"
-    [[ $ver -ge 24 ]] || die "Potreban Ubuntu 24.04 ili noviji (detektovano: $VERSION_ID)"
+    [[ $ver -ge 24 ]] || die "Potreban Ubuntu 24.04 (detektovano: $VERSION_ID)"
+    [[ $ver -eq 24 ]] || warn "Ubuntu $VERSION_ID nije testiran -- podrzan je 24.04 (python3.12)"
     log "Ubuntu $VERSION_ID"
     local free_kb; free_kb=$(df / --output=avail | tail -1)
     [[ $free_kb -ge 2097152 ]] || die "Nedovoljno prostora (min 2GB)"
@@ -53,9 +58,34 @@ install_system_packages() {
         python3-pip libpq-dev gcc \
         postgresql postgresql-contrib \
         nginx ufw fail2ban logrotate \
-        curl wget git unzip \
-        2>/dev/null
+        curl wget git unzip openssl sudo psmisc ca-certificates gnupg
     log "Sistemski paketi instalirani"
+    install_node_pm2
+}
+
+# ── Node.js + PM2 (frontend build i process manager) ─────────────────────────
+NODE_MAJOR=22
+install_node_pm2() {
+    local have=0
+    if command -v node &>/dev/null; then
+        have=$(node --version | sed 's/^v//' | cut -d. -f1)
+    fi
+    if [[ $have -lt 18 ]]; then
+        info "Instaliram Node.js ${NODE_MAJOR} (NodeSource)..."
+        mkdir -p /etc/apt/keyrings
+        curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+            | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+        echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
+            > /etc/apt/sources.list.d/nodesource.list
+        apt-get update -qq
+        apt-get install -y -qq nodejs
+    fi
+    log "Node.js $(node --version)"
+    if ! command -v pm2 &>/dev/null; then
+        info "Instaliram PM2..."
+        npm install -g --silent pm2@7
+    fi
+    log "PM2 $(pm2 --version 2>/dev/null | tail -1)"
 }
 
 # ── PostgreSQL ────────────────────────────────────────────────────────────────
@@ -1336,48 +1366,51 @@ setup_python() {
     info "Kreiram Python virtualenv..."
     python3.12 -m venv "$VENV_DIR"
 
-    info "Instaliram Python pakete..."
+    info "Instaliram Python pakete (backend/requirements.txt -- iste verzije kao produkcija)..."
+    local SCRIPT_DIR; SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    [[ -f "${SCRIPT_DIR}/backend/requirements.txt" ]] || die "Nema ${SCRIPT_DIR}/backend/requirements.txt"
     "${VENV_DIR}/bin/pip" install --quiet --upgrade pip
-    "${VENV_DIR}/bin/pip" install --quiet \
-        fastapi==0.111.0 \
-        "uvicorn[standard]==0.29.0" \
-        asyncpg==0.29.0 \
-        paramiko==3.4.0 \
-        pydantic==2.7.1 \
-        email-validator==2.1.1 \
-        pydantic-settings==2.3.0 \
-        "python-jose[cryptography]==3.3.0" \
-        bcrypt==4.1.3 \
-        python-multipart==0.0.9 \
-        cryptography==42.0.8 \
-        aiohttp==3.9.5 \
-        apscheduler==3.10.4 \
-        requests==2.31.0 \
-        requests-ntlm==1.3.0 \
-        psutil==5.9.8
+    "${VENV_DIR}/bin/pip" install --quiet -r "${SCRIPT_DIR}/backend/requirements.txt"
 
-    # Provjeri
+    # Provera -- svi moduli koje backend importuje
     "${VENV_DIR}/bin/python" -c "
-import fastapi, uvicorn, asyncpg, paramiko, pydantic, jose, bcrypt, cryptography, aiohttp
-print('  Sve zavisnosti OK')
-print('  bcrypt verzija:', bcrypt.__version__)
-print('  FastAPI verzija:', fastapi.__version__)
+import fastapi, uvicorn, asyncpg, paramiko, pydantic, pydantic_settings, jose, bcrypt, cryptography
+import aiohttp, apscheduler, requests, requests_ntlm, psutil, httpx, pysnmp, pyVmomi
+print('  Sve zavisnosti OK -- FastAPI', fastapi.__version__, '/ pysnmp', pysnmp.__version__)
 "
     chown -R "$APP_USER:$APP_USER" "$VENV_DIR"
     log "Python okruzenje spremno"
 }
 
 # ── Tajni kljucevi ────────────────────────────────────────────────────────────
+EXISTING_ENV=0
+env_get() { grep -E "^$1=" "${CONFIG_DIR}/.env" 2>/dev/null | tail -1 | cut -d= -f2-; }
 generate_secrets() {
+    if [[ -f "${CONFIG_DIR}/.env" ]]; then
+        # Ponovno pokretanje: NOVI ENCRYPTION_KEY bi ucinio sve sacuvane lozinke necitljivim,
+        # a nova lozinka baze bi odvojila aplikaciju od baze -- postojeci .env se zadrzava.
+        EXISTING_ENV=1
+        JWT_SECRET=$(env_get JWT_SECRET)
+        ENCRYPTION_KEY=$(env_get ENCRYPTION_KEY)
+        DB_PASS="${DB_PASS:-$(env_get DB_PASS)}"
+        [[ -n "$JWT_SECRET" && ${#ENCRYPTION_KEY} -eq 64 && -n "$DB_PASS" ]] \
+            || die "${CONFIG_DIR}/.env postoji ali je nepotpun (JWT_SECRET/ENCRYPTION_KEY/DB_PASS) -- popravi ga rucno"
+        log "Postojeci ${CONFIG_DIR}/.env se zadrzava (kljucevi i lozinka baze)"
+        return
+    fi
     info "Generisem tajne kljuceve..."
     JWT_SECRET=$(openssl rand -base64 48 | tr -d '/+=')
     ENCRYPTION_KEY=$(openssl rand -hex 32)
-    SESSION_SECRET=$(openssl rand -base64 32 | tr -d '/+=')
-    log "Kljucevi generisani"
+    log "Kljucevi generisani -- ENCRYPTION_KEY obavezno cuvati (backup lozinka na stranici Backup ga ukljucuje u backup)"
 }
 
 # ── .env ──────────────────────────────────────────────────────────────────────
 write_env() {
+    if [[ $EXISTING_ENV -eq 1 ]]; then
+        chmod 640 "${CONFIG_DIR}/.env"; chown root:"$APP_USER" "${CONFIG_DIR}/.env"
+        log ".env zadrzan"
+        return
+    fi
     info "Pisem konfiguraciju..."
     cat > "${CONFIG_DIR}/.env" << ENVEOF
 NODE_ENV=production
@@ -1488,8 +1521,10 @@ server {
         proxy_http_version 1.1;
         proxy_set_header   Host $host;
         proxy_set_header   X-Real-IP $remote_addr;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;   # IP korisnika u audit logu
+        proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 310s;
-        client_max_body_size 10m;
+        client_max_body_size 512m;   # otpremanje backup-a (*.smbak)
     }
 
     location /ws {
@@ -1498,6 +1533,8 @@ server {
         proxy_set_header   Upgrade $http_upgrade;
         proxy_set_header   Connection $connection_upgrade;
         proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_read_timeout 3600s;
     }
 
@@ -1522,8 +1559,7 @@ NGINXEOF
 
 # ── Firewall ──────────────────────────────────────────────────────────────────
 setup_firewall() {
-    info "Konfigurisem firewall..."
-    ufw --force reset > /dev/null 2>&1
+    info "Konfigurisem firewall (postojeca pravila se zadrzavaju)..."
     ufw default deny incoming > /dev/null
     ufw default allow outgoing > /dev/null
     ufw allow ssh   > /dev/null
@@ -1531,6 +1567,9 @@ setup_firewall() {
     ufw allow https > /dev/null
     ufw allow 20000:20100/tcp > /dev/null   # WEBPROXY_V1: web interfejs uredjaja
 
+    if [[ -n "${SM_EXTRA_PORTS:-}" ]]; then
+        for p in $SM_EXTRA_PORTS; do ufw allow "${p}/tcp" > /dev/null && log "Port $p otvoren"; done
+    elif [[ -t 0 ]]; then
     echo ""
     echo -e "${YELLOW}Da li koristis neke od ovih servisa?${NC}"
     echo "  [1] Webmin (port 10000)"
@@ -1545,9 +1584,10 @@ setup_firewall() {
             2) ufw allow 9090/tcp  > /dev/null && log "Cockpit port 9090 otvoren" ;;
             3)
                 read -rp "Unesi portove (npr: 8080 8443): " PORTS
-                for p in $PORTS; do ufw allow ${p}/tcp > /dev/null && log "Port $p otvoren"; done ;;
+                for p in $PORTS; do ufw allow "${p}/tcp" > /dev/null && log "Port $p otvoren"; done ;;
         esac
     done
+    fi
 
     ufw --force enable > /dev/null
     log "Firewall konfigurisan"
@@ -1579,6 +1619,11 @@ deploy_if_present() {
     cp -r "${SCRIPT_DIR}/backend/." "${APP_DIR}/backend/"
     chown -R "$APP_USER:$APP_USER" "${APP_DIR}/backend"
 
+    if [[ ! -f "${SCRIPT_DIR}/frontend/dist/index.html" && -f "${SCRIPT_DIR}/frontend/package.json" ]]; then
+        info "Gradim frontend (npm install + npm run build)..."
+        (cd "${SCRIPT_DIR}/frontend" && npm install --no-audit --no-fund --silent && npm run build --silent) \
+            || die "Build frontenda nije uspeo"
+    fi
     if [[ -d "${SCRIPT_DIR}/frontend/dist" ]]; then
         info "Kopiram frontend..."
         cp -r "${SCRIPT_DIR}/frontend/dist/." "${APP_DIR}/frontend/dist/"
@@ -1648,7 +1693,7 @@ SUDOEOF
     if echo "$HEALTH" | grep -q "ok"; then
         log "Aplikacija pokrenuta i radi"
     else
-        warn "Aplikacija nije odmah odgovorila — provjerite: sudo -u ${APP_USER} pm2 logs servermanager"
+        warn "Aplikacija nije odmah odgovorila — proverite: sudo -u ${APP_USER} pm2 logs servermanager"
     fi
 }
 
@@ -1665,7 +1710,7 @@ print_summary() {
     echo -e "  ${CYAN}Logovi:${NC}        ${LOG_DIR}/"
     echo ""
     echo -e "  ${YELLOW}Login:${NC} superadmin / ChangeMe123!"
-    echo -e "  ${RED}OBAVEZNO promijeniti lozinku pri prvom loginu!${NC}"
+    echo -e "  ${RED}OBAVEZNO promeniti lozinku pri prvom loginu!${NC}"
     echo ""
     echo -e "${BOLD}${GREEN}════════════════════════════════════════════════════${NC}"
 }
@@ -1675,7 +1720,7 @@ main() {
     echo -e "${BOLD}${CYAN}"
     echo "  ╔═══════════════════════════════════════╗"
     echo "  ║   Server Manager — Python/FastAPI     ║"
-    echo "  ║   Ubuntu 24.04 / 26.04 LTS            ║"
+    echo "  ║   Ubuntu 24.04 LTS                    ║"
     echo "  ╚═══════════════════════════════════════╝"
     echo -e "${NC}"
 
@@ -1683,7 +1728,7 @@ main() {
     install_system_packages
     setup_app_user
     generate_secrets
-    setup_python          # virtualenv mora biti spreman prije hash generisanja
+    setup_python          # virtualenv mora biti spreman pre generisanja hash-a
     setup_postgresql      # kreira semu i superadmina (koristi virtualenv bcrypt)
     write_env
     write_pm2
