@@ -450,7 +450,12 @@ deploy_if_present() {
 
     if [[ ! -f "${SCRIPT_DIR}/frontend/dist/index.html" && -f "${SCRIPT_DIR}/frontend/package.json" ]]; then
         info "Gradim frontend (npm install + npm run build)..."
-        (cd "${SCRIPT_DIR}/frontend" && npm install --no-audit --no-fund --silent && npm run build --silent) \
+        # DIST_OWNER_V1: build ide kao vlasnik repoa, ne kao root -- inace node_modules/ i dist/ ostaju
+        # root-ovi i kasniji "npm run build" (apply.sh paketi) pada sa EACCES
+        local REPO_OWNER; REPO_OWNER="$(stat -c %U "${SCRIPT_DIR}")"
+        local AS_OWNER=(); [[ "$REPO_OWNER" != "root" ]] && AS_OWNER=(sudo -u "$REPO_OWNER" -H)
+        (cd "${SCRIPT_DIR}/frontend" && "${AS_OWNER[@]}" npm install --no-audit --no-fund --silent \
+            && "${AS_OWNER[@]}" npm run build --silent) \
             || die "Build frontenda nije uspeo"
     fi
     if [[ -d "${SCRIPT_DIR}/frontend/dist" ]]; then
