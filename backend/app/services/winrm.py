@@ -106,6 +106,13 @@ async def execute_script(server, script) -> dict:
     sid = None
     is_cmd = re.match(r"@echo (off|on)", script.strip(), re.IGNORECASE) is not None
     ps_enc = None if is_cmd else base64.b64encode(script.encode("utf-16-le")).decode()
+    # WINRM_FB_V1: Windows komandna linija ima limit ~8191 znakova; -EncodedCommand
+    # (UTF-16 + base64) ga probija kod skripti duzih od ~3000 znakova.
+    if ps_enc and len(ps_enc) > 7900:
+        return {"exitCode": -1, "stdout": "",
+                "stderr": "Skripta je predugacka za izvrsavanje preko WinRM fallback-a "
+                          f"({len(script)} znakova, granica je oko 3000). SSH je nedostupan.",
+                "durationMs": 0}
 
     try:
         r = await _post(server, _soap(
@@ -158,86 +165,20 @@ async def execute_script(server, script) -> dict:
                 pass
 
 
+# WINRM_FB_V1: metrike i procesi koriste ISTE PowerShell skripte i parsere kao
+# SSH put (ssh.win_metrics_script / win_procs_script), da se nacini ne razilaze.
 async def get_metrics(server) -> dict:
-    ps = "\n".join([
-        "$ErrorActionPreference='SilentlyContinue'",
-        "$cpu=[math]::Round((Get-CimInstance Win32_Processor|Measure-Object -Property LoadPercentage -Average).Average)",
-        "$os=Get-CimInstance Win32_OperatingSystem",
-        "$ram=[math]::Round((($os.TotalVisibleMemorySize-$os.FreePhysicalMemory)/$os.TotalVisibleMemorySize)*100)",
-        # Svi fiksni drajvovi (ne samo C:), format po drajvu: NAZIV=procenat, odvojeno sa ;
-        "$diskParts=@()",
-        "Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | ForEach-Object {",
-        "  if ($_.Size -gt 0) { $p=[math]::Round((($_.Size-$_.FreeSpace)/$_.Size)*100) } else { $p=0 }",
-        "  $diskParts += \"$($_.DeviceID)=$p\"",
-        "}",
-        "$disksStr=($diskParts -join ';'); if (-not $disksStr) { $disksStr='NONE' }",
-        "$diskMax=0",
-        "foreach ($dp in $diskParts) { $v=[int]($dp.Split('=')[1]); if ($v -gt $diskMax) { $diskMax=$v } }",
-        "$up=[int]((Get-Date)-$os.LastBootUpTime).TotalSeconds",
-        "$procs=(Get-Process).Count",
-        "$netStats=Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Where-Object {$_.ReceivedBytes -gt 0 -or $_.SentBytes -gt 0}",
-        "$rx=($netStats | Measure-Object -Property ReceivedBytes -Sum).Sum",
-        "$tx=($netStats | Measure-Object -Property SentBytes -Sum).Sum",
-        "if (-not $rx) {$rx=0}; if (-not $tx) {$tx=0}",
-        "Write-Output \"SM_CPU:$cpu|SM_RAM:$ram|SM_DISK:$diskMax|SM_DISKS:$disksStr|SM_UP:$up|SM_PROCS:$procs|SM_RX:$rx|SM_TX:$tx|SM_OS:$($os.Caption)\"",
-    ])
-    r = await execute_script(server, ps)
-    if "SM_CPU" not in r["stdout"]:
-        raise RuntimeError(r["stderr"] or "WinRM metrike neuspjesne")
-    def g(k):
-        m = re.search(rf"SM_{k}:([^|\r\n]+)", r["stdout"])
-        return m.group(1).strip() if m else None
-
-    disks = []
-    disks_raw = g("DISKS")
-    if disks_raw and disks_raw != "NONE":
-        for part in disks_raw.split(";"):
-            if "=" not in part:
-                continue
-            name, pct = part.split("=", 1)
-            try:
-                disks.append({"name": name, "percent": min(100, max(0, float(pct)))})
-            except ValueError:
-                continue
-
-    system_disk = next((d for d in disks if d["name"].upper().rstrip(":") == "C"), None)
-    disk_percent_win = system_disk["percent"] if system_disk else min(100, int(g("DISK") or 0))
-    return {
-        "cpuPercent": min(100, int(g("CPU") or 0)),
-        "ramPercent": min(100, int(g("RAM") or 0)),
-        "diskPercent": disk_percent_win,
-        "disks": disks,
-        "uptimeSeconds": int(g("UP") or 0),
-        "loadAvg1m": None, "loadAvg5m": None, "loadAvg15m": None,
-        "netRxBytes": int(g("RX") or 0),
-        "netTxBytes": int(g("TX") or 0),
-        "processCount": int(g("PROCS") or 0),
-        "osName": g("OS") or "Windows",
-    }
+    from app.services.ssh import win_metrics_script, parse_win_metrics
+    r = await execute_script(server, win_metrics_script())
+    return parse_win_metrics(r["stdout"], r["stderr"] or "WinRM metrike neuspesne", "WinRM")
 
 
 async def list_processes(server, limit: int = 50) -> list[dict]:
-    ps = "\n".join([
-        f"Get-Process | Sort-Object CPU -Descending | Select-Object -First {limit} | "
-        "ForEach-Object { \"$($_.Id)|$($_.ProcessName)|$([math]::Round($_.CPU,1))|$([math]::Round($_.WorkingSet/1MB,1))\" }",
-    ])
-    r = await execute_script(server, ps)
-    procs = []
-    for line in r["stdout"].strip().split("\n"):
-        parts = line.strip().split("|")
-        if len(parts) < 4:
-            continue
-        try:
-            procs.append({
-                "pid":   int(parts[0]),
-                "name":  parts[1],
-                "cpu":   float(parts[2]),
-                "mem":   float(parts[3]),
-                "rssKb": None,
-            })
-        except ValueError:
-            continue
-    return procs
+    from app.services.ssh import win_procs_script, parse_win_procs
+    r = await execute_script(server, win_procs_script(limit))
+    if r["exitCode"] == -1 and not r["stdout"]:
+        raise RuntimeError(r["stderr"][:200] or "WinRM lista procesa neuspesna")
+    return parse_win_procs(r["stdout"], r["stderr"], r["exitCode"] or 0)
 
 
 async def test_connection(server) -> dict:

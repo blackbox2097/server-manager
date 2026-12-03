@@ -1078,6 +1078,18 @@ END $$;
 -- patch_mute_until: dok traje azuriranje (+10 min) nema mejla/automatizacije za promene statusa
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_require_approval BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_mute_until TIMESTAMPTZ;
+-- WINRM_FB_V1: kojim putem je prosao poslednji uspesan poll (ssh | fallback | winrm)
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS conn_via VARCHAR(10);
+
+-- BACKUP_KEY_V1: ENCRYPTION_KEY sifrovan backup lozinkom (scrypt + AES-GCM) -- ide u svaki
+-- *.smbak backup; sama backup lozinka se NE cuva. Jedan red (id=1).
+CREATE TABLE IF NOT EXISTS backup_settings (
+    id          INTEGER     PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    wrapped_key JSONB,
+    updated_at  TIMESTAMPTZ,
+    updated_by  UUID        REFERENCES users(id) ON DELETE SET NULL
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON backup_settings TO servermanager;
 CREATE TABLE IF NOT EXISTS patch_runs (
     id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id          UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -1510,10 +1522,15 @@ deploy_if_present() {
     if [[ -d "${SCRIPT_DIR}/scripts" ]]; then
         info "Instaliram backup/restore skripte..."
         mkdir -p "${APP_DIR}/scripts"
-        cp "${SCRIPT_DIR}/scripts/backup_db.sh"  "${APP_DIR}/scripts/" 2>/dev/null || true
-        cp "${SCRIPT_DIR}/scripts/restore_db.sh" "${APP_DIR}/scripts/" 2>/dev/null || true
-        chown root:root "${APP_DIR}/scripts/backup_db.sh" "${APP_DIR}/scripts/restore_db.sh" 2>/dev/null || true
-        chmod 700 "${APP_DIR}/scripts/backup_db.sh" "${APP_DIR}/scripts/restore_db.sh" 2>/dev/null || true
+        # INSTALL_SCRIPTS_V1 (3.12.2026): ranije tiho (2>/dev/null || true) -- na produkciji
+        # backup_db.sh nije bio iskopiran i dugme za backup nikad nije radilo.
+        for _s in backup_db.sh restore_db.sh; do
+            if [[ -f "${SCRIPT_DIR}/scripts/${_s}" ]]; then
+                install -m 700 -o root -g root "${SCRIPT_DIR}/scripts/${_s}" "${APP_DIR}/scripts/${_s}"
+            else
+                warn "Nedostaje scripts/${_s} u instalacionom direktorijumu -- backup/restore u UI-ju NECE raditi"
+            fi
+        done
 
         # Usko ograniceno sudo pravilo — app korisnik sme da pokrene SAMO ova dva
         # konkretna skripta kao root, nista drugo. Neophodno da bi dugmici za

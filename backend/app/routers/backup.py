@@ -31,6 +31,42 @@ async def create_backup(req: Request, user=Depends(require_superadmin)):
     return result
 
 
+# BACKUP_KEY_V1: backup lozinka (stiti ENCRYPTION_KEY u backup fajlu)
+@router.get("/settings")
+async def backup_settings(user=Depends(require_superadmin)):
+    import json as _json
+    st = await backup_svc.get_backup_settings()
+    w = st["wrapped_key"] if st else None
+    if isinstance(w, str):
+        w = _json.loads(w)
+    return {
+        "passphraseSet": bool(w),
+        "keyMatches": (w.get("keyFp") == backup_svc.key_fingerprint()) if w else None,
+        "updatedAt": st["updated_at"].isoformat() if st and st["updated_at"] else None,
+        "updatedBy": st["updated_by"] if st else None,
+    }
+
+
+class PassphraseReq(BaseModel):
+    accountPassword: str = ""
+    passphrase: str
+
+
+@router.put("/settings")
+async def set_backup_passphrase(body: PassphraseReq, req: Request, user=Depends(require_superadmin)):
+    from app.database import fetchrow
+    from app.services.auth import verify_password
+    if len(body.passphrase) < 12:
+        raise HTTPException(400, "Backup lozinka mora imati najmanje 12 karaktera")
+    row = await fetchrow("SELECT password_hash, auth_type FROM users WHERE id=$1", user["id"])
+    if row and row["auth_type"] != "ldap" and not verify_password(body.accountPassword, row["password_hash"]):
+        raise HTTPException(400, "Lozinka tvog naloga nije ispravna")
+    await backup_svc.set_backup_passphrase(body.passphrase, user["id"])
+    await log_event("backup.passphrase_set", user_id=user["id"], username=user.get("username"),
+                    ip_address=_ip(req), resource_type="backup")
+    return {"ok": True}
+
+
 @router.get("/summary")
 async def db_summary(user=Depends(require_superadmin)):
     return await backup_svc.get_db_summary()
@@ -61,7 +97,10 @@ async def upload_backup(req: Request, file: UploadFile = File(...), user=Depends
     content = await file.read()
     if len(content) < 100:
         raise HTTPException(400, "Fajl deluje prazan ili nevalidan")
-    result = await backup_svc.save_uploaded_backup(file.filename, content)
+    try:
+        result = await backup_svc.save_uploaded_backup(file.filename, content)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     await log_event("backup.upload", user_id=user["id"], username=user.get("username"),
                     ip_address=_ip(req), resource_type="backup", resource_id=result["filename"],
                     details={"sizeBytes": result["sizeBytes"], "originalName": file.filename})
@@ -70,6 +109,7 @@ async def upload_backup(req: Request, file: UploadFile = File(...), user=Depends
 
 class RestoreConfirm(BaseModel):
     confirmText: str
+    passphrase: str | None = None
 
 
 @router.post("/{filename}/restore")
@@ -77,13 +117,18 @@ async def restore_backup(filename: str, body: RestoreConfirm, req: Request, user
     if body.confirmText != "RESTORE":
         raise HTTPException(400, 'Potrebno je uneti tacno "RESTORE" da potvrdis ovu akciju')
     try:
-        backup_svc.get_backup_path(filename)  # samo provera da fajl postoji
+        path = backup_svc.get_backup_path(filename)
     except (ValueError, FileNotFoundError) as e:
         raise HTTPException(404, str(e))
+    try:
+        key_file = backup_svc.prepare_key_file(path, body.passphrase)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     await log_event("backup.restore", user_id=user["id"], username=user.get("username"),
                     ip_address=_ip(req), resource_type="backup", resource_id=filename,
-                    details={"warning": "Baza je vracena na stanje iz backup-a, aplikacija je restartovana"})
+                    details={"warning": "Baza je vracena na stanje iz backup-a, aplikacija je restartovana",
+                             "keyReplaced": bool(key_file)})
 
-    backup_svc.trigger_restore(filename)
+    backup_svc.trigger_restore(filename, key_file)
     return {"ok": True, "message": "Restore pokrenut — aplikacija ce biti nedostupna par minuta"}

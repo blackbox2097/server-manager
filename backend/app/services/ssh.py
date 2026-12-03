@@ -460,9 +460,9 @@ async def _test_connection_linux(server: dict) -> dict:
     return await asyncio.get_event_loop().run_in_executor(None, _run)
 
 
-async def _get_metrics_windows(server: dict) -> dict:
-    """Windows metrike preko SSH (PowerShell skripta se upise kao .ps1 i izvrsi).
-    Zamena za winrm.get_metrics -- izbegava unencrypted WinRM basic auth."""
+# WINRM_FB_V1: Windows PowerShell skripte za metrike i procese su zajednicke za
+# SSH i WinRM (fallback) -- jedna skripta i jedan parser, da se nacini ne razilaze.
+def win_metrics_script() -> str:
     ps_lines = [
         "$ErrorActionPreference='SilentlyContinue'",
         "$cpu=[math]::Round((Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\").PercentProcessorTime)",
@@ -491,7 +491,61 @@ async def _get_metrics_windows(server: dict) -> dict:
         "$nicsStr=($nicParts -join ';'); if (-not $nicsStr) { $nicsStr='NONE' }",
         "Write-Output \"SM_NICS:$nicsStr\"",
     ]
-    ps_script = "\r\n".join(ps_lines) + "\r\n"
+    return "\r\n".join(ps_lines) + "\r\n"
+
+
+def parse_win_metrics(stdout: str, stderr: str = "", via: str = "SSH") -> dict:
+    if "SM_CPU" not in stdout:
+        raise RuntimeError((stderr or "")[:200] or f"Windows metrike neuspesne ({via})")
+
+    def g(k):
+        m = re.search(rf"SM_{k}:([^|\r\n]+)", stdout)
+        return m.group(1).strip() if m else None
+
+    disks = []
+    disks_raw = g("DISKS")
+    if disks_raw and disks_raw != "NONE":
+        for part in disks_raw.split(";"):
+            if "=" not in part:
+                continue
+            name, pct = part.split("=", 1)
+            try:
+                disks.append({"name": name, "percent": min(100, max(0, float(pct)))})
+            except ValueError:
+                continue
+    model_str = f"{g('MFG') or ''} {g('MODEL') or ''}".lower()
+    if "qemu" in model_str or "kvm" in model_str:
+        virt_type = "kvm"
+    elif "vmware" in model_str:
+        virt_type = "vmware"
+    elif "virtual machine" in model_str:
+        virt_type = "microsoft"
+    elif "virtualbox" in model_str or "innotek" in model_str:
+        virt_type = "oracle"
+    elif "xen" in model_str:
+        virt_type = "xen"
+    else:
+        virt_type = "none"
+    return {
+        "cpuPercent": min(100, int(g("CPU") or 0)),
+        "ramPercent": min(100, int(g("RAM") or 0)),
+        "diskPercent": min(100, int(g("DISK") or 0)),
+        "disks": disks,
+        "uptimeSeconds": int(g("UP") or 0),
+        "loadAvg1m": None, "loadAvg5m": None, "loadAvg15m": None,
+        "netRxBytes": int(g("RX") or 0),
+        "netTxBytes": int(g("TX") or 0),
+        "processCount": int(g("PROCS") or 0),
+        "osName": g("OS") or "Windows",
+        "virtType": virt_type,
+        "nics": _parse_nics_windows(g("NICS")),
+    }
+
+
+async def _get_metrics_windows(server: dict) -> dict:
+    """Windows metrike preko SSH (PowerShell skripta se upise kao .ps1 i izvrsi).
+    Ista skripta/parser se koristi i za WinRM fallback (winrm.get_metrics)."""
+    ps_script = win_metrics_script()
 
     def _run():
         client = _connect(server)
@@ -510,51 +564,7 @@ async def _get_metrics_windows(server: dict) -> dict:
                 sftp.close()
             except Exception:
                 pass
-            if "SM_CPU" not in stdout:
-                raise RuntimeError(stderr[:200] or "SSH Windows metrike neuspjesne")
-
-            def g(k):
-                m = re.search(rf"SM_{k}:([^|\r\n]+)", stdout)
-                return m.group(1).strip() if m else None
-
-            disks = []
-            disks_raw = g("DISKS")
-            if disks_raw and disks_raw != "NONE":
-                for part in disks_raw.split(";"):
-                    if "=" not in part:
-                        continue
-                    name, pct = part.split("=", 1)
-                    try:
-                        disks.append({"name": name, "percent": min(100, max(0, float(pct)))})
-                    except ValueError:
-                        continue
-            model_str = f"{g('MFG') or ''} {g('MODEL') or ''}".lower()
-            if "qemu" in model_str or "kvm" in model_str:
-                virt_type = "kvm"
-            elif "vmware" in model_str:
-                virt_type = "vmware"
-            elif "virtual machine" in model_str:
-                virt_type = "microsoft"
-            elif "virtualbox" in model_str or "innotek" in model_str:
-                virt_type = "oracle"
-            elif "xen" in model_str:
-                virt_type = "xen"
-            else:
-                virt_type = "none"
-            return {
-                "cpuPercent": min(100, int(g("CPU") or 0)),
-                "ramPercent": min(100, int(g("RAM") or 0)),
-                "diskPercent": min(100, int(g("DISK") or 0)),
-                "disks": disks,
-                "uptimeSeconds": int(g("UP") or 0),
-                "loadAvg1m": None, "loadAvg5m": None, "loadAvg15m": None,
-                "netRxBytes": int(g("RX") or 0),
-                "netTxBytes": int(g("TX") or 0),
-                "processCount": int(g("PROCS") or 0),
-                "osName": g("OS") or "Windows",
-                "virtType": virt_type,
-                "nics": _parse_nics_windows(g("NICS")),
-            }
+            return parse_win_metrics(stdout, stderr, "SSH")
         finally:
             client.close()
     return await asyncio.get_event_loop().run_in_executor(None, _run)
@@ -612,12 +622,7 @@ async def _execute_script_windows(server: dict, script_content: str, rid=None, o
     return await asyncio.get_event_loop().run_in_executor(None, _run)
 
 
-async def _list_processes_windows(server: dict, limit: int = 50) -> list[dict]:
-    """Lista Windows procesa preko SSH (PowerShell). Zamena za winrm.list_processes.
-    Koristi .ps1-preko-SFTP izvrsavanje (isti obrazac kao ostale Windows funkcije)
-    umesto inline -Command stringa -- izbegava sudar navodnika koji je lomio
-    PowerShell parsiranje ("Expressions are only allowed as the first element
-    of a pipeline")."""
+def win_procs_script(limit: int = 50) -> str:
     ps_lines = [
         "$ErrorActionPreference='SilentlyContinue'",
         "$os=Get-CimInstance Win32_OperatingSystem",
@@ -645,7 +650,37 @@ async def _list_processes_windows(server: dict, limit: int = 50) -> list[dict]:
         "  Write-Output \"$($p.Id)|$($p.ProcessName)|$($_.C)|$memPct|$rssKb\"",
         "}",
     ]
-    ps_script = "\r\n".join(ps_lines) + "\r\n"
+    return "\r\n".join(ps_lines) + "\r\n"
+
+
+def parse_win_procs(stdout: str, stderr: str = "", code: int = 0) -> list[dict]:
+    if code != 0 and stderr and not stdout:
+        raise RuntimeError(stderr[:200])
+    procs = []
+    for line in stdout.strip().split("\n"):
+        parts = line.strip().split("|")
+        if len(parts) < 5:
+            continue
+        try:
+            procs.append({
+                "pid":   int(parts[0]),
+                "name":  parts[1],
+                "cpu":   float(parts[2]),
+                "mem":   float(parts[3]),
+                "rssKb": int(parts[4]),
+            })
+        except ValueError:
+            continue
+    return procs
+
+
+async def _list_processes_windows(server: dict, limit: int = 50) -> list[dict]:
+    """Lista Windows procesa preko SSH (PowerShell). Ista skripta/parser i za WinRM fallback.
+    Koristi .ps1-preko-SFTP izvrsavanje (isti obrazac kao ostale Windows funkcije)
+    umesto inline -Command stringa -- izbegava sudar navodnika koji je lomio
+    PowerShell parsiranje ("Expressions are only allowed as the first element
+    of a pipeline")."""
+    ps_script = win_procs_script(limit)
 
     def _run():
         client = _connect(server)
@@ -662,24 +697,7 @@ async def _list_processes_windows(server: dict, limit: int = 50) -> list[dict]:
                 sftp.close()
             except Exception:
                 pass
-            if code != 0 and stderr and not stdout:
-                raise RuntimeError(stderr[:200])
-            procs = []
-            for line in stdout.strip().split("\n"):
-                parts = line.strip().split("|")
-                if len(parts) < 5:
-                    continue
-                try:
-                    procs.append({
-                        "pid":   int(parts[0]),
-                        "name":  parts[1],
-                        "cpu":   float(parts[2]),
-                        "mem":   float(parts[3]),
-                        "rssKb": int(parts[4]),
-                    })
-                except ValueError:
-                    continue
-            return procs
+            return parse_win_procs(stdout, stderr, code)
         finally:
             client.close()
     return await asyncio.get_event_loop().run_in_executor(None, _run)

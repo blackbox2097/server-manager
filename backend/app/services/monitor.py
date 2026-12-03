@@ -206,6 +206,30 @@ async def _save_nics(server_id, nics: list[dict]):
                   server_id, names)
 
 
+async def _track_conn_via(srv: dict):
+    """WINRM_FB_V1: pamti kojim putem je poslednji uspesan poll prosao
+    (servers.conn_via = ssh | fallback | winrm). Prelazak na WinRM fallback i
+    povratak na SSH upisuju se u audit (prvo popunjavanje kolone ne)."""
+    via = srv.get("_conn_via")
+    old = srv.get("conn_via")
+    if not via or via == old:
+        return
+    await execute("UPDATE servers SET conn_via=$1 WHERE id=$2", via, srv["id"])
+    if old is None:
+        return
+    action = None
+    if via == "fallback":
+        action = "server.conn_fallback"
+    elif old == "fallback" and via == "ssh":
+        action = "server.conn_restored"
+    if action:
+        from app.services.audit import log_event
+        create_bg_task(log_event(action, tenant_id=str(srv["tenant_id"]),
+                                 resource_type="server", resource_id=str(srv["id"]),
+                                 details={"name": srv.get("name"), "from": old, "to": via},
+                                 success=(via != "fallback")))
+
+
 async def _poll(server: dict):
     srv = dict(server)
     old_status = srv.get("status")  # POTVRDJEN status pre ovog poll-a
@@ -218,6 +242,7 @@ async def _poll(server: dict):
         # SSH primarno, auto-fallback na WinRM za Windows ako SSH konekcija ne uspe
         from app.services.conn_dispatch import get_metrics
         m = await get_metrics(srv)
+        await _track_conn_via(srv)  # WINRM_FB_V1
         # NSRV_WARN_V1: pragovi po serveru umesto fiksnih 90%
         high, warn_reason = _eval_thresholds(srv, m)
         raw_status = "warning" if high else "online"
@@ -266,6 +291,7 @@ async def _poll(server: dict):
         await ws_manager.broadcast("metrics", {
             "serverId": str(srv["id"]), "tenantId": str(srv["tenant_id"]),
             "status": display_status, "error": warn_text,
+            "connVia": srv.get("_conn_via") or srv.get("conn_via"),
             "metrics": {"cpu": m["cpuPercent"], "ram": m["ramPercent"],
                         "disk": m["diskPercent"], "disks": m.get("disks") or [],
                         "uptime": m["uptimeSeconds"],

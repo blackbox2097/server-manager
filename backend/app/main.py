@@ -82,8 +82,10 @@ async def lifespan(app: FastAPI):
     logger.info("Server ugasen")
 
 
+from app.version import __version__  # SM_VERSION_V1
+
 app = FastAPI(
-    title="Server Manager", version="2.0.0",
+    title="Server Manager", version=__version__,
     docs_url="/api/docs", redoc_url=None,
     lifespan=lifespan,
 )
@@ -134,7 +136,7 @@ app.include_router(patching_router.router)
 @app.get("/health")
 async def health():
     from app.database import fetchval
-    return {"status": "ok", "db": str(await fetchval("SELECT NOW()")), "version": "2.0.0"}
+    return {"status": "ok", "db": str(await fetchval("SELECT NOW()")), "version": __version__}
 
 
 FRONTEND = Path("/opt/servermanager/frontend/dist")

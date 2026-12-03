@@ -264,7 +264,11 @@ export default function Layout({ children }) {
           <div className="w-7 h-7 bg-brand-600 rounded-lg flex items-center justify-center">
             <Server size={14} className="text-white" />
           </div>
-          <span className="font-semibold text-gray-100 text-sm">Server Manager</span>
+          {/* SM_VERSION_V1 */}
+          <div className="leading-tight">
+            <span className="block font-semibold text-gray-100 text-sm">Server Manager</span>
+            <span className="block text-[10px] text-gray-600" title="Verzija aplikacije">v{__APP_VERSION__}</span>
+          </div>
           <button className="ml-auto lg:hidden text-gray-500" onClick={() => setSideOpen(false)}>
             <X size={18} />
           </button>

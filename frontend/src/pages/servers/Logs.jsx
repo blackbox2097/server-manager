@@ -42,6 +42,8 @@ export function actionLabel(action, details) {
     'auth.logout': 'Odjava', 'auth.password_change': 'Promena lozinke',
     'server.create': 'Server dodat', 'server.update': 'Server izmenjen', 'server.delete': 'Server obrisan',
     'server.restart': 'Server restartovan',
+    'server.conn_fallback': 'SSH nedostupan -- prelazak na WinRM fallback',  // WINRM_FB_V1
+    'server.conn_restored': 'SSH ponovo dostupan -- kraj WinRM fallback-a',
     'server.status_warning': 'Upozorenje počelo', 'server.status_offline': 'Server nedostupan',
     'server.status_online': 'Server online', 'server.recovery': 'Server se oporavio',
     'container.status_offline': 'Kontejner nedostupan',
@@ -80,6 +82,7 @@ export function actionLabel(action, details) {
     'user.create': 'Operater kreiran', 'user.update': 'Operater izmenjen', 'user.delete': 'Operater obrisan',
     'user.tenant_assign': 'Dodela tenanata', 'smtp.update': 'SMTP izmenjen',
     'backup.create': 'Backup kreiran', 'backup.delete': 'Backup obrisan',
+    'backup.passphrase_set': 'Backup lozinka podešena',  // BACKUP_KEY_V1
     'backup.upload': 'Backup otpremljen', 'backup.restore': 'Baza vracena iz backup-a',
   };
   return map[action] || action;
@@ -199,7 +202,7 @@ function detailsSummary(log) {
   if (['networkdevice.create', 'networkdevice.update', 'networkdevice.delete'].includes(log.action) && d.name) {
     return <div className="truncate">Uređaj: {d.name}</div>;
   }
-  if (['server.create', 'server.update', 'server.delete', 'server.restart'].includes(log.action) && d.name) {
+  if (['server.create', 'server.update', 'server.delete', 'server.restart', 'server.conn_fallback', 'server.conn_restored'].includes(log.action) && d.name) {
     return <div className="truncate">Server: {d.name}{d.ipAddress ? ` (${d.ipAddress})` : ''}</div>;
   }
   if (log.action.startsWith('schedule.') && d.name) {
@@ -299,7 +302,7 @@ function detailsExpanded(log) {
     );
   }
 
-  if (['server.create', 'server.update', 'server.delete', 'server.restart'].includes(log.action) && d.name) {
+  if (['server.create', 'server.update', 'server.delete', 'server.restart', 'server.conn_fallback', 'server.conn_restored'].includes(log.action) && d.name) {
     return (
       <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
         <div>Server: <span className="text-gray-300">{d.name}</span></div>

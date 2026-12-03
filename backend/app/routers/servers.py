@@ -223,7 +223,7 @@ async def list_servers(tid: str, user=Depends(get_current_user)):
                   s.os_type, s.os_name, s.tags, s.environment,
                   s.ssh_port, s.ssh_user, s.ssh_auth_type, s.ssh_key_id,
                   s.winrm_port, s.winrm_https, s.winrm_auth_type, s.winrm_user,
-                  s.connection_method,
+                  s.connection_method, s.conn_via,
                   s.hv_api_host, s.hv_api_port, s.hv_auth_id, s.hv_verify_tls,
                   s.total_cpu_cores, s.total_ram_mb, s.total_disk_gb, s.virt_type,
                   s.poll_interval_sec, s.is_docker_host,

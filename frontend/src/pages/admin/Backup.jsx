@@ -2,10 +2,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Database, Download, Trash2, Upload, RotateCcw,
-  AlertTriangle, Loader2
+  AlertTriangle, Loader2, KeyRound
 } from 'lucide-react';
 import api from '../../services/api';
-import { Modal, Alert, Spinner, ConfirmDialog } from '../../components/ui';
+import { Modal, Alert, Spinner, ConfirmDialog, Badge } from '../../components/ui';
 
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -13,10 +13,72 @@ function formatSize(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// BACKUP_KEY_V1: backup lozinka stiti ENCRYPTION_KEY koji ide u svaki *.smbak backup
+function KeyBadge({ b }) {
+  if (b.format === 'dump') return <span title="Stari format: samo baza, bez kljuca za sifrovanje"><Badge color="gray">samo baza</Badge></span>;
+  if (b.format === 'invalid') return <Badge color="red">neispravan</Badge>;
+  if (b.keyMatches === false) return <span title="Napravljen sa drugim kljucem za sifrovanje -- restore trazi backup lozinku iz tog vremena"><Badge color="yellow">drugi ključ</Badge></span>;
+  return <span title="Sadrzi bazu i kljuc za sifrovanje (zasticen backup lozinkom)"><Badge color="green">ključ uključen</Badge></span>;
+}
+
+function PassphraseModal({ isSet, onClose, onDone }) {
+  const [acc, setAcc] = useState('');
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const valid = p1.length >= 12 && p1 === p2;
+  const save = async () => {
+    setSaving(true); setError('');
+    try {
+      await api.put('/admin/backup/settings', { accountPassword: acc, passphrase: p1 });
+      onDone();
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Čuvanje nije uspelo');
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open={true} onClose={onClose} title={isSet ? 'Promeni backup lozinku' : 'Podesi backup lozinku'}>
+      <div className="space-y-3">
+        {error && <Alert type="error" message={error} />}
+        <div className="bg-yellow-900/20 border border-yellow-800/50 rounded-lg p-3 text-xs text-yellow-300 space-y-1">
+          <p>Backup lozinka štiti ključ za šifrovanje koji ide u svaki backup. Aplikacija je ne čuva —
+            sačuvaj je u password manageru. Bez nje se backup ne može vratiti na drugoj instalaciji.</p>
+          {isSet && <p>Promena važi za nove backup-e. Postojeći backup-i ostaju zaštićeni lozinkom koja je važila kad su napravljeni.</p>}
+        </div>
+        <div>
+          <label className="label">Lozinka tvog naloga</label>
+          <input className="input" type="password" value={acc} onChange={e => setAcc(e.target.value)} autoComplete="current-password" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label">Backup lozinka (min. 12 karaktera)</label>
+            <input className="input" type="password" value={p1} onChange={e => setP1(e.target.value)} autoComplete="new-password" />
+          </div>
+          <div>
+            <label className="label">Ponovi backup lozinku</label>
+            <input className="input" type="password" value={p2} onChange={e => setP2(e.target.value)} autoComplete="new-password" />
+          </div>
+        </div>
+        {p2 && p1 !== p2 && <p className="text-xs text-red-400">Lozinke se ne poklapaju</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button className="btn-secondary" onClick={onClose} disabled={saving}>Otkaži</button>
+          <button className="btn-primary" onClick={save} disabled={!valid || saving}>
+            {saving ? <Spinner size={14} /> : 'Sačuvaj'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function RestoreModal({ backup, onClose, onDone }) {
   const [summary, setSummary]     = useState(null);
   const [loading, setLoading]     = useState(true);
   const [confirmText, setConfirmText] = useState('');
+  const [passphrase, setPassphrase] = useState('');
+  const needsPass = backup.keyIncluded && backup.keyMatches === false;
   const [restoring, setRestoring] = useState(false);
   const [error, setError]         = useState('');
   const [initiated, setInitiated] = useState(false);
@@ -33,7 +95,8 @@ function RestoreModal({ backup, onClose, onDone }) {
     if (confirmText !== 'RESTORE') return;
     setRestoring(true); setError('');
     try {
-      await api.post(`/admin/backup/${backup.filename}/restore`, { confirmText });
+      await api.post(`/admin/backup/${backup.filename}/restore`,
+        { confirmText, passphrase: needsPass ? passphrase : undefined });
       setInitiated(true);
       pollHealth();
     } catch (err) {
@@ -93,8 +156,28 @@ function RestoreModal({ backup, onClose, onDone }) {
           <div className="text-sm">
             <p className="text-gray-400 mb-1">Backup fajl:</p>
             <p className="font-mono text-xs text-gray-300">{backup.filename}</p>
-            <p className="text-xs text-gray-600">{new Date(backup.createdAt).toLocaleString('sr')} · {formatSize(backup.sizeBytes)}</p>
+            <p className="text-xs text-gray-600">{new Date(backup.createdAt).toLocaleString('sr')} · {formatSize(backup.sizeBytes)}{backup.appVersion ? ` · v${backup.appVersion}` : ''}</p>
           </div>
+
+          {backup.format === 'dump' && (
+            <p className="text-xs text-yellow-400">
+              Stari format (samo baza, bez ključa za šifrovanje). Sačuvane lozinke će raditi samo ako je
+              ENCRYPTION_KEY isti kao kad je backup napravljen.
+            </p>
+          )}
+          {needsPass && (
+            <div className="space-y-2">
+              <p className="text-xs text-yellow-400">
+                Ovaj backup je napravljen sa drugim ključem za šifrovanje. Ključ iz backup-a zameniće
+                trenutni u /etc/servermanager/.env (stari .env se čuva kao .env.bak-…).
+              </p>
+              <div>
+                <label className="label">Backup lozinka iz vremena kad je backup napravljen</label>
+                <input className="input" type="password" value={passphrase}
+                  onChange={e => setPassphrase(e.target.value)} autoComplete="off" />
+              </div>
+            </div>
+          )}
 
           {summary && (
             <div className="text-sm">
@@ -118,7 +201,7 @@ function RestoreModal({ backup, onClose, onDone }) {
 
           <div className="flex justify-end gap-2 pt-2">
             <button className="btn-secondary" onClick={onClose} disabled={restoring}>Otkaži</button>
-            <button className="btn-danger" onClick={handleRestore} disabled={confirmText !== 'RESTORE' || restoring}>
+            <button className="btn-danger" onClick={handleRestore} disabled={confirmText !== 'RESTORE' || (needsPass && !passphrase) || restoring}>
               {restoring ? <Spinner size={14} /> : 'Vrati bazu (nepovratno)'}
             </button>
           </div>
@@ -137,7 +220,14 @@ export default function Backup() {
   const [delConfirm, setDelConfirm] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [keySettings, setKeySettings] = useState(null);
+  const [passOpen, setPassOpen] = useState(false);
   const fileInputRef = useRef(null);
+  const fetchKeySettings = useCallback(() => {
+    api.get('/admin/backup/settings').then(({ data }) => setKeySettings(data)).catch(() => {});
+  }, []);
+  useEffect(() => { fetchKeySettings(); }, [fetchKeySettings]);
+  const passOk = keySettings?.passphraseSet && keySettings?.keyMatches !== false;
 
   const fetchBackups = useCallback(async () => {
     try {
@@ -209,10 +299,34 @@ export default function Backup() {
 
       <div className="card flex items-center justify-between">
         <div>
-          <p className="text-sm font-medium text-gray-200">Napravi backup sada</p>
-          <p className="text-xs text-gray-500">Pravi kompletnu kopiju baze (pg_dump), traje par sekundi</p>
+          <p className="text-sm font-medium text-gray-200 flex items-center gap-2">
+            <KeyRound size={14} /> Backup lozinka
+            {keySettings && (passOk
+              ? <Badge color="green">podešena</Badge>
+              : keySettings.passphraseSet
+                ? <Badge color="yellow">podešena za drugi ključ</Badge>
+                : <Badge color="red">nije podešena</Badge>)}
+          </p>
+          <p className="text-xs text-gray-500">
+            Štiti ključ za šifrovanje (ENCRYPTION_KEY) koji ide u svaki backup
+            {keySettings?.updatedAt ? ` · menjana ${new Date(keySettings.updatedAt).toLocaleString('sr')}${keySettings.updatedBy ? ` (${keySettings.updatedBy})` : ''}` : ''}
+          </p>
         </div>
-        <button className="btn-primary" onClick={handleCreate} disabled={creating}>
+        <button className="btn-secondary" onClick={() => setPassOpen(true)}>
+          {keySettings?.passphraseSet ? 'Promeni' : 'Podesi'}
+        </button>
+      </div>
+
+      <div className="card flex items-center justify-between">
+        <div>
+          <p className="text-sm font-medium text-gray-200">Napravi backup sada</p>
+          <p className="text-xs text-gray-500">
+            {passOk
+              ? 'Kompletna kopija baze (pg_dump) + ključ za šifrovanje zaštićen backup lozinkom'
+              : 'Prvo podesi backup lozinku -- bez nje backup ne bi mogao da se vrati na drugoj instalaciji'}
+          </p>
+        </div>
+        <button className="btn-primary" onClick={handleCreate} disabled={creating || !passOk}>
           {creating ? <Spinner size={14} /> : <><Database size={14} /> Backup sada</>}
         </button>
       </div>
@@ -225,7 +339,7 @@ export default function Backup() {
         <button className="btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
           {uploading ? <Spinner size={14} /> : <><Upload size={14} /> Otpremi</>}
         </button>
-        <input ref={fileInputRef} type="file" accept=".dump" className="hidden" onChange={handleUpload} />
+        <input ref={fileInputRef} type="file" accept=".smbak,.dump" className="hidden" onChange={handleUpload} />
       </div>
 
       <div className="card p-0 overflow-hidden">
@@ -242,8 +356,9 @@ export default function Backup() {
               <div key={b.filename} className="flex items-center justify-between px-4 py-3">
                 <div className="min-w-0">
                   <p className="text-sm text-gray-300 font-mono truncate">{b.filename}</p>
-                  <p className="text-xs text-gray-600">
-                    {new Date(b.createdAt).toLocaleString('sr')} · {formatSize(b.sizeBytes)}
+                  <p className="text-xs text-gray-600 flex items-center gap-2">
+                    <span>{new Date(b.createdAt).toLocaleString('sr')} · {formatSize(b.sizeBytes)}{b.appVersion ? ` · v${b.appVersion}` : ''}</span>
+                    <KeyBadge b={b} />
                   </p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
@@ -264,6 +379,12 @@ export default function Backup() {
           </div>
         )}
       </div>
+
+      {passOpen && (
+        <PassphraseModal isSet={!!keySettings?.passphraseSet}
+          onClose={() => setPassOpen(false)}
+          onDone={() => { setPassOpen(false); setSuccess('Backup lozinka sačuvana.'); fetchKeySettings(); }} />
+      )}
 
       {restoreTarget && (
         <RestoreModal

@@ -132,16 +132,28 @@ export function getServerColumns({
     }] : []),
     ...(handleTest ? [{
       key: 'test',   label: 'Konekcija', sortable: false, render: s => (
-        <div className="flex items-center gap-2">
-          <button className="btn-ghost text-xs py-1 px-2"
-            onClick={() => handleTest(s)} disabled={testing === s.id}>
-            {testing === s.id ? <Spinner size={12} /> : <Plug size={12} />}
-            <span className="ml-1">Test</span>
-          </button>
-          {testResult?.[s.id] && (
-            <Badge color={testResult[s.id].ok ? 'green' : 'red'}>
-              {testResult[s.id].ok ? '✓ OK' : '✗ Fail'}
-            </Badge>
+        <div className="flex flex-col items-start gap-1">
+          <div className="flex items-center gap-2">
+            <button className="btn-ghost text-xs py-1 px-2"
+              onClick={() => handleTest(s)} disabled={testing === s.id}>
+              {testing === s.id ? <Spinner size={12} /> : <Plug size={12} />}
+              <span className="ml-1">Test</span>
+            </button>
+            {testResult?.[s.id] && (
+              <span title={testResult[s.id].error || ''}>
+                <Badge color={testResult[s.id].ok ? 'green' : 'red'}>
+                  {testResult[s.id].ok
+                    ? (testResult[s.id].via === 'fallback' ? '✓ OK · fallback' : '✓ OK')
+                    : '✗ Fail'}
+                </Badge>
+              </span>
+            )}
+          </div>
+          {/* WINRM_FB_V1: SSH nedostupan, server radi preko WinRM rezerve */}
+          {s.conn_via === 'fallback' && s.status !== 'offline' && (
+            <span title="SSH nije dostupan -- server se trenutno prati preko WinRM rezerve (fallback). Proveri OpenSSH servis na serveru.">
+              <Badge color="orange">fallback</Badge>
+            </span>
           )}
         </div>
       )

@@ -404,7 +404,8 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         </div>
       )}
 
-      {form.osType === 'windows' && (
+      {/* WINRM_FB_V1: WinRM rezerva i za Hyper-V hostove */}
+      {(form.osType === 'windows' || form.osType === 'hyperv') && (
         <div className="space-y-3">
           <div className="border border-gray-800 rounded-lg p-3 space-y-3">
             <F label="Metod konekcije">
@@ -412,7 +413,8 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
                 onChange={e => set('connectionMethod', e.target.value)}>
                 <option value="auto">Auto (preporuceno) - SSH, WinRM kao rezerva</option>
                 <option value="ssh">Samo SSH</option>
-                <option value="winrm">Samo WinRM</option>
+                {/* Hyper-V: lista VM-ova ide samo preko SSH-a, zato bez "Samo WinRM" */}
+                {form.osType === 'windows' && <option value="winrm">Samo WinRM</option>}
               </select>
             </F>
           </div>
@@ -458,6 +460,12 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
                 placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
             </F>
           </div>
+          {!form.winrmHttps && form.winrmAuthType === 'local' && (
+            <p className="text-xs text-yellow-500">
+              Lokalni nalog preko HTTP-a koristi Basic autentifikaciju -- lozinka putuje mrezom
+              praktično nešifrovana. Preporuka: HTTPS (5986) ili domenski nalog (NTLM).
+            </p>
+          )}
           </div>
         </div>
       )}
@@ -572,6 +580,7 @@ export default function Servers() {
         disk_percent: data.metrics?.disk ?? s.disk_percent,
         disks: data.metrics?.disks ?? s.disks,
         uptime_seconds: data.metrics?.uptime ?? s.uptime_seconds,
+        conn_via: data.connVia ?? s.conn_via,  // WINRM_FB_V1
       }));
     });
     return unsub;
