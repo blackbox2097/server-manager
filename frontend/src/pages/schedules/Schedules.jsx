@@ -3,12 +3,14 @@
 // Zamenjuje "Zakazano" za skripte i tab "Zakazano" na stranici Patching.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Trash2, Edit, Play, CalendarClock, PauseCircle, PlayCircle, Search, ShieldAlert } from 'lucide-react';
+import { Plus, Trash2, Edit, Play, CalendarClock, PauseCircle, PlayCircle, Search, ShieldAlert, List, CalendarDays } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table } from '../../components/ui';
 import ScheduleBuilder from '../../components/ScheduleBuilder';
+import HelpBox from '../../components/HelpBox';
+import ScheduleCalendar from './ScheduleCalendar';
 import { defaultState, toSchedule, describeSchedule, relTime, fmtWhen } from '../../utils/scheduleText';
 
 export const CATEGORIES = {
@@ -163,7 +165,8 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
                   <option value="">Svi serveri tenanta (osim onih sa sopstvenom politikom)</option>
                   {patchServers.map(s => <option key={s.id} value={s.id}>Samo: {s.name}</option>)}
                 </select>
-                {serverId && <p className="text-xs text-gray-500 mt-1">Politika servera zamenjuje sve politike tenanta za taj server.</p>}
+                {serverId && <p className="text-xs text-gray-500 mt-1">Politika servera zamenjuje sve politike tenanta za taj server, dok je aktivna.</p>}
+                <HelpBox topic="patchScope" className="mt-2" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -233,10 +236,15 @@ export default function Schedules() {
   const [msg, setMsg] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  // SCHED_CAL_V1: Lista | Kalendar
+  const [mode, setMode] = useState(() => { try { return localStorage.getItem('sm-sched-mode') || 'list'; } catch { return 'list'; } });
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => { try { localStorage.setItem('sm-sched-mode', mode); } catch {} }, [mode]);
 
   const load = useCallback(async () => {
     if (!tenantId) return;
     try { const { data } = await api.get(`/tenants/${tenantId}/schedules`); setList(data); } catch { setList([]); }
+    setReloadKey(k => k + 1);
   }, [tenantId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -286,11 +294,20 @@ export default function Schedules() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex rounded-lg border border-gray-800 overflow-hidden text-sm">
+            {[['list', 'Lista', List], ['calendar', 'Kalendar', CalendarDays]].map(([k, l, I]) => (
+              <button key={k} onClick={() => setMode(k)}
+                className={clsx('px-3 py-1.5 flex items-center gap-1.5', mode === k ? 'bg-gray-800 text-gray-100' : 'text-gray-500 hover:text-gray-300')}>
+                <I size={14} /> {l}
+              </button>
+            ))}
+          </div>
+          <div className="flex rounded-lg border border-gray-800 overflow-hidden text-sm">
             {[['', 'Sve'], ...Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])].map(([k, l]) => (
               <button key={k || 'all'} onClick={() => setCat(k)}
                 className={clsx('px-3 py-1.5', catFilter === k ? 'bg-gray-800 text-gray-100' : 'text-gray-500 hover:text-gray-300')}>{l}</button>
             ))}
           </div>
+          {mode === 'list' && <>
           <select className="input py-1.5 text-sm w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="">Svi statusi</option><option value="active">Aktivni</option><option value="paused">Pauzirani</option>
           </select>
@@ -298,13 +315,20 @@ export default function Schedules() {
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
+          </>}
           {allowed.length > 0 && <button className="btn-primary" onClick={() => setModal('add')}><Plus size={16} /> Novo zakazivanje</button>}
         </div>
       </div>
 
+      <HelpBox topic="schedules" />
+
       {msg && <Alert type={msg.type} message={msg.text} onClose={() => setMsg(null)} />}
 
-      {list.length === 0 ? (
+      {mode === 'calendar' ? (
+        <ScheduleCalendar tenantId={tenantId} category={catFilter} reloadKey={reloadKey}
+          onEdit={(s) => setModal(s)} onRunNow={handleRunNow}
+          canManage={(c) => hasPerm(CATEGORIES[c].manage)} canRun={(c) => hasPerm(CATEGORIES[c].run)} />
+      ) : list.length === 0 ? (
         <Empty icon={CalendarClock} title="Nema zakazivanja"
           subtitle="Zakaži izvršavanje skripte ili patching po rasporedu"
           action={allowed.length > 0 && <button className="btn-primary" onClick={() => setModal('add')}><Plus size={14} /> Novo zakazivanje</button>} />

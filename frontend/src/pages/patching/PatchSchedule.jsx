@@ -6,6 +6,7 @@ import { CalendarClock, ChevronDown, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { Alert, Spinner, Empty } from '../../components/ui';
+import HelpBox from '../../components/HelpBox';
 
 export const ACTION_LABEL = { check_only: 'Samo provera', auto_security: 'Primeni bezbednosna', auto_all: 'Primeni sva' };
 
@@ -110,6 +111,7 @@ export function ServerPolicyTab({ tenantId, eff, onSaved, canManage }) {
             </div>
           )
       )}
+      <HelpBox topic="patchScope" />
       <p className="text-xs text-gray-500">Politike se prave u <Link to="/schedules?category=patch" className="text-brand-400 hover:underline">Operacije → Zakazivanje</Link> (kategorija Patching) — za sve servere tenanta ili samo za jedan server (tada zamenjuju politike tenanta).</p>
       {canManage && (
         <label className="flex items-center gap-2 cursor-pointer">

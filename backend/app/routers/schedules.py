@@ -283,6 +283,66 @@ async def delete_schedule(tid: str, sid: str, req: Request, user=Depends(get_cur
     return {"ok": True}
 
 
+# ── SCHED_CAL_V1: termini za kalendar (buduci iz crona + prosli iz istorije) ──
+@router.get("/{tid}/schedules/occurrences")
+async def occurrences(tid: str, start: datetime, end: datetime, category: str | None = None,
+                      user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=core.tz())
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=core.tz())
+    if end <= start or (end - start).days > 62:
+        raise HTTPException(400, "Opseg mora biti izmedju 1 dana i 62 dana")
+    cat = category if category in core.CATEGORIES else None
+    from datetime import timedelta
+    from app.services import patch_schedule as ps
+    now = core.now_local()
+    rows = await fetch(
+        """SELECT sc.*, s.name AS script_name, sv.name AS server_name FROM schedules sc
+             LEFT JOIN scripts s ON s.id = sc.script_id LEFT JOIN servers sv ON sv.id = sc.server_id
+            WHERE sc.tenant_id=$1 AND ($2::text IS NULL OR sc.category=$2)""", tid, cat)
+    names = {str(x["id"]): x["name"] for x in await fetch("SELECT id, name FROM servers WHERE tenant_id=$1", tid)}
+    by_id, items = {}, []
+    for r in rows:
+        d = _out(r, None, names)
+        if r["category"] == "patch":
+            srv = await ps.servers_for(ps.flat(r))
+            d["target_ids"] = [str(x["id"]) for x in srv]
+            d["target"] = f"samo {r['server_name']}" if r["server_id"] else f"svi serveri tenanta ({len(srv)})"
+        else:
+            d["target_ids"] = d["server_ids"]
+            d["target"] = ", ".join(d["server_names"]) if len(d["server_names"]) <= 3 else f"{len(d['server_names'])} servera"
+        by_id[str(r["id"])] = d
+        if not r["active"]:
+            continue
+        try:
+            occ = core.occurrences(r["cron_expression"], r["run_once_at"], max(start, now), end, limit=500)
+        except ValueError:
+            continue
+        for t in occ:
+            items.append({"scheduleId": str(r["id"]), "at": t.isoformat(),
+                          "endsAt": (t + timedelta(minutes=int(d.get("duration_min") or 180))).isoformat()
+                                    if r["category"] == "patch" else None,
+                          "state": "planned"})
+    runs = await fetch(
+        """SELECT * FROM schedule_runs WHERE tenant_id=$1 AND occurrence >= $2 AND occurrence < $3
+              AND ($4::text IS NULL OR category=$4) ORDER BY occurrence""", tid, start, end, cat)
+    for x in runs:
+        summary = x["summary"]
+        if isinstance(summary, str):
+            summary = json.loads(summary)
+        items.append({"scheduleId": str(x["schedule_id"]) if x["schedule_id"] else None,
+                      "runId": str(x["id"]), "at": x["occurrence"].isoformat(),
+                      # prosli termin: stvarni kraj (finished_at); dok traje: planirani kraj trajanja
+                      "endsAt": (x["finished_at"] or x["ends_at"]).isoformat() if (x["finished_at"] or x["ends_at"]) else None,
+                      "state": _status_of(x), "manual": x["manual"], "category": x["category"],
+                      "name": x["schedule_name"], "serverName": x["server_name"],
+                      "executionId": str(x["execution_id"]) if x["execution_id"] else None,
+                      "summary": summary})
+    return {"schedules": by_id, "items": items, "now": now.isoformat()}
+
+
 @router.get("/{tid}/schedule-runs")
 async def list_runs(tid: str, category: str | None = None, scheduleId: str | None = None,
                     limit: int = 50, user=Depends(get_current_user)):
