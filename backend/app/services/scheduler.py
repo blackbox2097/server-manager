@@ -1,105 +1,71 @@
 # app/services/scheduler.py
-# Zakazano izvrsavanje skripti — koristi isti APScheduler kao monitoring
-
+# Izvrsilac kategorije "script" objedinjenog zakazivanja (SCHED_UNIFIED_V1, 3.12.2026).
+# Registraciju, cron i "jednom" radi services/schedules.py; ovde je samo pokretanje skripte
+# (isto ponasanje kao ranije "Zakazano"), upis u zajednicku istoriju (schedule_runs) i mejl
+# po podesavanju rasporeda.
 import logging
-from apscheduler.triggers.cron import CronTrigger
-from apscheduler.jobstores.base import JobLookupError
+from datetime import datetime
 
-from app.database import fetch, fetchrow, execute
-from app.services.monitor import scheduler  # deljeni APScheduler iz monitor.py
+import asyncpg
+
+from app.database import fetchrow, execute
 from app.services.executor import run as executor_run
 
 logger = logging.getLogger(__name__)
 
 
-def _job_id(scheduled_job_id: str) -> str:
-    return f"sched_{scheduled_job_id}"
-
-
-async def _notify_after_completion(exec_id: str, tenant_id: str, notify_on_failure: bool, notify_always: bool):
+async def _on_complete(exec_id: str, run_id: str, tenant_id: str, notify_on_failure: bool, notify_always: bool):
+    e = await fetchrow("SELECT status FROM executions WHERE id=$1", exec_id)
+    st = e["status"] if e and e["status"] in ("done", "failed", "cancelled") else "done"
+    await execute("UPDATE schedule_runs SET status=$2, finished_at=NOW() WHERE id=$1", run_id, st)
     from app.services.notify import notify_scheduled_execution
     await notify_scheduled_execution(exec_id, tenant_id, notify_on_failure, notify_always)
 
 
-async def _run_scheduled_job(job_id: str):
-    """Poziva se od strane APScheduler-a u zakazano vreme."""
-    row = await fetchrow(
-        """SELECT sj.*, u.username AS creator_username
-           FROM scheduled_jobs sj LEFT JOIN users u ON u.id = sj.created_by
-           WHERE sj.id=$1 AND sj.active=true""", job_id)
-    if not row:
-        logger.warning(f"Zakazani posao {job_id} nije pronadjen ili je neaktivan — preskacem")
-        return
-
+async def fire(row: dict, occ: datetime, manual: bool, user: dict | None = None) -> dict:
+    """Pokrece skriptu rasporeda. manual=True = "Pokreni odmah" (pokrece korisnik)."""
     script = await fetchrow("SELECT name, content FROM scripts WHERE id=$1", row["script_id"])
     if not script:
-        logger.warning(f"Skripta za zakazani posao {job_id} ne postoji vise")
-        return
+        raise ValueError("Skripta rasporeda vise ne postoji")
+    server_ids = [str(s) for s in (row["server_ids"] or [])]
+    if not server_ids:
+        raise ValueError("Raspored nema nijedan server")
+    tenant_id = str(row["tenant_id"])
+    try:
+        run = await fetchrow(
+            """INSERT INTO schedule_runs (tenant_id, schedule_id, category, schedule_name, occurrence,
+                                          manual, status, started_at)
+               VALUES ($1, $2, 'script', $3, $4, $5, 'running', NOW()) RETURNING id""",
+            row["tenant_id"], row["id"], row["name"], occ, manual)
+    except asyncpg.UniqueViolationError:
+        raise ValueError("Raspored je upravo pokrenut -- pokusaj ponovo za minut")
+    run_id = str(run["id"])
+
+    if manual and user:
+        started_by, started_by_name = user["id"], user.get("username")
+        label = f"[Rucno pokrenuto] {script['name']}"
+    else:
+        creator = await fetchrow("SELECT username FROM users WHERE id=$1", row["created_by"]) if row["created_by"] else None
+        started_by = str(row["created_by"]) if row["created_by"] else None
+        started_by_name = creator["username"] if creator else None
+        label = f"[Zakazano] {script['name']}"
+
+    async def _done(exec_id: str):
+        await _on_complete(exec_id, run_id, tenant_id, row["notify_on_failure"], row["notify_always"])
 
     try:
-        tenant_id = str(row["tenant_id"])
-
-        async def _on_complete(exec_id: str):
-            await _notify_after_completion(exec_id, tenant_id, row["notify_on_failure"], row["notify_always"])
-
         exec_id = await executor_run(
-            tenant_id      = tenant_id,
-            server_ids     = [str(s) for s in row["server_ids"]],
-            content        = script["content"],
-            script_name    = f"[Zakazano] {script['name']}",
-            script_id      = str(row["script_id"]),
-            started_by     = str(row["created_by"]) if row["created_by"] else None,
-            started_by_username = row["creator_username"],
-            notify         = False,  # zakazani poslovi imaju sopstvenu notify logiku (on_complete)
-            on_complete    = _on_complete,
-            trigger_source = "scheduled",
+            tenant_id=tenant_id, server_ids=server_ids, content=script["content"],
+            script_name=label, script_id=str(row["script_id"]),
+            started_by=started_by, started_by_username=started_by_name,
+            notify=False,               # zakazivanje ima sopstvenu notify logiku (_on_complete)
+            on_complete=_done, trigger_source="manual" if manual else "scheduled",
         )
-        await execute(
-            "UPDATE scheduled_jobs SET last_run_at=NOW(), last_execution_id=$1 WHERE id=$2",
-            exec_id, job_id
-        )
-        logger.info(f"Zakazani posao pokrenut: {row['name']} ({job_id}) -> execution {exec_id}")
     except Exception as e:
-        logger.error(f"Zakazani posao {job_id} nije uspeo da se pokrene: {e}")
-
-
-def register_job(job: dict):
-    """Registruj/azuriraj posao u APScheduler-u na osnovu cron izraza."""
-    try:
-        trigger = CronTrigger.from_crontab(job["cron_expression"])
-    except ValueError as e:
-        raise ValueError(f"Neispravan cron izraz: {e}")
-
-    scheduler.add_job(
-        _run_scheduled_job,
-        trigger=trigger,
-        args=[str(job["id"])],
-        id=_job_id(str(job["id"])),
-        replace_existing=True,
-        misfire_grace_time=300,
-    )
-
-
-def unregister_job(scheduled_job_id: str):
-    try:
-        scheduler.remove_job(_job_id(scheduled_job_id))
-    except JobLookupError:
-        pass
-
-
-def get_next_run(scheduled_job_id: str):
-    j = scheduler.get_job(_job_id(scheduled_job_id))
-    return j.next_run_time if j else None
-
-
-async def load_all_jobs():
-    """Pozvati pri startu aplikacije — registruje sve aktivne zakazane poslove."""
-    rows = await fetch("SELECT * FROM scheduled_jobs WHERE active=true")
-    count = 0
-    for row in rows:
-        try:
-            register_job(dict(row))
-            count += 1
-        except Exception as e:
-            logger.error(f"Ne mogu da registrujem zakazani posao {row['id']}: {e}")
-    logger.info(f"Zakazani poslovi ucitani: {count}")
+        await execute("UPDATE schedule_runs SET status='failed', finished_at=NOW(), summary=$2 WHERE id=$1",
+                      run_id, [{"server": "—", "result": "failed", "note": str(e)[:300]}])
+        raise
+    await execute("UPDATE schedule_runs SET execution_id=$2 WHERE id=$1", run_id, exec_id)
+    await execute("UPDATE schedules SET last_run_at=NOW() WHERE id=$1", row["id"])
+    logger.info(f"Zakazana skripta pokrenuta: {row['name']} ({row['id']}) -> execution {exec_id}")
+    return {"executionId": exec_id, "runId": run_id}

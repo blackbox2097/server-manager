@@ -437,8 +437,8 @@ async def delete_server(tid: str, sid: str, req: Request, user=Depends(get_curre
     await check_tenant_perm(tid, user, "perm_servers_manage")
     row = await fetchrow(
         """WITH d AS (DELETE FROM servers WHERE id=$1 AND tenant_id=$2 RETURNING id, name),
-                u AS (UPDATE scheduled_jobs SET server_ids = array_remove(server_ids, d.id)
-                      FROM d WHERE d.id = ANY(scheduled_jobs.server_ids))
+                u AS (UPDATE schedules SET server_ids = array_remove(server_ids, d.id)
+                      FROM d WHERE d.id = ANY(schedules.server_ids))  -- SCHED_UNIFIED_V1
            SELECT id, name FROM d""", sid, tid)
     if not row: raise HTTPException(404, "Server nije pronadjen")
     from app.services.webproxy import close_for_resource  # WEBPROXY_SRV_V1

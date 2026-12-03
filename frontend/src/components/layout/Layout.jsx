@@ -21,13 +21,14 @@ const nav = [
   ] },
   { to: '/network-devices', icon: Router, label: 'Mrežni uređaji' },
   { to: '/ups', icon: BatteryCharging, label: 'UPS' },
+  // SCHED_UNIFIED_V1 (3.12.2026): Patching pod Operacijama; "Zakazano" -> objedinjeno "Zakazivanje"
   { label: 'Operacije', icon: Workflow, items: [
-    { to: '/scripts',    icon: BookOpen, label: 'Skripte' },
-    { to: '/execute',    icon: Terminal, label: 'Izvršavanje' },
-    { to: '/schedules',  icon: Clock,    label: 'Zakazano' },
-    { to: '/automation', icon: Zap,      label: 'Automatizacija' },
+    { to: '/scripts',    icon: BookOpen,     label: 'Skripte' },
+    { to: '/execute',    icon: Terminal,     label: 'Izvršavanje' },
+    { to: '/patching',   icon: PackageCheck, label: 'Patching' },
+    { to: '/schedules',  icon: Clock,        label: 'Zakazivanje' },
+    { to: '/automation', icon: Zap,          label: 'Automatizacija' },
   ]},
-  { to: '/patching', icon: PackageCheck, label: 'Patching' }, // PATCHING_V1
   { to: '/alerts', icon: Bell,     label: 'Alarmi' },
   { to: '/logs',   icon: FileText, label: 'Logovi' },
   { label: 'Infrastruktura', icon: Building2, items: [

@@ -11,18 +11,18 @@
 # - nova primena ne pocinje ako do kraja ostaje < 30 min, restart ne posle kraja
 # - na serverima sa odobrenjem automatska primena vazi samo ako je politiku sacuvao superadmin
 # - propusteno izvrsavanje se ne nadoknadjuje (misfire 10 min); mejl: alarm kad nesto ne uspe / uvek
+# SCHED_UNIFIED_V1 (3.12.2026): politike su redovi tabele schedules (category='patch', opcije u params),
+# istorija je schedule_runs; registraciju, cron i "jednom" radi services/schedules.py, ovde je izvrsilac.
 import asyncio
 import logging
 import re
 from datetime import datetime, timedelta
 
 import asyncpg
-from apscheduler.triggers.cron import CronTrigger
-from apscheduler.jobstores.base import JobLookupError
-
 from app.database import fetch, fetchrow, execute
 from app.services import patching as svc
 from app.services.bgtasks import create_bg_task
+from app.services import schedules as core
 
 logger = logging.getLogger(__name__)
 
@@ -37,17 +37,12 @@ _running: set[str] = set()
 _tenant_locks: dict[str, asyncio.Lock] = {}
 
 
-def _scheduler():
-    from app.services.monitor import scheduler
-    return scheduler
-
-
 def _tz():
-    return _scheduler().timezone
+    return core.tz()
 
 
 def now_local() -> datetime:
-    return datetime.now(_tz())
+    return core.now_local()
 
 
 def _lock(tid: str) -> asyncio.Lock:
@@ -56,87 +51,37 @@ def _lock(tid: str) -> asyncio.Lock:
     return _tenant_locks[tid]
 
 
-# ── cron (standardnih 5 polja + "2nd-wed" / "last-sat" u polju dana u mesecu) ──
-_NTH = re.compile(r"^(1st|2nd|3rd|4th|5th|last)-(mon|tue|wed|thu|fri|sat|sun)$", re.I)
+PARAM_DEFAULTS = {"action": "check_only", "duration_min": 180, "auto_reboot": False,
+                  "pause_updaters": False, "max_parallel": 2}
 
 
-def make_trigger(expr: str) -> CronTrigger:
-    parts = (expr or "").split()
-    if len(parts) != 5:
-        raise ValueError("Cron izraz mora imati 5 polja: minut sat dan-u-mesecu mesec dan-u-nedelji")
-    minute, hour, day, month, dow = parts
-    m = _NTH.match(day)
-    try:
-        if m:   # APScheduler razume "2nd wed", "last sat"
-            return CronTrigger(minute=minute, hour=hour, day=f"{m.group(1).lower()} {m.group(2).lower()}",
-                               month=month, day_of_week=dow, timezone=_tz())
-        return CronTrigger.from_crontab(expr, timezone=_tz())
-    except ValueError as e:
-        raise ValueError(f"Neispravan cron izraz: {e}")
+def flat(row) -> dict:
+    """Red tabele schedules -> recnik sa opcijama patchinga na vrhu (kao ranije patch_schedules)."""
+    d = dict(row)
+    params = d.get("params") or {}
+    if isinstance(params, str):
+        import json
+        params = json.loads(params)
+    for k, v in PARAM_DEFAULTS.items():
+        d[k] = params.get(k, v)
+    return d
 
 
-def next_run(expr: str, after: datetime | None = None) -> datetime | None:
-    try:
-        return make_trigger(expr).get_next_fire_time(None, after or now_local())
-    except ValueError:
-        return None
-
-
-def _job_id(pid: str) -> str:
-    return f"patch_{pid}"
-
-
-def register(p: dict):
-    if not p["active"]:
-        unregister(str(p["id"]))
-        return
-    _scheduler().add_job(_fire, trigger=make_trigger(p["cron_expression"]), args=[str(p["id"])],
-                         id=_job_id(str(p["id"])), replace_existing=True, misfire_grace_time=MISFIRE_SEC)
-
-
-def unregister(pid: str):
-    try:
-        _scheduler().remove_job(_job_id(pid))
-    except JobLookupError:
-        pass
-
-
-def get_next(pid: str):
-    j = _scheduler().get_job(_job_id(pid))
-    return j.next_run_time if j else None
-
-
-async def load_all():
-    n = 0
-    for r in await fetch("SELECT * FROM patch_schedules WHERE active"):
-        try:
-            register(dict(r)); n += 1
-        except Exception as e:
-            logger.error(f"patch politika {r['id']}: {e}")
-    logger.info(f"Zakazani patching: {n} aktivnih politika")
-
-
-async def _fire(pid: str):
-    """APScheduler: zakazano vreme politike."""
-    occ = now_local().replace(second=0, microsecond=0)
-    await start_run(pid, occ, manual=False)
-
-
-async def start_run(pid: str, occ: datetime, manual: bool) -> str | None:
-    p = await fetchrow("""SELECT ps.*, s.name AS server_name FROM patch_schedules ps
-                          LEFT JOIN servers s ON s.id = ps.server_id WHERE ps.id=$1""", pid)
-    if not p or (not manual and not p["active"]):
-        return None
-    row = await fetchrow(
-        """INSERT INTO patch_schedule_runs (tenant_id, schedule_id, schedule_name, server_name, occurrence, ends_at, manual)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (schedule_id, occurrence) DO NOTHING RETURNING id""",
-        p["tenant_id"], p["id"], p["name"], p["server_name"], occ, occ + timedelta(minutes=p["duration_min"]), manual)
-    if not row:
-        return None
-    await execute("UPDATE patch_schedules SET last_run_at=NOW() WHERE id=$1", pid)
-    srid = str(row["id"])
+async def fire(row: dict, occ: datetime, manual: bool, user: dict | None = None) -> dict:
+    """Izvrsilac za core.schedules: novo izvrsavanje politike (red u schedule_runs) u pozadini."""
+    p = flat(row)
+    srv = await fetchrow("SELECT name FROM servers WHERE id=$1", p["server_id"]) if p.get("server_id") else None
+    r = await fetchrow(
+        """INSERT INTO schedule_runs (tenant_id, schedule_id, category, schedule_name, server_name, occurrence, ends_at, manual)
+           VALUES ($1, $2, 'patch', $3, $4, $5, $6, $7) ON CONFLICT (schedule_id, occurrence) DO NOTHING RETURNING id""",
+        p["tenant_id"], p["id"], p["name"], srv["name"] if srv else None, occ,
+        occ + timedelta(minutes=int(p["duration_min"])), manual)
+    if not r:
+        raise ValueError("Politika je upravo pokrenuta -- pokusaj ponovo za minut")
+    await execute("UPDATE schedules SET last_run_at=NOW() WHERE id=$1", p["id"])
+    srid = str(r["id"])
     create_bg_task(run_schedule(srid, str(p["tenant_id"])))
-    return srid
+    return {"runId": srid}
 
 
 # ── ko je obuhvacen ───────────────────────────────────────────────────────────
@@ -152,7 +97,8 @@ async def servers_for(sched: dict) -> list[dict]:
         rows = await fetch(
             """SELECT s.id, s.name, s.patch_require_approval FROM servers s
                WHERE s.tenant_id=$1 AND s.active AND NOT s.patch_automation_off AND s.os_type = ANY($2::text[])
-                 AND NOT EXISTS (SELECT 1 FROM patch_schedules ps WHERE ps.server_id = s.id)
+                 AND NOT EXISTS (SELECT 1 FROM schedules ps WHERE ps.category = 'patch' AND ps.server_id = s.id
+                                 AND ps.active)  -- SCHED_OWN_ACTIVE_V1: pauzirana politika servera ne iskljucuje tenant
                ORDER BY s.name""", sched["tenant_id"], list(svc.PATCHABLE_OS))
     return [dict(r) for r in rows]
 
@@ -163,20 +109,26 @@ def _blocked(sched: dict, srv: dict) -> bool:
 
 async def effective(tenant_id: str) -> list[dict]:
     """Po serveru: koje politike vaze (tenanta / sopstvene / iskljuceno) i sledece izvrsavanje."""
-    scheds = [dict(r) for r in await fetch("SELECT * FROM patch_schedules WHERE tenant_id=$1", tenant_id)]
+    scheds = [flat(r) for r in await fetch("SELECT * FROM schedules WHERE tenant_id=$1 AND category='patch'", tenant_id)]
     rows = await fetch(
         """SELECT id, name, patch_automation_off, patch_require_approval FROM servers
            WHERE tenant_id=$1 AND active AND os_type = ANY($2::text[])""", tenant_id, list(svc.PATCHABLE_OS))
     out = []
     for s in rows:
-        own = [p for p in scheds if p["server_id"] == s["id"]]
+        own = [p for p in scheds if p["server_id"] == s["id"] and p["active"]]  # SCHED_OWN_ACTIVE_V1
         scope = "off" if s["patch_automation_off"] else ("own" if own else "tenant")
         mine = [] if scope == "off" else (own if own else [p for p in scheds if p["server_id"] is None])
         items = []
         for p in mine:
             if not p["active"]:
                 continue
-            n = get_next(str(p["id"])) or next_run(p["cron_expression"])
+            n = core.get_next(str(p["id"]))
+            if not n:
+                try:
+                    nn = core.next_runs(p["cron_expression"], p.get("run_once_at"), 1)
+                    n = nn[0] if nn else None
+                except ValueError:
+                    n = None
             items.append({"id": str(p["id"]), "name": p["name"], "action": p["action"],
                           "auto_reboot": p["auto_reboot"], "next": n.isoformat() if n else None,
                           "blocked": _blocked(p, dict(s))})
@@ -197,13 +149,7 @@ async def _script_running(sid: str) -> str | None:
 
 
 async def _script_soon(sid: str, minutes: int) -> str | None:
-    from app.services.scheduler import get_next_run
-    limit = now_local() + timedelta(minutes=minutes)
-    for j in await fetch("SELECT id, name FROM scheduled_jobs WHERE active AND $1::uuid = ANY(server_ids)", sid):
-        nr = get_next_run(str(j["id"]))
-        if nr and nr <= limit:
-            return j["name"]
-    return None
+    return await core.scripts_due_soon(sid, minutes)
 
 
 async def _yield_to_scripts(sid: str, ends: datetime, need_min: float, upcoming: bool) -> str | None:
@@ -347,19 +293,19 @@ async def run_schedule(srid: str, tid: str):
         # izvrsavanja jednog tenanta idu jedno za drugim, redom kojim su zakazana --
         # zakljucavanje je PRVI await, da red ostane hronoloski
         async with _lock(tid):
-            sr = dict(await fetchrow("SELECT * FROM patch_schedule_runs WHERE id=$1", srid))
-            sched = await fetchrow("SELECT * FROM patch_schedules WHERE id=$1", sr["schedule_id"])
+            sr = dict(await fetchrow("SELECT * FROM schedule_runs WHERE id=$1", srid))
+            sched = await fetchrow("SELECT * FROM schedules WHERE id=$1", sr["schedule_id"]) if sr["schedule_id"] else None
             if not sched:
-                await execute("UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW() WHERE id=$1", srid)
+                await execute("UPDATE schedule_runs SET status='skipped', finished_at=NOW() WHERE id=$1", srid)
                 return
-            sched = dict(sched)
+            sched = flat(sched)
             if _until_end(sr["ends_at"]) < 1:
-                await execute("""UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW(),
+                await execute("""UPDATE schedule_runs SET status='skipped', finished_at=NOW(),
                                    summary=$2 WHERE id=$1""", srid,
                               [{"server": "—", "result": "skipped",
                                 "note": "čekalo je prethodno izvršavanje dok nije isteklo trajanje"}])
                 return
-            await execute("UPDATE patch_schedule_runs SET status='running', started_at=NOW() WHERE id=$1", srid)
+            await execute("UPDATE schedule_runs SET status='running', started_at=NOW() WHERE id=$1", srid)
             label = f"zakazano: {sched['name']}"
             servers = await servers_for(sched)
             logger.info(f"Patch politika '{sched['name']}' ({srid}): {len(servers)} servera, paralelno {sched['max_parallel']}")
@@ -373,14 +319,14 @@ async def run_schedule(srid: str, tid: str):
                         logger.exception(f"patch politika {srid}, server {srv['name']}")
                         r = {"server": srv["name"], "serverId": str(srv["id"]), "result": "failed", "note": str(e)[:300]}
                     results.append(r)
-                    await execute("UPDATE patch_schedule_runs SET summary=$2 WHERE id=$1", srid, results)
+                    await execute("UPDATE schedule_runs SET summary=$2 WHERE id=$1", srid, results)
 
             await asyncio.gather(*(one(s) for s in servers))
-            await execute("UPDATE patch_schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
+            await execute("UPDATE schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
                           srid, results)
     except Exception as e:
         logger.exception(f"patch politika {srid}")
-        await execute("UPDATE patch_schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
+        await execute("UPDATE schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
                       srid, results + [{"server": "—", "result": "failed", "note": f"greška: {e}"[:300]}])
     finally:
         _running.discard(srid)
@@ -400,8 +346,8 @@ async def send_summary(srid: str):
     from app.services.notify import send_email, get_recipients
     sr = await fetchrow(
         """SELECT sr.*, t.name AS tenant_name, t.alerts_enabled, ps.notify_on_failure, ps.notify_always
-           FROM patch_schedule_runs sr JOIN tenants t ON t.id = sr.tenant_id
-           LEFT JOIN patch_schedules ps ON ps.id = sr.schedule_id WHERE sr.id=$1""", srid)
+           FROM schedule_runs sr JOIN tenants t ON t.id = sr.tenant_id
+           LEFT JOIN schedules ps ON ps.id = sr.schedule_id WHERE sr.id=$1""", srid)
     if not sr or sr["emailed"] or not sr["alerts_enabled"]:
         return
     res = sr["summary"] or []
@@ -411,7 +357,7 @@ async def send_summary(srid: str):
         return
     recipients = await get_recipients(str(sr["tenant_id"]))
     if not recipients or not res:
-        await execute("UPDATE patch_schedule_runs SET emailed=true WHERE id=$1", srid)
+        await execute("UPDATE schedule_runs SET emailed=true WHERE id=$1", srid)
         return
     cnt = {k: sum(1 for r in res if r.get("result") == k) for k in RESULT_LABEL}
     reboot_left = sum(1 for r in res if r.get("rebootRequired"))
@@ -444,7 +390,7 @@ async def send_summary(srid: str):
       <p style="color:#888;font-size:12px;margin-top:20px;">Server Manager — zakazani patching. Detalji i izlaz: Patching → Izvršavanja.</p>
     </div>"""
     if await send_email(recipients, subject, body):
-        await execute("UPDATE patch_schedule_runs SET emailed=true WHERE id=$1", srid)
+        await execute("UPDATE schedule_runs SET emailed=true WHERE id=$1", srid)
 
 
 async def recover():
@@ -452,10 +398,11 @@ async def recover():
     azuriranja i restarti nastavljaju sami (patching.recover); izvrsavanje politike se
     zatvara kao prekinuto (ili preskoceno ako nije ni pocelo) i salje se mejl."""
     try:
-        for r in await fetch("SELECT id, status FROM patch_schedule_runs WHERE status IN ('running','queued')"):
+        for r in await fetch("""SELECT id, status FROM schedule_runs
+                                WHERE category='patch' AND status IN ('running','queued')"""):
             srid = str(r["id"])
             if r["status"] == "queued":
-                await execute("""UPDATE patch_schedule_runs SET status='skipped', finished_at=NOW(), summary=$2
+                await execute("""UPDATE schedule_runs SET status='skipped', finished_at=NOW(), summary=$2
                                  WHERE id=$1""", srid,
                               [{"server": "—", "result": "skipped", "note": "aplikacija je restartovana pre početka"}])
             else:
@@ -468,7 +415,7 @@ async def recover():
                             "note": "prekinuto restartom aplikacije" + (
                                 " (ažuriranje nastavlja na serveru)" if x["status"] == "running" else "")}
                            for x in runs]
-                await execute("""UPDATE patch_schedule_runs SET status='interrupted', finished_at=NOW(), summary=$2
+                await execute("""UPDATE schedule_runs SET status='interrupted', finished_at=NOW(), summary=$2
                                  WHERE id=$1""", srid, summary)
             create_bg_task(send_summary(srid))
     except Exception as e:

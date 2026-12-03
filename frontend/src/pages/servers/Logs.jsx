@@ -76,6 +76,7 @@ export function actionLabel(action, details) {
     'script.execute': 'Skripta izvrsena',
     'schedule.create': 'Zakazivanje dodato', 'schedule.update': 'Zakazivanje izmenjeno',
     'schedule.delete': 'Zakazivanje obrisano', 'schedule.toggle': 'Zakazivanje pauzirano/aktivirano',
+    'schedule.run_now': 'Zakazivanje pokrenuto ručno',  // SCHED_UNIFIED_V1
     'terminal.connect': 'Terminal otvoren', 'terminal.disconnect': 'Terminal zatvoren',
     'sshkey.create': 'SSH kljuc dodat', 'sshkey.delete': 'SSH kljuc obrisan',
     'tenant.create': 'Tenant kreiran', 'tenant.update': 'Tenant izmenjen', 'tenant.delete': 'Tenant obrisan',
@@ -206,7 +207,7 @@ function detailsSummary(log) {
     return <div className="truncate">Server: {d.name}{d.ipAddress ? ` (${d.ipAddress})` : ''}</div>;
   }
   if (log.action.startsWith('schedule.') && d.name) {
-    return <div className="truncate">Zakazivanje: {d.name}</div>;
+    return <div className="truncate">Zakazivanje: {d.name}{d.category ? ` (${d.category})` : ''}</div>;
   }
   if (log.action.startsWith('script.') && log.action !== 'script.execute' && d.name) {
     return <div className="truncate">Skripta: {d.name}</div>;
@@ -365,6 +366,10 @@ function detailsExpanded(log) {
     return (
       <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
         <div>Zakazivanje: <span className="text-gray-300">{d.name}</span></div>
+        {d.category && <div>Kategorija: {d.category}</div>}
+        {d.cron && <div>Cron: <span className="font-mono">{d.cron}</span></div>}
+        {d.once && <div>Jednom: {new Date(d.once).toLocaleString('sr-Latn-RS')}</div>}
+        {d.active !== undefined && <div>Aktivno: {d.active ? 'da' : 'ne'}</div>}
       </div>
     );
   }

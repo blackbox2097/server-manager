@@ -14,7 +14,7 @@ import SshKeys   from './pages/servers/SshKeys';
 import Alerts    from './pages/servers/Alerts';
 import Logs      from './pages/servers/Logs';
 import Scripts   from './pages/scripts/Scripts';
-import Schedules from './pages/scripts/Schedules';
+import Schedules from './pages/schedules/Schedules';
 import Execute   from './pages/scripts/Execute';
 import Tenants   from './pages/admin/Tenants';
 import Users     from './pages/admin/Users';

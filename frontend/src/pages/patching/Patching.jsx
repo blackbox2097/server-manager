@@ -3,13 +3,14 @@
 // ziv izlaz preko WS-a, dijagnoza greske, "treba restart", istorija po serveru.
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  PackageCheck, RefreshCw, ShieldAlert, RotateCcw, Lock, Search, CheckCircle2, XCircle, Clock, Loader2,
+  PackageCheck, RefreshCw, ShieldAlert, RotateCcw, Lock, Search, CheckCircle2, XCircle, Clock, Loader2, CalendarClock,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
-import { ScheduleTab, RunsTab, ServerPolicyTab, ACTION_LABEL, relTime } from './PatchSchedule';
+import { RunsTab, ServerPolicyTab, ACTION_LABEL, relTime } from './PatchSchedule';
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
 
@@ -487,12 +488,15 @@ export default function Patching() {
       </div>
 
       <div className="flex gap-1 border-b border-gray-800">
-        {[['servers', 'Serveri'], ['schedule', 'Zakazano'], ['runs', 'Izvršavanja']].map(([k, l]) => (
+        {[['servers', 'Serveri'], ['runs', 'Izvršavanja']].map(([k, l]) => (
           <button key={k} onClick={() => setPageTab(k)}
             className={`px-3 py-2 text-sm border-b-2 -mb-px ${pageTab === k ? 'border-brand-500 text-gray-100' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
+        {/* SCHED_UNIFIED_V1: politike se prave u Operacije -> Zakazivanje */}
+        <Link to="/schedules?category=patch" className="ml-auto self-center text-xs text-brand-400 hover:underline flex items-center gap-1">
+          <CalendarClock size={13} /> Zakazivanje patchinga
+        </Link>
       </div>
-      {pageTab === 'schedule' && <ScheduleTab tenantId={tenantId} servers={servers} canManage={canManage} isSuperadmin={isSuperadmin} onChanged={load} />}
       {pageTab === 'runs' && <RunsTab tenantId={tenantId} />}
       {pageTab === 'servers' && <>
       {msg && <Alert type={msg.type} message={msg.text} onClose={() => setMsg(null)} />}

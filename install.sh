@@ -311,24 +311,6 @@ CREATE TABLE IF NOT EXISTS executions (
     CONSTRAINT executions_status_check CHECK (status IN ('running','done','failed','cancelled'))
 );
 
-CREATE TABLE IF NOT EXISTS scheduled_jobs (
-    id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id          UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    name               TEXT        NOT NULL,
-    script_id          UUID        NOT NULL REFERENCES scripts(id) ON DELETE CASCADE,
-    server_ids         UUID[]      NOT NULL,
-    cron_expression    TEXT        NOT NULL,
-    active             BOOLEAN     NOT NULL DEFAULT TRUE,
-    notify_on_failure  BOOLEAN     NOT NULL DEFAULT TRUE,
-    notify_always      BOOLEAN     NOT NULL DEFAULT FALSE,
-    last_run_at        TIMESTAMPTZ,
-    last_execution_id  UUID        REFERENCES executions(id) ON DELETE SET NULL,
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by         UUID        REFERENCES users(id) ON DELETE SET NULL,
-    CONSTRAINT scheduled_jobs_name_tenant_unique UNIQUE (tenant_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_tenant ON scheduled_jobs (tenant_id);
 
 CREATE TABLE IF NOT EXISTS alert_recipients (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -489,7 +471,7 @@ $$ LANGUAGE plpgsql;
 DO $$
 DECLARE t TEXT;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['tenants','users','ldap_configs','servers','ssh_keys','scripts','scheduled_jobs']
+    FOREACH t IN ARRAY ARRAY['tenants','users','ldap_configs','servers','ssh_keys','scripts']
     LOOP
         EXECUTE format(
             'DROP TRIGGER IF EXISTS trg_updated_at ON %I;
@@ -1170,62 +1152,146 @@ DO $$ BEGIN   -- probna verzija sa poljem "frequency" (nije izlazila van razvoja
     END IF;
 END $$;
 
--- politika = cron raspored + trajanje + sta radi (forma kao "Zakazano" za skripte).
--- server_id NULL = politika tenanta (svi serveri tenanta koji nemaju sopstvenu politiku);
--- inace politika jednog servera -- tada potpuno zamenjuje politike tenanta za taj server.
--- cron: standardnih 5 polja; dan u mesecu moze i "2nd-wed" / "last-sat" (N-ti dan u mesecu).
-CREATE TABLE IF NOT EXISTS patch_schedules (
-    id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    tenant_id         UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    server_id         UUID        REFERENCES servers(id) ON DELETE CASCADE,
-    name              TEXT        NOT NULL,
-    cron_expression   TEXT        NOT NULL,
-    duration_min      INTEGER     NOT NULL DEFAULT 180 CHECK (duration_min BETWEEN 15 AND 1440),
-    action            TEXT        NOT NULL DEFAULT 'check_only'
-                      CHECK (action IN ('check_only', 'auto_security', 'auto_all')),
-    auto_reboot       BOOLEAN     NOT NULL DEFAULT false,
-    pause_updaters    BOOLEAN     NOT NULL DEFAULT false,
-    max_parallel      INTEGER     NOT NULL DEFAULT 2 CHECK (max_parallel BETWEEN 1 AND 20),
-    notify_on_failure BOOLEAN     NOT NULL DEFAULT true,
-    notify_always     BOOLEAN     NOT NULL DEFAULT false,
-    active            BOOLEAN     NOT NULL DEFAULT true,
-    set_by_superadmin BOOLEAN     NOT NULL DEFAULT false,  -- automatika na serverima sa odobrenjem
-    created_by        UUID        REFERENCES users(id) ON DELETE SET NULL,
-    updated_by_name   TEXT,
-    last_run_at       TIMESTAMPTZ,
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_patch_schedules_tenant ON patch_schedules (tenant_id, server_id);
-GRANT SELECT, INSERT, UPDATE, DELETE ON patch_schedules TO servermanager;
 
 -- server bez automatskog patchinga (ni tenantske ni sopstvene politike)
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS patch_automation_off BOOLEAN NOT NULL DEFAULT false;
 
--- jedno izvrsavanje politike (red po tenantu, hronoloski)
-CREATE TABLE IF NOT EXISTS patch_schedule_runs (
+
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS triggered_by    TEXT NOT NULL DEFAULT 'user';  -- user | schedule
+
+-- ── SCHED_UNIFIED_V1: objedinjeno zakazivanje (3.12.2026) ──────────────────
+-- Jedna tabela rasporeda za sve kategorije (script | patch) + zajednicka istorija.
+-- Zamenjuje scheduled_jobs (skripte) i patch_schedules/patch_schedule_runs (patching);
+-- postojeci redovi se prenose SA ISTIM ID-jevima, stare tabele ostaju kao *_old do 1.0.
+-- cron: standardnih 5 polja (dan u nedelji 0/7 = nedelja, kao u cron-u); dan u mesecu
+-- moze i "2nd-wed" / "last-sat". run_once_at = jednokratno (umesto crona).
+-- patching params: action, duration_min, auto_reboot, pause_updaters, max_parallel
+CREATE TABLE IF NOT EXISTS schedules (
+    id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id         UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    category          TEXT        NOT NULL CHECK (category IN ('script', 'patch')),
+    name              TEXT        NOT NULL,
+    cron_expression   TEXT,
+    run_once_at       TIMESTAMPTZ,
+    active            BOOLEAN     NOT NULL DEFAULT true,
+    notify_on_failure BOOLEAN     NOT NULL DEFAULT true,
+    notify_always     BOOLEAN     NOT NULL DEFAULT false,
+    script_id         UUID        REFERENCES scripts(id) ON DELETE CASCADE,   -- skripte
+    server_ids        UUID[]      NOT NULL DEFAULT '{}',                       -- skripte
+    server_id         UUID        REFERENCES servers(id) ON DELETE CASCADE,   -- patching: jedan server (NULL = tenant)
+    params            JSONB       NOT NULL DEFAULT '{}',
+    set_by_superadmin BOOLEAN     NOT NULL DEFAULT false,
+    created_by        UUID        REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_name   TEXT,
+    last_run_at       TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT schedules_name_tenant_unique UNIQUE (tenant_id, name),
+    CONSTRAINT schedules_when_check CHECK ((cron_expression IS NULL) <> (run_once_at IS NULL)),
+    CONSTRAINT schedules_script_check CHECK (category <> 'script' OR script_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_tenant ON schedules (tenant_id, category);
+DROP TRIGGER IF EXISTS trg_updated_at ON schedules;
+CREATE TRIGGER trg_updated_at BEFORE UPDATE ON schedules FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+GRANT SELECT, INSERT, UPDATE, DELETE ON schedules TO servermanager;
+
+CREATE TABLE IF NOT EXISTS schedule_runs (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id     UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    schedule_id   UUID        REFERENCES patch_schedules(id) ON DELETE SET NULL,
+    schedule_id   UUID        REFERENCES schedules(id) ON DELETE SET NULL,
+    category      TEXT        NOT NULL,
     schedule_name TEXT        NOT NULL,
-    server_name   TEXT,                           -- za politiku servera
+    server_name   TEXT,                           -- patching politika servera
     occurrence    TIMESTAMPTZ NOT NULL,           -- planirani pocetak
-    ends_at       TIMESTAMPTZ NOT NULL,
-    manual        BOOLEAN     NOT NULL DEFAULT false,  -- "Pokreni odmah"
+    ends_at       TIMESTAMPTZ,                    -- patching: kraj trajanja
+    manual        BOOLEAN     NOT NULL DEFAULT false,
     status        TEXT        NOT NULL DEFAULT 'queued'
-                  CHECK (status IN ('queued', 'running', 'done', 'interrupted', 'skipped')),
-    summary       JSONB,                          -- [{server, result, note, runId}]
+                  CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled', 'interrupted', 'skipped')),
+    summary       JSONB,                          -- patching: [{server, result, note, runId}]
+    execution_id  UUID        REFERENCES executions(id) ON DELETE SET NULL,   -- skripte
     emailed       BOOLEAN     NOT NULL DEFAULT false,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     started_at    TIMESTAMPTZ,
     finished_at   TIMESTAMPTZ
 );
-CREATE UNIQUE INDEX IF NOT EXISTS patch_schedule_runs_once ON patch_schedule_runs (schedule_id, occurrence);
-CREATE INDEX IF NOT EXISTS idx_patch_schedule_runs_tenant ON patch_schedule_runs (tenant_id, occurrence DESC);
-GRANT SELECT, INSERT, UPDATE, DELETE ON patch_schedule_runs TO servermanager;
+CREATE UNIQUE INDEX IF NOT EXISTS schedule_runs_once ON schedule_runs (schedule_id, occurrence);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_tenant ON schedule_runs (tenant_id, occurrence DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON schedule_runs TO servermanager;
 
-ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS schedule_run_id UUID REFERENCES patch_schedule_runs(id) ON DELETE SET NULL;
-ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS triggered_by    TEXT NOT NULL DEFAULT 'user';  -- user | schedule
+ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS schedule_run_id UUID;
+
+-- migracija (idempotentna: radi samo dok stare tabele postoje pod starim imenom)
+DO $$ BEGIN
+    IF to_regclass('public.scheduled_jobs') IS NOT NULL THEN
+        INSERT INTO schedules (id, tenant_id, category, name, cron_expression, active, notify_on_failure,
+                               notify_always, script_id, server_ids, created_by, last_run_at, created_at, updated_at)
+        SELECT id, tenant_id, 'script', name, cron_expression, active, notify_on_failure,
+               notify_always, script_id, server_ids, created_by, last_run_at, created_at, updated_at
+          FROM scheduled_jobs
+        ON CONFLICT (id) DO NOTHING;
+        -- poslednje izvrsavanje skripte postaje prvi red istorije
+        INSERT INTO schedule_runs (tenant_id, schedule_id, category, schedule_name, occurrence, status,
+                                   execution_id, started_at, finished_at)
+        SELECT sj.tenant_id, sj.id, 'script', sj.name, COALESCE(e.started_at, sj.last_run_at),
+               CASE e.status WHEN 'running' THEN 'interrupted' ELSE e.status END,
+               e.id, e.started_at, e.finished_at
+          FROM scheduled_jobs sj JOIN executions e ON e.id = sj.last_execution_id
+        ON CONFLICT (schedule_id, occurrence) DO NOTHING;
+        IF to_regclass('public.scheduled_jobs_old') IS NULL THEN
+            ALTER TABLE scheduled_jobs RENAME TO scheduled_jobs_old;
+        ELSE
+            DROP TABLE scheduled_jobs;
+        END IF;
+    END IF;
+
+    IF to_regclass('public.patch_schedules') IS NOT NULL THEN
+        INSERT INTO schedules (id, tenant_id, category, name, cron_expression, active, notify_on_failure,
+                               notify_always, server_id, params, set_by_superadmin, created_by,
+                               updated_by_name, last_run_at, created_at, updated_at)
+        SELECT p.id, p.tenant_id, 'patch',
+               CASE WHEN p.rn > 1 OR EXISTS (SELECT 1 FROM schedules x WHERE x.tenant_id = p.tenant_id AND x.name = p.name)
+                    THEN p.name || ' (patching' || CASE WHEN p.rn > 1 THEN ' ' || p.rn ELSE '' END || ')'
+                    ELSE p.name END,
+               p.cron_expression, p.active, p.notify_on_failure, p.notify_always, p.server_id,
+               jsonb_build_object('action', p.action, 'duration_min', p.duration_min, 'auto_reboot', p.auto_reboot,
+                                  'pause_updaters', p.pause_updaters, 'max_parallel', p.max_parallel),
+               p.set_by_superadmin, p.created_by, p.updated_by_name, p.last_run_at, p.created_at, p.updated_at
+          FROM (SELECT *, row_number() OVER (PARTITION BY tenant_id, name ORDER BY created_at) AS rn
+                  FROM patch_schedules) p
+        ON CONFLICT (id) DO NOTHING;
+    END IF;
+
+    IF to_regclass('public.patch_schedule_runs') IS NOT NULL THEN
+        INSERT INTO schedule_runs (id, tenant_id, schedule_id, category, schedule_name, server_name, occurrence,
+                                   ends_at, manual, status, summary, emailed, created_at, started_at, finished_at)
+        SELECT r.id, r.tenant_id, CASE WHEN EXISTS (SELECT 1 FROM schedules x WHERE x.id = r.schedule_id) THEN r.schedule_id END,
+               'patch', r.schedule_name, r.server_name, r.occurrence, r.ends_at, r.manual, r.status, r.summary,
+               r.emailed, r.created_at, r.started_at, r.finished_at
+          FROM patch_schedule_runs r
+        ON CONFLICT (id) DO NOTHING;
+        ALTER TABLE patch_runs DROP CONSTRAINT IF EXISTS patch_runs_schedule_run_id_fkey;
+        UPDATE patch_runs SET schedule_run_id = NULL
+         WHERE schedule_run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM schedule_runs x WHERE x.id = patch_runs.schedule_run_id);
+        IF to_regclass('public.patch_schedule_runs_old') IS NULL THEN
+            ALTER TABLE patch_schedule_runs RENAME TO patch_schedule_runs_old;
+        ELSE
+            DROP TABLE patch_schedule_runs;
+        END IF;
+    END IF;
+
+    IF to_regclass('public.patch_schedules') IS NOT NULL THEN
+        IF to_regclass('public.patch_schedules_old') IS NULL THEN
+            ALTER TABLE patch_schedules RENAME TO patch_schedules_old;
+        ELSE
+            DROP TABLE patch_schedules;
+        END IF;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'patch_runs_schedule_run_id_fkey') THEN
+        ALTER TABLE patch_runs ADD CONSTRAINT patch_runs_schedule_run_id_fkey
+            FOREIGN KEY (schedule_run_id) REFERENCES schedule_runs(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 SCHEMA
 
     # Superadmin lozinka — generisemo hash dinamicki
