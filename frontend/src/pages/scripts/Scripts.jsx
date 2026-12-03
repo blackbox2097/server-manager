@@ -9,7 +9,7 @@ import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table } from '../../compon
 function ScriptForm({ script, tenantId, onSave, onClose }) {
   const isEdit = !!script?.id;
   const [form, setForm] = useState({
-    name: '', description: '', osType: 'linux', content: '', timeoutMin: '',
+    name: '', description: '',
     ...(script || {}), osType: script?.os_type || 'linux', content: script?.content || '',
     timeoutMin: script?.timeout_sec ? String(Math.round(script.timeout_sec / 60)) : '',
   });

@@ -1067,7 +1067,7 @@ ALTER TABLE patch_runs ADD COLUMN IF NOT EXISTS triggered_by    TEXT NOT NULL DE
 -- ── SCHED_UNIFIED_V1: objedinjeno zakazivanje (3.12.2026) ──────────────────
 -- Jedna tabela rasporeda za sve kategorije (script | patch) + zajednicka istorija.
 -- Zamenjuje scheduled_jobs (skripte) i patch_schedules/patch_schedule_runs (patching);
--- postojeci redovi se prenose SA ISTIM ID-jevima, stare tabele ostaju kao *_old do 1.0.
+-- postojeci redovi se prenose SA ISTIM ID-jevima, stare tabele se zatim brisu (DROP_OLD_V1).
 -- cron: standardnih 5 polja (dan u nedelji 0/7 = nedelja, kao u cron-u); dan u mesecu
 -- moze i "2nd-wed" / "last-sat". run_once_at = jednokratno (umesto crona).
 -- patching params: action, duration_min, auto_reboot, pause_updaters, max_parallel
@@ -1197,3 +1197,9 @@ DO $$ BEGIN
             FOREIGN KEY (schedule_run_id) REFERENCES schedule_runs(id) ON DELETE SET NULL;
     END IF;
 END $$;
+
+-- DROP_OLD_V1 (3.12.2026, pred 1.0): stare tabele zakazivanja vise ne trebaju -- podaci su gore
+-- preneti u schedules/schedule_runs (i kad se vraca backup starije verzije: prvo migracija, pa brisanje)
+DROP TABLE IF EXISTS scheduled_jobs_old;
+DROP TABLE IF EXISTS patch_schedule_runs_old;
+DROP TABLE IF EXISTS patch_schedules_old;
