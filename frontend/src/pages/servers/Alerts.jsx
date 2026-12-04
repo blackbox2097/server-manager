@@ -8,7 +8,7 @@ import { Alert, Spinner, ConfirmDialog } from '../../components/ui';
 const TRIGGERS = [
   { key: 'alertOnOffline',          dbKey: 'alert_on_offline',           label: 'Server ode offline' },
   { key: 'alertOnRecovery',         dbKey: 'alert_on_recovery',          label: 'Server se oporavi (vrati online)' },
-  { key: 'alertOnWarning',          dbKey: 'alert_on_warning',           label: 'Visoko opterećenje (CPU/RAM/Disk > 90%)' },
+  { key: 'alertOnWarning',          dbKey: 'alert_on_warning',           label: 'Upozorenje (prekoračen prag CPU/RAM/disk servera)' },
 ];
 
 const NETWORK_TRIGGERS = [
@@ -20,7 +20,7 @@ const NETWORK_TRIGGERS = [
 const UPS_TRIGGERS = [
   { key: 'alertUpsOnBattery',       dbKey: 'alert_ups_on_battery',       label: 'UPS pređe na bateriju ili je baterija skoro prazna (šalje se odmah)' },
   { key: 'alertUpsRecovery',        dbKey: 'alert_ups_recovery',         label: 'UPS se oporavi — povratak struje šalje se odmah' },
-  { key: 'alertUpsOffline',         dbKey: 'alert_ups_offline',          label: 'UPS nedostupan (NUT server ne odgovara)' },
+  { key: 'alertUpsOffline',         dbKey: 'alert_ups_offline',          label: 'UPS nedostupan (izvor podataka ne odgovara)' },
   { key: 'alertUpsWarning',         dbKey: 'alert_ups_warning',          label: 'Upozorenje na UPS-u (zameni bateriju, preopterećenje, bypass)' },
 ];
 
