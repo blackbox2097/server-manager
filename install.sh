@@ -448,7 +448,9 @@ deploy_if_present() {
     cp -r "${SCRIPT_DIR}/backend/." "${APP_DIR}/backend/"
     chown -R "$APP_USER:$APP_USER" "${APP_DIR}/backend"
 
-    if [[ ! -f "${SCRIPT_DIR}/frontend/dist/index.html" && -f "${SCRIPT_DIR}/frontend/package.json" ]]; then
+    # FRONTEND_ALWAYS_BUILD_V1 (4.12.2026): frontend se gradi pri SVAKOM pokretanju (i nadogradnji) --
+    # ranije samo ako dist/ nije postojao, pa je nadogradnja tiho kopirala stari build
+    if [[ -f "${SCRIPT_DIR}/frontend/package.json" ]]; then
         info "Gradim frontend (npm install + npm run build)..."
         # DIST_OWNER_V1: build ide kao vlasnik repoa, ne kao root -- inace node_modules/ i dist/ ostaju
         # root-ovi i kasniji "npm run build" (apply.sh paketi) pada sa EACCES
