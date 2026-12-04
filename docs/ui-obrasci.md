@@ -5,7 +5,7 @@ funkcije. Aplikacija je dovoljno porasla da svaka nova funkcija mora da izgleda 
 postojeće: iste komponente, isti raspored, isti mehanizmi (dozvole, audit, pomoć, zakazivanje).
 Arhitektura je opisana u `docs/arhitektura.md`.
 
-Kod frontenda je u `frontend/src/`. Stanje: verzija 0.9.0, decembar 2026.
+Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 
 ---
 

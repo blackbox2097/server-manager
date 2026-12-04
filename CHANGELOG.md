@@ -7,7 +7,7 @@ Sve značajne promene Server Managera beleže se u ovom fajlu. Format prati
 Pri izdavanju nove verzije: promeniti `backend/app/version.py`, dodati odeljak u ovaj fajl i
 napraviti git tag `vX.Y.Z`.
 
-## [1.0.0] — datum izdanja
+## [1.0.0] — 2026-12-04
 
 Prvo izdanje. Obuhvata sve što je razvijeno od jula 2026: nadzor servera, mrežnih uređaja i
 UPS-ova, operacije nad serverima, infrastrukturu i administraciju. Detaljan opis je u
