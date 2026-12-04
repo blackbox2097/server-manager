@@ -8,8 +8,8 @@ korenu projekta.
 
 1. [Prvi koraci](01-prvi-koraci.md) — prijava, tenanti, Dashboard, statusi
 2. [Serveri](02-serveri.md) — dodavanje, nadzor, terminal, procesi, pragovi, web interfejs, SSH ključevi
-3. Mrežni uređaji
-4. UPS
+3. [Mrežni uređaji](03-mrezni-uredjaji.md) — SNMP, upozorenja po portu, web interfejs uređaja
+4. [UPS](04-ups.md) — NUT i ViewPower, statusi, hitna obaveštenja
 5. Skripte i izvršavanje
 6. Patching
 7. Zakazivanje
