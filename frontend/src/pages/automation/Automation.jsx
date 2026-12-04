@@ -5,7 +5,7 @@ import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 
 const TRIGGER_LABELS = {
-  offline: 'Server otisao offline',
+  offline: 'Server otišao offline',
   recovery: 'Server se oporavio',
   cpu_high: 'CPU visok',
   ram_high: 'RAM visok',
@@ -37,6 +37,7 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
   const [form, setForm] = useState(() => ({
     name: rule?.name || '',
     serverId: rule?.server_id || '',
+    targetServerId: rule?.target_server_id || '',   // AUTOMATION_TARGET_V1
     triggerType: rule?.trigger_type || 'offline',
     thresholdPercent: rule?.threshold_percent ?? 90,
     scriptId: rule?.script_id || (scripts[0]?.id || ''),
@@ -75,7 +76,7 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
       <F label="Naziv pravila">
         <input className="input" value={form.name} onChange={e => set('name', e.target.value)} />
       </F>
-      <F label="Server">
+      <F label="Događaj na serveru">
         <select className="input" value={form.serverId} onChange={e => set('serverId', e.target.value)}>
           <option value="">— Svi serveri —</option>
           {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -97,6 +98,16 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
           <option value="">— Odaberi skriptu —</option>
           {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
+      </F>
+      {/* AUTOMATION_TARGET_V1: gde se skripta izvrsava */}
+      <F label="Izvrši skriptu na">
+        <select className="input" value={form.targetServerId} onChange={e => set('targetServerId', e.target.value)}>
+          <option value="">— Serveru na kome se desio događaj —</option>
+          {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <p className="text-xs text-gray-600 mt-1">
+          Za „Server otišao offline“ izaberi drugi server: server koji je pao obično nije dostupan ni za skriptu.
+        </p>
       </F>
       <F label="Cooldown (minuta)">
         <input className="input" type="number" min="0" value={form.cooldownMinutes}
@@ -190,7 +201,7 @@ export default function Automation() {
   const hasText = (vals) => !q || vals.filter(Boolean).some(v => String(v).toLowerCase().includes(q));
   const matchesTrigger = (x) => !triggerFilter || x.trigger_type === triggerFilter;
   const filteredRules = rules.filter(r => matchesTrigger(r) &&
-    hasText([r.name, r.script_name, r.server_name, TRIGGER_LABELS[r.trigger_type]]));
+    hasText([r.name, r.script_name, r.server_name, r.target_server_name, TRIGGER_LABELS[r.trigger_type]]));
   const filteredHistory = history.filter(h => matchesTrigger(h) &&
     hasText([h.rule_name, h.script_name, h.server_name, h.status, TRIGGER_LABELS[h.trigger_type]]));
 
@@ -262,8 +273,11 @@ export default function Automation() {
                       {r.threshold_percent != null && <div className="text-gray-600">prag: {r.threshold_percent}%</div>}
                     </div>
                   )},
-                  { key: 'server', label: 'Server', render: r => (
+                  { key: 'server', label: 'Događaj na', sortValue: r => r.server_name || '', render: r => (
                     <span className="text-xs text-gray-400">{r.server_name || 'Svi serveri'}</span>
+                  )},
+                  { key: 'target', label: 'Izvršava se na', sortValue: r => r.target_server_name || '', render: r => (
+                    <span className="text-xs text-gray-400">{r.target_server_name || 'Server događaja'}</span>
                   )},
                   { key: 'cooldown', label: 'Cooldown', render: r => (
                     <span className="text-xs text-gray-500">{r.cooldown_minutes} min</span>

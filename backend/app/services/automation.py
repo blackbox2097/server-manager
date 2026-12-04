@@ -44,12 +44,18 @@ async def _fire_rule(rule: dict, server: dict):
                         f"pravilo '{rule['name']}' preskoceno")
         return
 
+    # AUTOMATION_TARGET_V1: skripta ide na izabrani server, ili (NULL) na server dogadjaja
+    run_on = str(rule.get("target_server_id") or server["id"])
+    name = f"[Automatizacija] {script['name']}"
+    if run_on != str(server["id"]):
+        name += f" (događaj: {server.get('name') or server['id']})"
+
     try:
         await executor_run(
             tenant_id            = str(rule["tenant_id"]),
-            server_ids           = [str(server["id"])],
+            server_ids           = [run_on],
             content              = script["content"],
-            script_name          = f"[Automatizacija] {script['name']}",
+            script_name          = name,
             script_id            = str(rule["script_id"]),
             started_by           = str(rule["operator_id"]),
             started_by_username  = f"automatizacija: {rule['name']}",

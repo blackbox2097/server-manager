@@ -54,7 +54,8 @@ pod SYSTEM nalogom). Pad veze ili restart Server Managera ne prekida ažuriranje
 nastavlja kada se veza vrati.
 
 Za vreme ažuriranja server je „utišan“: promene njegovog statusa (npr. offline zbog restarta) se
-upisuju u logove, ali ne šalju mejl i ne pokreću automatizaciju.
+upisuju u logove, ali ne šalju mejl, a pravila automatizacije za taj server (uključujući CPU, RAM i
+disk) se ne pokreću.
 
 ## Restart
 

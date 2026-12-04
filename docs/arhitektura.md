@@ -189,8 +189,11 @@ otkrio kratke prekide koje poll ne uhvati.
 - U digestu se povezani VM serveri (`virtual_machines.linked_server_id`) prikazuju ispod svog
   hipervizora, uz napomenu kada je hipervizor već offline.
 - **Automatizacija** (`automation.py`) reaguje na iste događaje (offline, oporavak, prag metrike,
-  neuspela skripta) i pokreće skriptu, uz cooldown. Izvršavanje koje je pokrenula automatizacija ne
-  okida pravilo ponovo.
+  neuspela skripta) i pokreće skriptu, uz cooldown po paru (pravilo, server događaja). Skripta se
+  izvršava na serveru događaja ili na izabranom serveru (`automation_rules.target_server_id`,
+  `AUTOMATION_TARGET_V1`). Izvršavanje koje je pokrenula automatizacija ne okida pravilo ponovo.
+  Za vreme patchinga servera (`patch_mute_until`) njegova pravila se ne okidaju
+  (`AUTOMATION_MUTE_V1`).
 
 ## 8. Real-time (WebSocket)
 

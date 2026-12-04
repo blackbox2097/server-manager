@@ -246,8 +246,12 @@ async def _poll(server: dict):
         # NSRV_WARN_V1: pragovi po serveru umesto fiksnih 90%
         high, warn_reason = _eval_thresholds(srv, m)
         raw_status = "warning" if high else "online"
-        from app.services.automation import check_metric_triggers
-        create_bg_task(check_metric_triggers(srv, m))
+        # AUTOMATION_MUTE_V1 (4.12.2026): za vreme patchinga (patch_mute_until) se ne okidaju ni
+        # pravila za CPU/RAM/disk -- povisena potrosnja tokom azuriranja je ocekivana
+        _mute = srv.get("patch_mute_until")
+        if not (_mute and _mute > datetime.now(timezone.utc)):
+            from app.services.automation import check_metric_triggers
+            create_bg_task(check_metric_triggers(srv, m))
 
         rx_kbps, tx_kbps = _net_rate(
             str(srv["id"]), m.get("netRxBytes", 0), m.get("netTxBytes", 0)

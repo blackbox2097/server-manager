@@ -310,6 +310,9 @@ CREATE TABLE IF NOT EXISTS automation_rules (
 );
 CREATE INDEX IF NOT EXISTS idx_automation_rules_tenant ON automation_rules (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_automation_rules_server ON automation_rules (server_id);
+-- AUTOMATION_TARGET_V1 (4.12.2026): skripta pravila moze da se izvrsi na drugom serveru
+-- (NULL = na serveru na kome se desio dogadjaj, kao ranije)
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS target_server_id UUID REFERENCES servers(id) ON DELETE CASCADE;
 
 ALTER TABLE executions DROP CONSTRAINT IF EXISTS executions_rule_id_fkey;
 ALTER TABLE executions
