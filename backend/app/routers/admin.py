@@ -119,8 +119,9 @@ async def create_user(body: UserIn, req: Request, user=Depends(require_superadmi
     if body.authType == "local":
         if not body.password: raise HTTPException(400, "password je obavezan")
         if len(body.password) < 10: raise HTTPException(400, "Minimum 10 karaktera")
-    if body.authType == "ldap" and not body.ldapDn:
-        raise HTTPException(400, "ldapDn je obavezan za LDAP")
+    # LDAP_HIDDEN_V1 (4.12.2026): LDAP prijava jos ne postoji -- operater sa tim tipom ne bi mogao da se prijavi
+    if body.authType != "local":
+        raise HTTPException(400, "LDAP prijava još nije podržana -- koristi lokalni nalog")
     pw = hash_password(body.password) if body.authType == "local" and body.password else None
     try:
         row = await fetchrow(
@@ -145,7 +146,8 @@ async def update_user(uid: str, body: UserUp, req: Request, user=Depends(require
         pw = hash_password(body.password)
     row = await fetchrow(
         """UPDATE users SET full_name=COALESCE($1,full_name), email=COALESCE($2,email),
-           active=COALESCE($3,active), password_hash=COALESCE($4,password_hash)
+           active=COALESCE($3,active), password_hash=COALESCE($4,password_hash),
+           auth_type=CASE WHEN $4::text IS NOT NULL THEN 'local' ELSE auth_type END
            WHERE id=$5 AND role='operator' RETURNING id, username, full_name, email, active""",
         body.fullName, body.email, body.active, pw, uid)
     if not row: raise HTTPException(404, "Operater nije pronadjen")

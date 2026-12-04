@@ -18,7 +18,7 @@ const PERMS = [
 function UserForm({ operator, tenants, onSave, onClose }) {
   const isEdit = !!operator?.id;
   const [form, setForm] = useState({
-    username: '', password: '', fullName: '', email: '', authType: 'local',
+    username: '', password: '', fullName: '', email: '', authType: 'local',   // LDAP_HIDDEN_V1: uvek lokalni
     ...(operator ? {
       username: operator.username,
       fullName: operator.full_name || '',
@@ -57,7 +57,7 @@ function UserForm({ operator, tenants, onSave, onClose }) {
 
   const handleSave = async () => {
     if (!form.username) { setError('Username je obavezan'); return; }
-    if (!isEdit && form.authType === 'local' && (!form.password || form.password.length < 10)) {
+    if (!isEdit && (!form.password || form.password.length < 10)) {
       setError('Lozinka mora imati minimum 10 karaktera'); return;
     }
     setSaving(true); setError('');
@@ -97,26 +97,21 @@ function UserForm({ operator, tenants, onSave, onClose }) {
           <input className="input" type="email" value={form.email}
             onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
         </div>
-        <div>
-          <label className="label">Tip autentikacije</label>
-          <select className="input" value={form.authType}
-            onChange={e => setForm(f => ({ ...f, authType: e.target.value }))}>
-            <option value="local">Lokalni nalog</option>
-            <option value="ldap">LDAP / Active Directory</option>
-          </select>
-        </div>
+        {/* LDAP_HIDDEN_V1 (4.12.2026): izbor LDAP-a sakriven dok LDAP prijava ne postoji --
+            svi novi operateri su lokalni; nova lozinka prebacuje postojeceg LDAP operatera na lokalni */}
       </div>
 
-      {form.authType === 'local' && (
-        <div>
-          <label className="label">
-            {isEdit ? 'Nova lozinka (ostavi prazno da zadržiš trenutnu)' : 'Lozinka * (minimum 10 karaktera)'}
-          </label>
-          <input className="input" type="password" value={form.password || ''}
-            onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-            placeholder={isEdit ? '••••••••••' : ''} />
-        </div>
-      )}
+      <div>
+        <label className="label">
+          {isEdit ? 'Nova lozinka (ostavi prazno da zadržiš trenutnu)' : 'Lozinka * (minimum 10 karaktera)'}
+        </label>
+        <input className="input" type="password" value={form.password || ''}
+          onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+          placeholder={isEdit ? '••••••••••' : ''} />
+        {isEdit && operator?.auth_type === 'ldap' && (
+          <p className="text-xs text-gray-500 mt-1">LDAP prijava još nije podržana -- nova lozinka prebacuje operatera na lokalni nalog.</p>
+        )}
+      </div>
 
       {/* Dodela tenanata i dozvola */}
       <div>

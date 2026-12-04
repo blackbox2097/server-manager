@@ -16,7 +16,7 @@ korenu projekta.
 8. [Automatizacija](08-automatizacija.md) — pravila koja pokreću skripte na događaje
 9. [Alarmi, mejlovi i logovi](09-alarmi-i-logovi.md) — primaoci, prekidači, zbirni mejl, logovi
 10. [Lokacije i rackovi](10-lokacije-i-rackovi.md) — lokacije, prostorije, rackovi, pečovanje
-11. Administracija (superadmin)
+11. [Administracija](11-administracija.md) — tenanti, operateri, SMTP, backup i restore, modeli uređaja (superadmin)
 
 ## Ko šta vidi
 
