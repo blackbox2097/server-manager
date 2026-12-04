@@ -1,0 +1,221 @@
+# Server Manager — obrasci korisničkog interfejsa
+
+Ovaj dokument opisuje kako je napravljen interfejs i koja pravila važe za nove stranice i
+funkcije. Aplikacija je dovoljno porasla da svaka nova funkcija mora da izgleda i radi kao
+postojeće: iste komponente, isti raspored, isti mehanizmi (dozvole, audit, pomoć, zakazivanje).
+Arhitektura je opisana u `docs/arhitektura.md`.
+
+Kod frontenda je u `frontend/src/`. Stanje: verzija 0.9.0, decembar 2026.
+
+---
+
+## 1. Osnovna pravila
+
+- **Jezik interfejsa:** srpski, latinica sa dijakriticima, ekavica. Komentari u kodu su bez
+  dijakritika.
+- **Tema:** tamna. Pozadina stranice je `bg-gray-950`, kartice `bg-gray-900`, ivice
+  `border-gray-800`, akcentna boja `brand-*` (Tailwind konfiguracija).
+- **Ikonice:** `lucide-react`. Akcije u tabelama su samo ikonice, uz `title` sa opisom.
+- **Datumi i vreme:** `toLocaleString('sr')` / `toLocaleDateString('sr')`.
+- **Postojeća komponenta ima prednost.** Pre pravljenja nove komponente proveriti
+  `components/ui/index.jsx` i `utils/`. Ako nešto nedostaje, dodaje se tamo da bi bilo dostupno
+  svima, a ne lokalno u jednoj stranici.
+
+## 2. CSS klase (`index.css`)
+
+| Klasa | Namena |
+|---|---|
+| `card` | Okvir sekcije. Za tabelu: `card p-0 overflow-hidden` |
+| `btn-primary` | Glavna akcija stranice ili forme (Sačuvaj, Novi …) — jedna po kontekstu |
+| `btn-secondary` | Sporedna akcija (Otkaži, Test, Osveži) |
+| `btn-danger` | Brisanje i druge nepovratne akcije |
+| `btn-ghost` | Ikonice u tabelama (`btn-ghost py-1 px-2`); brisanje dodatno `text-red-500` |
+| `input` | Polje, `select`, `textarea`. U zaglavlju stranice: `input py-1.5 text-sm` |
+| `label` | Natpis iznad polja |
+| `badge-{green,red,yellow,gray,blue,purple,orange}` | Bedževi (najčešće kroz `<Badge color=…>`) |
+| `meter-bar`, `meter-fill` | Trake za procente (kroz `<MeterBar>`) |
+
+## 3. Komponente (`components/ui/index.jsx`)
+
+| Komponenta | Upotreba |
+|---|---|
+| `Spinner` | Učitavanje. Za celu stranicu: centriran, `size={28}`, `text-brand-500` |
+| `StatusBadge` | Status `online` / `warning` / `offline` / `unknown` sa tačkom (Online, Upozorenje, Offline, Nepoznato) |
+| `Badge` | Svaki drugi bedž: tip uređaja, način veze, stanje opcije |
+| `MeterBar`, `MetricCell`, `DiskCell` | CPU/RAM/disk. Boje: < 75 % zeleno, 75–89 % žuto, ≥ 90 % crveno. `DiskCell` prikazuje sistemski disk i upozorava kad je neki drugi disk kritičan |
+| `Alert` | Poruka u stranici ili formi: `info`, `success`, `warning`, `error` |
+| `Modal` | Forme i detalji. `size="lg"` (podrazumevano, uzak) ili `size="xl"` (širok, dve kolone) |
+| `ConfirmDialog` | Potvrda akcije; `danger` za brisanje |
+| `Empty` | Prazna lista: ikonica, naslov, podnaslov, opciono dugme |
+| `Table` | Sve liste (poglavlje 5) |
+| `formatUptime`, `formatUptimeFull`, `formatNetSpeed` | Formatiranje vrednosti |
+| `exportToXlsx` | Izvoz liste u Excel (ExcelJS se učitava tek pri izvozu) |
+
+Ostale deljene komponente:
+
+| Komponenta | Upotreba |
+|---|---|
+| `HelpBox` | Sklopivi blok „ⓘ Kako ovo radi?“ (poglavlje 9) |
+| `ScheduleBuilder` | Izbor rasporeda bez pisanja crona (poglavlje 10) |
+| `ProcessListModal` | Lista procesa servera |
+| `RestoreGate` | Zaključava ceo UI dok traje restore baze |
+| `rack/Faceplate`, `rack/PortStrip` | Crtanje prednje ploče uređaja iz JSON modela |
+| `layout/Layout` | Sidebar, izbor tenanta, korisnički meni |
+
+## 4. Raspored stranice
+
+Svaka lista ima isti raspored:
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ Naslov                               [filter] [pretraga] [+ Novi]   │  ← sticky zaglavlje
+│ 12 od 40 skripti                                                    │
+├─────────────────────────────────────────────────────────────────────┤
+│ (HelpBox, ako stranica ima pravila koja nisu očigledna)             │
+│ ┌ card p-0 ───────────────────────────────────────────────────────┐ │
+│ │ Table                                                           │ │
+│ └─────────────────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+- **Zaglavlje** je lepljivo (`sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50`):
+  - levo: naslov `text-lg font-semibold text-gray-100` i brojač `text-sm text-gray-500`; kad je
+    filter aktivan, brojač glasi „X od Y“
+  - desno: filteri, pretraga (ikonica `Search` u polju, `title` kaže po čemu se traži), pa glavno
+    dugme
+- **Stanja**, ovim redom:
+  1. nije izabran tenant → „Odaberi tenant.“
+  2. učitavanje → centriran `Spinner`
+  3. nema podataka → `Empty`, sa dugmetom za dodavanje ako korisnik ima dozvolu
+  4. filter ne vraća ništa → kratka poruka („Nijedna … ne odgovara pretrazi.“)
+  5. podaci → tabela
+- **Pretraga i filteri** postoje na listama Serveri, Mrežni uređaji, Skripte, Zakazivanje i
+  Automatizacija, i rade na isti način. Izvršavanje namerno nema pretragu.
+- Lepljivo zaglavlje je primenjeno na liste. Alarmi, Backup i Izvršavanje su svesno izostavljeni
+  jer nemaju klasičnu listu.
+
+## 5. Tabele
+
+```jsx
+<div className="card p-0 overflow-hidden">
+  <Table rows={rows} defaultSort={{ key: 'name', dir: 'asc' }} columns={[
+    { key: 'name', label: 'Naziv', render: r => …, sortValue: r => r.name },
+    { key: 'actions', label: '', sortable: false, render: r => … },
+  ]} />
+</div>
+```
+
+- Kolona: `key`, `label`, opciono `render`, `width`, `sortable` (podrazumevano `true`), `sortKey` ili
+  `sortValue` za sortiranje po izvedenoj vrednosti. Sortiranje je prirodno (brojevi u nazivima,
+  bez obzira na velika i mala slova); prazne vrednosti idu na kraj.
+- **Kolone servera i mrežnih uređaja su na jednom mestu:** `utils/serverColumns.jsx`
+  (`getServerColumns`) i `utils/networkDeviceColumns.jsx` (`getNetworkDeviceColumns`). Sve
+  stranice koje prikazuju te liste (Serveri, Monitoring, pregled statusa sa Dashboard-a) koriste
+  njih. Nova kolona se dodaje tamo, ne u pojedinačnu stranicu.
+- **Kolona naziva:** naziv `font-medium text-gray-200`, ispod opis `text-xs text-gray-600`, a pored
+  naziva bedževi tipa (npr. Proxmox, Hyper-V, Docker, virtualizacija, veza ka hipervizoru).
+- **Kolona akcija** je poslednja, bez naslova: ikonice `btn-ghost py-1 px-2`. Akcije koje korisnik
+  nema pravo da izvrši se ne prikazuju.
+- Mrežni uređaji koriste definicije kolona, ali ne i generički `Table`, jer imaju red koji se
+  otvara sa grupisanim interfejsima.
+
+## 6. Forme
+
+- Forma je u `Modal`-u. Naslov: „Novi …“ ili „Uredi: <naziv>“.
+- **Široke forme** (`size="xl"`, dve kolone `grid grid-cols-1 lg:grid-cols-2 gap-5`) koriste se za
+  entitete sa mnogo polja: server, mrežni uređaj, UPS. Ostalo ostaje na uskom modalu.
+- Polja: `label` iznad `input`. Srodna kratka polja idu dva u redu (`grid grid-cols-2 gap-3`).
+- Dugmad u podnožju modala, desno: `btn-secondary` „Otkaži“, pa `btn-primary` „Sačuvaj“. Za vreme
+  čuvanja dugme je onemogućeno i prikazuje `Spinner`.
+- **Greška sa servera** se prikazuje u formi kao `<Alert type="error">` sa
+  `err.response?.data?.detail`. Backend zato vraća poruke na srpskom, razumljive korisniku.
+- Lozinke i tajne se nikad ne vraćaju u formu. Prazno polje pri izmeni znači „ne menjaj“, i to
+  piše u placeholder-u („ostavi prazno da zadržiš staru“).
+- Polja koja mogu da nasleđuju globalnu vrednost (npr. pragovi servera): prazno = globalna
+  vrednost (placeholder „globalni“), `0` = isključeno.
+
+## 7. Dozvole u interfejsu
+
+- `useAuthStore().hasPerm('perm_…')` vraća `true` za superadmina i za operatera koji ima tu
+  dozvolu u aktivnom tenantu.
+- **Šta korisnik ne sme da radi, ne vidi:** dugme se ne prikazuje (ne prikazuje se onemogućeno).
+- Stranice samo za superadmina imaju `superadminOnly` u ruti (`App.jsx`) i u stavci sidebar-a.
+- Provera u UI-ju je samo za prikaz. Svaki endpoint mora sam da proveri dozvolu
+  (`check_tenant_perm`, `require_superadmin`).
+- Nova vrsta resursa sa sopstvenim upravljanjem dobija novu dozvolu (kao `perm_network_manage`,
+  `perm_ups_manage`). Dozvola se dodaje u `operator_tenants` (`schema.sql`), u
+  `check_tenant_perm`, u formu dodele dozvola (`pages/admin/Users.jsx`) i u `hasPerm`.
+
+## 8. Tenant i podaci uživo
+
+- Skoro sve stranice rade u kontekstu **aktivnog tenanta** (`useAuthStore().activeTenant`, birač u
+  vrhu stranice). Promena tenanta ponovo učitava podatke stranice.
+- **Podaci uživo:** stranica se pretplaćuje sa `ws.on('<događaj>', cb)` i odjavljuje u čišćenju
+  `useEffect`-a. **Nikad `ws.connect()` u stranici** — konekciju otvara samo `App.jsx`. Spisak
+  događaja je u `arhitektura.md`, poglavlje 8.
+- Posle akcije koja menja podatke (čuvanje, brisanje) lista se ponovo učitava sa servera, umesto da
+  se menja lokalno.
+
+## 9. Pomoć u interfejsu
+
+- `<HelpBox topic="…" />` prikazuje sklopivi blok „ⓘ <naslov>“, podrazumevano zatvoren.
+- Svi tekstovi su u `utils/helpTexts.js` (`HELP[topic] = { title, items }`); `**tekst**` je
+  podebljano. Tekst se ne piše direktno u stranicu.
+- Pomoć dobija svaka funkcija čija pravila nisu očigledna iz same forme (zakazivanje, obuhvat
+  patching politika, uvoz CA sertifikata). Ti tekstovi su osnova korisničke dokumentacije i
+  menjaju se zajedno sa ponašanjem funkcije.
+
+## 10. Zakazivanje
+
+- Svaki raspored u aplikaciji koristi `ScheduleBuilder`: Jednom / Dnevno / Nedeljno / Mesečno / Na
+  svakih N / Napredno (cron). Ispod izbora se vidi rečenica sa opisom i sledeća tri pokretanja
+  (računa ih backend, istim parserom i vremenskom zonom kao zakazivanje).
+- Tekstualni opis rasporeda (`describeSchedule`) i pretvaranje forma ↔ cron su u
+  `utils/scheduleText.js`. Cron je standardni (0/7 = nedelja).
+- Nova vrsta zakazanog posla se **ne pravi kao posebna stranica**, nego kao nova kategorija
+  objedinjenog zakazivanja: red u `schedules`, izvršilac u backendu, boja kategorije u listi i
+  kalendaru.
+
+## 11. Ostali zajednički mehanizmi
+
+- **Web interfejs uređaja/servera:** dugme sa ikonicom globusa poziva `openWebProxy(endpoint,
+  label)`. Funkcija otvara tab odmah u istom kliku (inače ga browser blokira kao popup) i upisuje
+  adresu kad backend dodeli port.
+- **Izvoz u Excel:** `exportToXlsx(filename, columns, rows)` sa istim kolonama koje vidi korisnik.
+- **Brisanje:** uvek kroz `ConfirmDialog danger`, sa nazivom stavke u poruci.
+- **Audit (Logovi):** svaka nova akcija koja se upisuje u audit dobija:
+  - čitljiv naziv u mapi `actionLabel` (`pages/servers/Logs.jsx`; `AdminLogs.jsx` je preuzima)
+  - prikaz detalja u `LogRow`, ako ima posebne detalje
+  - filter dugme u `CATEGORIES` na obe stranice, ako je u pitanju nova grupa akcija (prefiks, npr.
+    `ups.`)
+- **Dashboard:** svaka kategorija (Serveri, Mrežni uređaji, UPS) je jedan `StatRow`: naslov levo,
+  kompaktne kartice po statusu desno, sopstvena boja akcenta, prigušene nule. Klik na karticu vodi
+  na pregled statusa.
+
+## 12. Sidebar
+
+| Grupa | Stavke |
+|---|---|
+| — | Dashboard |
+| Serveri | Spisak servera, Monitoring, SSH ključevi |
+| — | Mrežni uređaji, UPS |
+| Operacije | Skripte, Izvršavanje, Patching, Zakazivanje, Automatizacija |
+| — | Alarmi, Logovi |
+| Infrastruktura | Lokacije i rackovi, Modeli uređaja (superadmin) |
+| Admin (superadmin) | Tenanti, Operateri, SMTP, Logovi (svi tenanti), Backup |
+
+Nova stranica ide u postojeću grupu kojoj po smislu pripada. Nova grupa se otvara samo za novu
+celinu (kao što je bila Infrastruktura).
+
+## 13. Provera pre puštanja nove funkcije
+
+- [ ] Koristi postojeće komponente i klase; raspored je kao na ostalim stranicama
+- [ ] Liste: lepljivo zaglavlje, brojač, pretraga/filter (ako lista može da bude dugačka), sva
+      stanja (tenant, učitavanje, prazno, filter)
+- [ ] Dugmad su sakrivena prema dozvolama, a backend proverava iste dozvole
+- [ ] Greške sa servera su na srpskom i prikazane u formi
+- [ ] Akcije se upisuju u audit, imaju naziv u Logovima i, ako treba, filter dugme
+- [ ] Događaji koji treba da obaveste korisnika idu kroz postojeći digest i tenant prekidače
+- [ ] Zakazani poslovi su kategorija objedinjenog zakazivanja
+- [ ] Ako pravila nisu očigledna, postoji `HelpBox` sa tekstom u `helpTexts.js`
+- [ ] Ažurirani su `docs/arhitektura.md`, ovaj dokument i, ako se menja instalacija, `README.md`

@@ -377,6 +377,8 @@ Ova pravila proizlaze iz problema koji su se već desili:
 1. **Konzistentnost.** Nova funkcija koristi postojeće mehanizme (audit, dozvole, digest,
    zakazivanje, WS događaji, tabele i forme) umesto sopstvenih.
 2. **Šema.** Svaka izmena baze ide u `schema.sql` u istoj rundi kada ide u produkciju.
+   **Dokumentacija** takođe: izmena funkcionalnosti ažurira i odgovarajući dokument u `docs/`
+   (i `README.md`) u istom komitu.
 3. **Resursi.** Svaki async resurs koji otvara konekciju, engine ili soket mora imati eksplicitno
    zatvaranje (`finally`). Pre puštanja periodičnog posla curenje se proverava brojanjem
    `/proc/<PID>/fd`.
