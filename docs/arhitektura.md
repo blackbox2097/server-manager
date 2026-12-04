@@ -1,0 +1,397 @@
+# Server Manager — arhitektura
+
+Ovaj dokument je namenjen razvoju i održavanju: opisuje od čega se aplikacija sastoji, kako delovi
+komuniciraju i koja pravila važe za izmene. Instalacija je opisana u `README.md`, a obrasci
+korisničkog interfejsa u `docs/ui-obrasci.md`.
+
+Stanje: verzija 0.9.0 (priprema za 1.0.0), decembar 2026.
+
+---
+
+## 1. Pregled
+
+Server Manager je interna web aplikacija za nadzor i upravljanje serverima (Linux, Windows,
+Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP) i UPS-ovima (NUT, ViewPower).
+Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih po tenantima
+(klijentima).
+
+```
+ Browser ──HTTP/WS──► Nginx :80 ──► /api, /ws ──► uvicorn (FastAPI) :3000 ──► PostgreSQL 16
+                        │                           │  (jedan proces pod PM2)
+                        │ statički frontend          ├── SSH / WinRM ──► serveri
+                        │ (frontend/dist)            ├── Proxmox / ESXi API ──► hipervizori
+                        │                            ├── SNMP (UDP) ──► mrežni uređaji
+                        │                            ├── NUT / ViewPower ──► UPS-ovi
+                        │                            └── SMTP ──► mejl obaveštenja
+                        │
+ Browser ──HTTP(S)───► Nginx :20000–20100 (web proxy) ──► web interfejs uređaja
+                        └─ auth_request ──► backend /api/webproxy/auth
+```
+
+Ceo backend je **jedan uvicorn proces** (PM2 u fork modu, bez workera). Periodični poslovi
+(polleri, retention, digest, zakazivanje) rade u istom procesu kroz zajednički APScheduler. To je
+svesna odluka: stanje u memoriji (debounce, keš brojača, registar izvršavanja) ne mora da se deli
+između procesa.
+
+## 2. Putanje
+
+| Šta | Gde |
+|---|---|
+| Repo (razvoj) | `/home/blackbox/server-manager` |
+| Aplikacija (produkcija) | `/opt/servermanager` — `backend/`, `frontend/dist/` (bez `frontend/src`), `scripts/` |
+| Python okruženje | `/opt/servermanager/venv` |
+| Konfiguracija | `/etc/servermanager/.env` (čita je `backend/app/config.py`) |
+| Logovi aplikacije | `/var/log/servermanager/app.log`, `error.log` |
+| Logovi web proxy-ja | `/var/log/nginx/sm-webproxy.access.log`, `sm-webproxy.error.log` |
+| Podaci | `/var/lib/servermanager` (SSH ključevi, status restore-a) |
+| Backupi | `/var/backups/servermanager` |
+| TLS za web proxy | `/etc/servermanager/webproxy-tls/` (lokalna CA) |
+| njs skripte web proxy-ja | `/etc/nginx/sm-webproxy/` |
+| Nginx | `/etc/nginx/sites-available/servermanager`, `servermanager-webproxy` |
+
+## 3. Backend
+
+FastAPI + asyncpg. Kod je podeljen na:
+
+- **`routers/`** — HTTP i WebSocket endpointi: provera prijave i dozvola, validacija, poziv servisa.
+  Ovde nema poslovne logike koja se deli sa drugim delovima.
+- **`services/`** — sva logika: polleri, konektori, zakazivanje, obaveštenja, audit.
+- **`config.py`** — sva podešavanja (pydantic-settings, `.env`). Podrazumevane vrednosti su u kodu;
+  `.env` ih prepisuje. `JWT_SECRET` (≥ 32 znaka) i `ENCRYPTION_KEY` (64 hex) su obavezni — bez njih
+  aplikacija ne startuje.
+- **`database.py`** — asyncpg pool i pomoćne funkcije `fetch/fetchrow/fetchval/execute`. `inet` i
+  `cidr` se vraćaju kao string, `json/jsonb` kao Python objekti.
+- **`version.py`** — jedini izvor verzije (čitaju ga backend i build frontenda).
+- **`schema.sql`** — kompletna šema baze (poglavlje 12).
+- **`device_models/`** — JSON definicije modela uređaja za rack modul.
+
+### Servisi
+
+| Oblast | Moduli |
+|---|---|
+| Nadzor servera | `monitor.py` (poller, VM/kontejner sync), `conn_dispatch.py` (izbor SSH/WinRM/API), `ssh.py`, `winrm.py`, `proxmox.py`, `esxi.py` |
+| Mrežni uređaji | `snmp.py` (poller, interfejsi, upozorenja po portu) |
+| UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py` |
+| Čuvanje metrika | `retention.py` (raw → rollup) |
+| Obaveštenja | `notify.py` (SMTP, digest), `automation.py` (pravila na događaje) |
+| Izvršavanje skripti | `executor.py`, `exec_registry.py` (otkazivanje, tvrdi timeout), `terminal.py` |
+| Zakazivanje | `schedules.py` (jezgro), `scheduler.py` (kategorija *script*), `patch_schedule.py` (kategorija *patch*) |
+| Patching | `patching.py` (provera, primena, restart), `patch_os.py` (komande i parseri po OS-u) |
+| Web proxy | `webproxy.py` |
+| Infrastruktura (rack) | `device_models.py` |
+| Zajedničko | `audit.py`, `audit_query.py`, `auth.py`, `crypto.py`, `ws_manager.py`, `bgtasks.py`, `backup.py` |
+
+## 4. Životni ciklus procesa
+
+Pri pokretanju (`main.py`, `lifespan`):
+
+1. Podrazumevani thread pool se zamenjuje većim (`executor_max_workers`, 50). Paramiko, WinRM,
+   pyVmomi i SMTP su blokirajući i rade kroz `run_in_executor`, pa podrazumevanih ~32 niti nije
+   dovoljno.
+2. Otvara se pool konekcija ka bazi.
+3. Pokreću se periodični poslovi: monitor servera, retention, SNMP, UPS, digest obaveštenja.
+4. Oporavak posle restarta: patching nastavlja praćenje ažuriranja koja rade na serverima, a
+   objedinjeno zakazivanje zatvara prekinuta izvršavanja i registruje sve rasporede.
+
+Pri gašenju: zaustavlja se scheduler, otkazuju se pollovi u toku, zatvara se SNMP dispatcher, pa
+baza. Timeoutovi su kratki jer PM2 posle ~1,6 s šalje SIGKILL.
+
+Na produkciji je PM2 podešen da startuje posle PostgreSQL-a (systemd drop-in).
+
+## 5. Periodični poslovi
+
+Postoji **jedan** `AsyncIOScheduler` (`monitor.scheduler`). Svi moduli dodaju poslove u njega:
+
+| Posao | Interval | Modul |
+|---|---|---|
+| `poll` — serveri | tik 5 s (`poll_tick_sec`) | `monitor.py` |
+| `sync_vms` — VM-ovi i kontejneri | 300 s | `monitor.py` |
+| `cleanup_logs` — stari audit zapisi | svaki dan u 03:15 | `audit.py` |
+| `snmp_poll` — mrežni uređaji | tik 5 s | `snmp.py` |
+| `ups_poll` — UPS-ovi | tik 5 s | `ups_poller.py` |
+| `retention` — raw → rollup | 300 s (`retention_tick_sec`) | `retention.py` |
+| `notify_digest` — zbirni mejlovi | 300 s (`notification_digest_interval_sec`) | `notify.py` |
+| `sched_<id>` — korisnički rasporedi | cron ili jednom | `schedules.py` |
+
+**Tik nije interval pollovanja.** Na svaki tik poller proverava koji su uređaji „dospeli“ prema
+sopstvenom `poll_interval_sec` i pokreće samo njih.
+
+## 6. Tok nadzora
+
+Serveri, mrežni uređaji i UPS-ovi rade po istom obrascu:
+
+```
+tik → izbor dospelih → task po uređaju (bez čekanja ostalih)
+    → semafor (max_parallel) + _inflight (uređaj nije već u pollu)
+    → watchdog (asyncio.wait_for)
+    → čitanje (conn_dispatch / SNMP / adapter)
+    → upis metrika (uvek)
+    → debounce statusa → UPDATE statusa → WS broadcast
+    → potvrđena promena statusa: audit + automatizacija + obaveštenje
+```
+
+Pojedinosti:
+
+- **Neblokirajući ciklus.** Tik ne čeka da se završe pollovi iz prethodnog tika. Uređaj koji je još
+  u pollu (`_inflight`) se preskače. Tako jedan spor uređaj ne zadržava ostale, a tikovi se ne
+  preskaču.
+- **Watchdog.** Svaki poll ima tvrdi limit (`poll_watchdog_sec` 120 s za servere, 30 s za SNMP).
+  Istek se tretira kao pad i ide kroz isti put (audit, mejl, automatizacija).
+- **Debounce.** Status se menja tek kad se isti sirovi status ponovi `status_debounce_polls` puta.
+  Metrike se upisuju u svakom pollu, bez obzira na debounce.
+- **Statusi:** `online`, `warning`, `offline`. `warning` za servere znači da je prekoračen prag
+  CPU/RAM/disk. Pragovi su globalni (`server_warn_*_pct`), server ih može prepisati, a 0 isključuje
+  praćenje. CPU upozorenje se javlja tek na `server_cpu_sustain_polls`-tom uzastopnom pollu iznad
+  praga. Za mrežne uređaje `warning` nastaje od grešaka i discarda po portu (prozor 15 min,
+  histereza).
+- **Za vreme patchinga** (`servers.patch_mute_until`) promena statusa se samo upisuje u audit, bez
+  mejla i automatizacije.
+
+### Veze ka serverima (`conn_dispatch.py`)
+
+- `os_type` `proxmox` / `esxi` → REST/SOAP API hipervizora. Podržan je samo jedan node/host;
+  klaster vraća jasnu grešku.
+- Ostali serveri, po `connection_method`:
+  - `ssh` — samo SSH
+  - `winrm` — samo WinRM
+  - `auto` (podrazumevano) — SSH, a ako **konekcija** ne uspe, Windows ili Hyper-V server sa
+    podešenim WinRM-om prelazi na WinRM (*fallback*)
+- Metrike za Windows se čitaju PowerShell skriptom preko SSH-a. Ista skripta se koristi i kroz
+  WinRM.
+- Hyper-V VM-ovi, Docker kontejneri i fizički NIC-ovi čitaju se istim SSH kanalom.
+
+### SNMP specifičnosti
+
+- pysnmp (`v3arch.asyncio`) je async; ne koristi thread pool.
+- `SnmpEngine` je **singleton** i dispatcher se eksplicitno zatvara. Svaki novi engine bez
+  `close_dispatcher()` trajno ostavlja jedan UDP soket.
+- `lookupMib=False` — koriste se sirovi OID-ovi, bez MIB obrade na glavnoj niti.
+- Provera dostupnosti ide na `poll_interval_sec`, a skupi walk interfejsa ređe
+  (`snmp_iface_poll_interval_sec`, 300 s).
+
+### UPS
+
+`ups_poller.py` sadrži logiku nezavisnu od izvora. Svaki izvor je adapter sa istim ugovorom:
+`async fetch(ups) -> dict` (status, metrike, identitet). Adapter na grešku baca izuzetak i UPS se
+vodi kao offline. Debounce postoji samo za offline. ViewPower adapter čita i dnevnik događaja da bi
+otkrio kratke prekide koje poll ne uhvati.
+
+## 7. Obaveštenja
+
+- Potvrđena promena statusa upisuje red u `pending_notifications`.
+- `notify_digest` svakih 5 min šalje **jedan zbirni mejl po tenantu** (grupisano: offline →
+  upozorenje → oporavak, sa detekcijom treperenja). Subject i stavke nose ime tenanta
+  (`[Tenant] Server`).
+- **Hitno** (UPS na bateriji ili prazna baterija, povratak napajanja, kratak prekid) — red se
+  upisuje i digest za taj tenant se šalje odmah.
+- Primaoci i prekidači su po tenantu (`alert_*`), uz prekidač „mejl za upozorenja“ po serveru i po
+  mrežnom uređaju.
+- U digestu se povezani VM serveri (`virtual_machines.linked_server_id`) prikazuju ispod svog
+  hipervizora, uz napomenu kada je hipervizor već offline.
+- **Automatizacija** (`automation.py`) reaguje na iste događaje (offline, oporavak, prag metrike,
+  neuspela skripta) i pokreće skriptu, uz cooldown. Izvršavanje koje je pokrenula automatizacija ne
+  okida pravilo ponovo.
+
+## 8. Real-time (WebSocket)
+
+- `/ws?token=<JWT>` — jedna konekcija po browseru. Frontend je otvara **samo u `App.jsx`**; stranice
+  se samo pretplaćuju na događaje (`ws.on(...)`). Dupla konekcija bi duplirala linije u živom
+  izlazu (`exec_output_chunk` dopisuje).
+- `ws_manager.broadcast(event, data, tenant_id)` šalje događaj samo korisnicima koji imaju pristup
+  tom tenantu (superadmin dobija sve).
+- Događaji: `metrics`, `network_status`, `ups_status`, `exec_created`, `exec_server_start`,
+  `exec_output_chunk`, `exec_server_done`, `exec_finished`, `patch_run`, `patch_output`.
+- `/ws/terminal/{tenant}/{server}` — interaktivni SSH terminal (Paramiko shell ↔ WebSocket).
+- Keepalive: uvicorn šalje ping na 20 s, a Nginx `/ws` ima `proxy_read_timeout 3600s`.
+
+## 9. Izvršavanje skripti
+
+- `executor.run()` pravi `executions` (jedno pokretanje) i `execution_results` (po serveru), pa
+  paralelno izvršava preko `conn_dispatch.execute_script`. Izlaz se šalje uživo kroz WS.
+- Tvrdi timeout (`script_hard_timeout_sec`, ili timeout skripte 1–60 min): istekom se konekcija
+  nasilno zatvara i rezultat dobija status `timeout`.
+- Otkazivanje (`exec_registry`): zatvara se SSH konekcija **i** proces na serveru se ubija novom
+  kratkom konekcijom (`kill` grupi procesa, kroz sudo ako treba). Samo zatvaranje kanala nije
+  dovoljno jer sudo izoluje decu od SIGHUP-a.
+- `asyncio.wait_for` ne zaustavlja nit u kojoj radi Paramiko. Zato se uvek eksplicitno zatvara
+  klijent.
+- Fire-and-forget poslovi (audit, mejl, automatizacija) se pokreću sa `create_bg_task()`, nikad
+  golim `asyncio.create_task()` (vidi poglavlje 15).
+
+## 10. Objedinjeno zakazivanje
+
+- Jedna tabela `schedules` za sve kategorije i zajednička istorija `schedule_runs`.
+- `schedules.py` je jezgro: parser crona, registracija u APScheduler, „jednom“ (`run_once_at`),
+  računanje narednih termina (i za kalendar), oporavak posle restarta.
+- Kategorije i izvršioci:
+  - `script` → `scheduler.py` — pokretanje skripte, mejl po podešavanju rasporeda
+  - `patch` → `patch_schedule.py` — politike patchinga
+- **Dan u nedelji:** cron broji 0/7 = nedelja, a APScheduler 0 = ponedeljak. Brojevi se zato
+  prevode u imena dana (`_dow_to_aps`). Cron izraz se nikad ne prosleđuje direktno
+  (`from_crontab`).
+- Propušteni termin se ne nadoknađuje. Tolerancija kašnjenja je 5 min za skripte i 10 min za
+  patching (`MISFIRE_SEC`).
+- Naziv rasporeda je jedinstven u tenantu za sve kategorije.
+
+Pravila patching politika (`patch_schedule.py`):
+
+- Politika na nivou servera potpuno zamenjuje politike tenanta za taj server. Neaktivna politika
+  servera vraća server pod politike tenanta. Potpuno isključenje je prekidač „Bez automatskog
+  patchinga“.
+- Izvršavanja jednog tenanta idu jedno za drugim, hronološki. Ono koje je čekalo duže od
+  sopstvenog trajanja se preskače.
+- Skripte imaju prednost: dok na serveru radi skripta, patching čeka. Ako je skripta zakazana u
+  narednih 30 min, primena i restart čekaju.
+- Nova primena ne počinje ako do kraja prozora ostaje manje od 30 min; restart se ne radi posle
+  kraja prozora.
+- Na serverima koji traže odobrenje automatska primena važi samo ako je politiku sačuvao
+  superadmin.
+
+## 11. Patching
+
+- Provera (dry-run) → lista paketa/KB-ova → primena (svi ili izabrani) → po potrebi restart.
+- **Primena radi odvojeno od SSH konekcije:**
+  - Linux — `systemd-run`/`setsid`, izlaz u log fajl
+  - Windows — scheduled task pod SYSTEM-om (iz SSH sesije Windows Update vraća `0x80070005`)
+
+  Aplikacija prati izvršavanje čitanjem log fajla, pa pad konekcije ili restart aplikacije ne
+  prekidaju ažuriranje. Posle restarta `patching.recover()` nastavlja praćenje.
+- Povratak posle restarta servera se proverava SSH heartbeat-om i promenom `boot_id`.
+- Za vreme primene server je utišan (`patch_mute_until`).
+- Linux logika (Debian/Ubuntu, pripremljeno za RHEL/Alpine) prilagođena je iz InfraLoom-a (MIT);
+  vidi zaglavlje `patch_os.py`.
+
+## 12. Baza
+
+- PostgreSQL 16, šema u `backend/schema.sql`. Šema je **idempotentna** (`IF NOT EXISTS`, DO-blokovi)
+  i pokreće se pri instalaciji i posle svakog restore-a, pa i backup starije verzije dobija
+  trenutnu šemu.
+- **Svaka promena šeme ide u `schema.sql` u istoj rundi kada ide u produkciju**, nikad samo ručno u
+  bazu.
+
+Grupe tabela:
+
+| Oblast | Tabele |
+|---|---|
+| Korisnici i pristup | `tenants`, `users`, `operator_tenants`, `user_sessions`, `ldap_configs` |
+| Serveri | `servers`, `ssh_keys`, `metrics`, `metrics_rollup`, `virtual_machines`, `docker_stack_monitoring`, `server_nics` |
+| Mrežni uređaji | `network_devices`, `network_device_interfaces`, `network_device_interface_metrics`, `…_rollup` |
+| UPS | `ups_devices`, `ups_metrics`, `ups_metrics_rollup` |
+| Skripte i izvršavanje | `scripts`, `executions`, `execution_results` |
+| Zakazivanje i patching | `schedules`, `schedule_runs`, `patch_runs` |
+| Obaveštenja i automatizacija | `alert_recipients`, `smtp_settings`, `pending_notifications`, `automation_rules`, `automation_last_run` |
+| Infrastruktura (rack) | `infra_sites`, `infra_rooms`, `infra_racks`, `infra_devices`, `infra_port_info`, `infra_cables`, `infra_cable_ends`, `infra_device_nics` |
+| Ostalo | `audit_log`, `dashboard_dismissals`, `web_proxy_sessions`, `backup_settings`, `schema_versions` |
+
+**Čuvanje metrika (`retention.py`).** Sirove metrike se čuvaju `raw_retention_hours` (podešava se
+po uređaju). Zatim se agregiraju u rollup bucket-e (prosek/min/max, prosek ponderisan brojem
+uzoraka) i čuvaju `rollup_retention_days`. Podrazumevano:
+
+- serveri — po podešavanju servera
+- interfejsi mrežnih uređaja — 72 h raw, bucket 60 min, 90 dana
+- UPS — 72 h raw, bucket 5 min, 90 dana
+
+Svaka nova tabela metrika mora od početka imati rollup i brisanje: tabela interfejsa je bez njega
+narasla na 14 GB.
+
+**Brisanje.** Serveri, mrežni uređaji i UPS-ovi se brišu stvarno (DELETE + CASCADE). Tenanti i
+korisnici se brišu meko (soft delete).
+
+## 13. Bezbednost
+
+- **Prijava:** access JWT (HS256, `jwt_expires_in`, podrazumevano 8 h) + refresh token u
+  `user_sessions` (može se opozvati). Frontend na 401 automatski osvežava token.
+- **Uloge:** `superadmin` (sve, uključujući admin deo) i `operator`. Operater ima pristup samo
+  dodeljenim tenantima, sa dozvolama po tenantu u `operator_tenants`: `perm_view`,
+  `perm_scripts_run`, `perm_scripts_manage`, `perm_servers_manage`, `perm_keys_manage`,
+  `perm_network_manage`, `perm_ups_manage`. Provera ide kroz `check_tenant_perm()`.
+- **Tajne u bazi** (lozinke, SSH ključevi, API tokeni) su šifrovane AES-256-GCM ključem
+  `ENCRYPTION_KEY` iz `.env` (`crypto.py`). Bez tog ključa baza iz backupa je neupotrebljiva, pa ga
+  `.smbak` nosi zaštićenog backup lozinkom (poglavlje 14). Promena formata u `crypto.py` traži
+  migraciju svih sačuvanih tajni.
+- **Audit log:** svaka korisnička akcija i potvrđena promena statusa upisuje se kroz
+  `audit.log_event()` (sa IP adresom iz `X-Forwarded-For`).
+- **sudo** za aplikacionog korisnika je ograničen na `scripts/backup_db.sh` i
+  `scripts/restore_db.sh`.
+
+### Web proxy (web interfejs uređaja)
+
+Korisnik ne mora imati mrežni pristup uređaju; saobraćaj ide preko Server Managera.
+
+1. Dugme u UI-ju → backend proverava dozvolu (tenant + `perm_network_manage`, odnosno
+   `perm_servers_manage`), dodeljuje slobodan port iz opsega i upisuje sesiju u
+   `web_proxy_sessions` (port + IP korisnika + tajni token).
+2. Browser otvara `http(s)://<host>:<port>/__smp_start?t=<token>`. Backend postavlja kolačić
+   `smp_<port>` i preusmerava na `/`.
+3. Za svaki zahtev Nginx pita backend (`auth_request` → `/api/webproxy/auth`, deljena tajna
+   `WEBPROXY_SECRET`) i dobija adresu uređaja.
+4. Port ima istu šemu kao uređaj: http uređaji idu na http portove, https uređaji (ESXi, Proxmox,
+   iLO…) na https portove sa sertifikatom lokalne CA Server Managera.
+5. **Kolačići su odvojeni po portu** (njs, `/etc/nginx/sm-webproxy/`). Browser ne odvaja kolačiće
+   po portu, pa se kolačići uređaja čuvaju kao `smc<port>_<ime>`. Uređaj dobija samo svoje kolačiće,
+   a `shim.js` to isto radi za `document.cookie`.
+6. Sesija ističe posle `webproxy_idle_min` neaktivnosti, a najkasnije posle `webproxy_max_hours`.
+
+Konfiguraciju generiše `scripts/webproxy-nginx.sh`. Skripta je idempotentna, radi `nginx -t` i
+vraća prethodnu konfiguraciju ako provera ne prođe. Ručne izmene u generisanom fajlu se gube.
+
+## 14. Backup i restore
+
+- **Backup** (`.smbak`) je tar sa `manifest.json` (verzija, otisak ključa), `db.dump`
+  (`pg_dump -Fc`) i `key.json` (`ENCRYPTION_KEY` šifrovan backup lozinkom, scrypt + AES-GCM). Server
+  ne čuva backup lozinku, samo „omotan“ ključ. Zato backup ne traži lozinku pri pravljenju, a
+  ukraden fajl bez lozinke ne otkriva tajne.
+- **Restore** (`scripts/restore_db.sh`, preko sudo):
+  1. odvaja se od aplikacije (systemd-run), jer bi ga `pm2 stop` inače ugasio
+  2. pravi sigurnosnu kopiju trenutne baze
+  3. potpuno prazni bazu, vraća dump i pokreće `schema.sql`
+  4. po potrebi upisuje ključ iz backupa u `.env`
+  5. ako bilo šta ne uspe, automatski vraća sigurnosnu kopiju
+
+  Tokom restore-a frontend (`RestoreGate.jsx`) zaključava ceo UI i prikazuje napredak iz
+  `/restore-status.json`, koji Nginx služi direktno jer je backend tada ugašen.
+- Stari `.dump` backupi (samo baza) mogu i dalje da se vrate.
+
+## 15. Frontend
+
+React + Vite + Tailwind; build se kopira u `/opt/servermanager/frontend/dist`.
+
+- `src/App.jsx` — rute, zaštita ruta (`superadminOnly`), jedini `ws.connect()`.
+- `src/store/authStore.js` — zustand sa `persist` (`localStorage` ključ `sm-auth`): korisnik,
+  tokeni, tenanti, aktivni tenant.
+- `src/services/api.js` — axios (`/api`), dodaje JWT, na 401 osvežava token i ponavlja zahtev.
+- `src/services/ws.js` — WebSocket sa ponovnim povezivanjem (eksponencijalno, do 30 s) i
+  pretplatom `on(event, cb)`.
+- `src/pages/<oblast>/` — stranice po modulima; `src/components/` — deljene komponente (`ui/`,
+  `layout/Layout.jsx` sa sidebar-om, `rack/` renderer ploča, `ScheduleBuilder`, `HelpBox`,
+  `RestoreGate`); `src/utils/` — definicije kolona tabela, tekstovi pomoći, opis rasporeda.
+- Kolone tabela servera i mrežnih uređaja su na jednom mestu (`utils/serverColumns.jsx`,
+  `utils/networkDeviceColumns.jsx`) i dele ih sve stranice koje prikazuju te liste.
+
+Pojedinosti o komponentama i vizuelnim pravilima su u `docs/ui-obrasci.md`.
+
+## 16. Pravila za izmene
+
+Ova pravila proizlaze iz problema koji su se već desili:
+
+1. **Konzistentnost.** Nova funkcija koristi postojeće mehanizme (audit, dozvole, digest,
+   zakazivanje, WS događaji, tabele i forme) umesto sopstvenih.
+2. **Šema.** Svaka izmena baze ide u `schema.sql` u istoj rundi kada ide u produkciju.
+3. **Resursi.** Svaki async resurs koji otvara konekciju, engine ili soket mora imati eksplicitno
+   zatvaranje (`finally`). Pre puštanja periodičnog posla curenje se proverava brojanjem
+   `/proc/<PID>/fd`.
+4. **Pozadinski taskovi** idu kroz `create_bg_task()`. Golog `asyncio.create_task()` bez reference
+   GC može da obriše usred rada.
+5. **Blokirajući pozivi** (Paramiko, WinRM, pyVmomi, SMTP) idu kroz thread pool i moraju imati
+   timeout, uz eksplicitno zatvaranje klijenta.
+6. **Nove tabele metrika** od početka imaju rollup i brisanje.
+7. **Markeri izmena.** Veće izmene nose marker u komentaru (npr. `WEBPROXY_COOKIES_V1`, sa datumom).
+   Po markeru se izmena lako pronađe i patch skripte proveravaju idempotentnost.
+8. **Proveru importa** raditi venv-om aplikacije
+   (`/opt/servermanager/venv/bin/python3 -c "from app.… import …"`), ne sistemskim Python-om.
+   Import hvata i funkcije koje ne postoje, a `py_compile` ne.
+9. **Dijagnostika:**
+   - `DIAG-SLOW` u logu označava zahtev duži od 300 ms
+   - za zaglavljen proces: `py-spy dump`
+   - za bazu: `pg_stat_activity`
+   - privremeni `DIAG-*` markeri se uklanjaju posle istrage
