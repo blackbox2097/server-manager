@@ -10,8 +10,8 @@ korenu projekta.
 2. [Serveri](02-serveri.md) — dodavanje, nadzor, terminal, procesi, pragovi, web interfejs, SSH ključevi
 3. [Mrežni uređaji](03-mrezni-uredjaji.md) — SNMP, upozorenja po portu, web interfejs uređaja
 4. [UPS](04-ups.md) — NUT i ViewPower, statusi, hitna obaveštenja
-5. Skripte i izvršavanje
-6. Patching
+5. [Skripte i izvršavanje](05-skripte-i-izvrsavanje.md) — biblioteka skripti, pokretanje, otkazivanje
+6. [Patching](06-patching.md) — provera, primena, restart, odobrenje, politike
 7. Zakazivanje
 8. Automatizacija
 9. Alarmi, mejlovi i logovi
