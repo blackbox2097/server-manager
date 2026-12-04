@@ -133,6 +133,7 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                     corr_note[ck] = f"hipervizor {html.escape(ln['parent_name'])} je offline"
 
         offline_lines, warning_lines, recovery_lines = [], [], []
+        warn_kinds: dict = {}   # DIGEST_SUBJECT_V1: vrsta upozorenja -> broj (za naslov i sazetak)
         for key in order:
             if key in corr_skip:
                 continue
@@ -176,6 +177,7 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                 offline_lines.append(line)
             elif last["new_status"] in ("warning", "on_battery", "low_battery", "power_blip"):
                 warning_lines.append(line)
+                warn_kinds[last["new_status"]] = warn_kinds.get(last["new_status"], 0) + 1
             elif last["new_status"] == "online":
                 recovery_lines.append(line)
         if not (offline_lines or warning_lines or recovery_lines):
@@ -183,15 +185,19 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
             continue
         subject_parts = []
         _plus = lambda n: f" (+{n} povezana)" if n else ""
+        # DIGEST_SUBJECT_V1 (4.12.2026): UPS stanja imenom u naslovu ("1 na bateriji"), ne kao "upozorenja"
+        _warn_txt = [f"{warn_kinds[k]} {lbl}" for k, lbl in (
+            ("low_battery", "prazna baterija"), ("on_battery", "na bateriji"),
+            ("power_blip", "kratak prekid napajanja"), ("warning", "upozorenja")) if warn_kinds.get(k)]
         if offline_lines: subject_parts.append(f"{len(offline_lines)} offline{_plus(corr_counts['offline'])}")
-        if warning_lines: subject_parts.append(f"{len(warning_lines)} upozorenja")
+        subject_parts.extend(_warn_txt)
         if recovery_lines: subject_parts.append(f"{len(recovery_lines)} oporavka{_plus(corr_counts['online'])}")
         subject = f"[Server Manager] [{tenant_label}] Sažetak: {' · '.join(subject_parts)}"
         summary_bits = []
         if offline_lines:
             summary_bits.append(f'<span style="color:#ef4444; font-weight:600;">{len(offline_lines)} offline{_plus(corr_counts["offline"])}</span>')
-        if warning_lines:
-            summary_bits.append(f'<span style="color:#eab308; font-weight:600;">{len(warning_lines)} upozorenja</span>')
+        for _t in _warn_txt:
+            summary_bits.append(f'<span style="color:#eab308; font-weight:600;">{_t}</span>')
         if recovery_lines:
             summary_bits.append(f'<span style="color:#22c55e; font-weight:600;">{len(recovery_lines)} oporavka{_plus(corr_counts["online"])}</span>')
         summary_html = f'<p style="font-size:14px;">{" &nbsp;·&nbsp; ".join(summary_bits)}</p>'

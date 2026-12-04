@@ -54,6 +54,8 @@ UPS obaveštenja su hitna i **ne čekaju zbirni mejl**:
   dnevniku, pa Server Manager naknadno šalje jedan mejl („kratak prekid napajanja u HH:MM, trajao
   ~N s“)
 
+Naslov mejla kaže o čemu se radi, npr. „[Server Manager] [Tenant] Sažetak: 1 na bateriji“.
+
 Ostale promene (upozorenje, offline, oporavak) idu u zbirnom mejlu tenanta. Koja se obaveštenja
 šalju, podešava se po tenantu na stranici **Alarmi**.
 
