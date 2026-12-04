@@ -15,15 +15,45 @@
 #   - inace lokalna CA Server Managera u /etc/servermanager/webproxy-tls/ (pravi se jednom);
 #     ca.crt se jednom uveze u browser/Windows i upozorenja nestaju na svim portovima
 #     (preuzimanje iz aplikacije: korisnicki meni -> "CA sertifikat za web interfejse").
+#
+# WEBPROXY_COOKIES_V1 (4.12.2026): kolacici odvojeni po proxy portu (browser ih ne odvaja po
+# portu, pa su se kolacici svih uredjaja slali svakom uredjaju i rasli preko bafera Nginx-a;
+# dva uredjaja sa istim imenom kolacica su se medjusobno odjavljivala). Treba njs modul
+# (libnginx-mod-http-js) i fajlove iz scripts/webproxy/ (webproxy.js, shim.js).
 # Pokretanje: sudo bash webproxy-nginx.sh [/etc/servermanager/.env] [app_port]
 ENV_FILE="${1:-/etc/servermanager/.env}"
 APP_PORT="${2:-3000}"
 CONF=/etc/nginx/sites-available/servermanager-webproxy
 LINK=/etc/nginx/sites-enabled/servermanager-webproxy
 TLS_DIR=/etc/servermanager/webproxy-tls
+JS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/webproxy"
+JS_DIR=/etc/nginx/sm-webproxy
 
 [[ $EUID -eq 0 ]] || { echo "Pokreni sa sudo"; exit 1; }
 [[ -f "$ENV_FILE" ]] || { echo "Nema $ENV_FILE"; exit 1; }
+
+# ── WEBPROXY_COOKIES_V1: njs modul + skripte ─────────────────────────────────
+[[ -f "$JS_SRC/webproxy.js" && -f "$JS_SRC/shim.js" ]] || { echo "Nema $JS_SRC/webproxy.js ili shim.js"; exit 1; }
+if ! dpkg -s libnginx-mod-http-js >/dev/null 2>&1; then
+    echo "Instaliram njs modul (libnginx-mod-http-js)..."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libnginx-mod-http-js >/dev/null \
+        || { echo "GRESKA: libnginx-mod-http-js nije instaliran"; exit 1; }
+fi
+JS_CHANGED=0
+mkdir -p "$JS_DIR"; chmod 755 "$JS_DIR"
+for f in webproxy.js shim.js; do
+    if ! cmp -s "$JS_SRC/$f" "$JS_DIR/$f"; then
+        [[ -f "$JS_DIR/$f" ]] && cp "$JS_DIR/$f" "$JS_DIR/$f.bak"
+        install -m 644 -o root -g root "$JS_SRC/$f" "$JS_DIR/$f"
+        JS_CHANGED=1
+    fi
+done
+restore_js() {
+    local f
+    for f in webproxy.js shim.js; do
+        [[ -f "$JS_DIR/$f.bak" ]] && mv "$JS_DIR/$f.bak" "$JS_DIR/$f"
+    done
+}
 
 getenv() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
 
@@ -99,12 +129,22 @@ BODY=$(cat << BODYEOF
     error_log  /var/log/nginx/sm-webproxy.error.log warn;
 
     client_max_body_size 512m;
+    # WEBPROXY_COOKIES_V1: Cookie iz browsera nosi i kolacice ostalih portova
+    large_client_header_buffers 4 32k;
+
+    # WEBPROXY_COOKIES_V1: document.cookie samo za ovaj port (umece se u svaki HTML)
+    location = /__smp_shim.js {
+        alias       ${JS_DIR}/shim.js;
+        default_type application/javascript;
+        add_header  Cache-Control "no-cache" always;
+    }
 
     location = /__smp_auth {
         internal;
         proxy_pass              http://127.0.0.1:${APP_PORT}/api/webproxy/auth;
         proxy_pass_request_body off;
         proxy_set_header        Content-Length "";
+        proxy_set_header        Cookie \$smp_token_cookie;
         proxy_set_header        X-SMP-Secret "${SECRET}";
         proxy_set_header        X-SMP-Port   \$server_port;
         proxy_set_header        X-SMP-Client \$remote_addr;
@@ -126,7 +166,6 @@ BODY=$(cat << BODYEOF
         auth_request     /__smp_auth;
         auth_request_set \$smp_target \$upstream_http_x_smp_target;
         auth_request_set \$smp_host   \$upstream_http_x_smp_host;
-        auth_request_set \$smp_cookie \$upstream_http_x_smp_cookie;
         error_page 401 403 = @smp_denied;
 
         proxy_pass         \$smp_target;
@@ -134,7 +173,13 @@ BODY=$(cat << BODYEOF
         proxy_set_header   Host       \$smp_host;
         proxy_set_header   Upgrade    \$http_upgrade;
         proxy_set_header   Connection \$smp_connection;
-        proxy_set_header   Cookie     \$smp_cookie;
+        proxy_set_header   Cookie     \$smp_dev_cookie;
+        js_header_filter   smp.setCookie;
+
+        # WEBPROXY_COOKIES_V1: shim na pocetak HTML-a (sub_filter trazi nekompresovan odgovor)
+        proxy_set_header   Accept-Encoding "";
+        sub_filter         '<head>' '<head><script src="/__smp_shim.js"></script>';
+        sub_filter_once    on;
 
         # uredjaji: self-signed sertifikati i stari TLS
         proxy_ssl_verify      off;
@@ -150,6 +195,8 @@ BODY=$(cat << BODYEOF
         proxy_hide_header Content-Security-Policy;
         add_header        Content-Security-Policy \$smp_csp always;
 
+        proxy_buffer_size       16k;
+        proxy_buffers           8 16k;
         proxy_buffering         off;
         proxy_request_buffering off;
         proxy_connect_timeout   10s;
@@ -162,12 +209,16 @@ BODYEOF
 NEW=$(mktemp)
 {
 cat << NGINXEOF
-# GENERISANO: scripts/webproxy-nginx.sh (WEBPROXY_V1 + WEBPROXY_TLS_V1) -- ne menjati rucno
+# GENERISANO: scripts/webproxy-nginx.sh (WEBPROXY_V1 + WEBPROXY_TLS_V1 + WEBPROXY_COOKIES_V1) -- ne menjati rucno
 # Web interfejs uredjaja kroz Server Manager. Port vazi samo za IP i token
 # korisnika koji ga je otvorio (backend /api/webproxy/auth), istice posle
 # neaktivnosti. Portovi ${PMIN}-${HMAX}: http, ${TMIN}-${PMAX}: https (ista sema kao uredjaj).
 # WEBPROXY_KEEPALIVE: bez "Connection: close" ka uredjaju (stariji Allied Telesis
 # na close prekida konekciju pre kraja odgovora); prazno = zaglavlje se ne salje
+# WEBPROXY_COOKIES_V1: kolacici odvojeni po portu (${JS_DIR}/webproxy.js)
+js_import smp from ${JS_DIR}/webproxy.js;
+js_set \$smp_dev_cookie   smp.devCookie;
+js_set \$smp_token_cookie smp.tokenCookie;
 map \$http_upgrade \$smp_connection {
     default upgrade;
     ''      '';
@@ -199,7 +250,7 @@ NGINXEOF
 fi
 } > "$NEW"
 
-if [[ -f "$CONF" ]] && cmp -s "$NEW" "$CONF"; then
+if [[ -f "$CONF" ]] && cmp -s "$NEW" "$CONF" && [[ $JS_CHANGED -eq 0 ]]; then
     rm -f "$NEW"; echo "Nginx webproxy konfiguracija nepromenjena"
 else
     [[ -f "$CONF" ]] && cp "$CONF" "${CONF}.bak"
@@ -210,6 +261,7 @@ else
     else
         cat /tmp/smp-nginx-test.log
         if [[ -f "${CONF}.bak" ]]; then mv "${CONF}.bak" "$CONF"; else rm -f "$CONF" "$LINK"; fi
+        restore_js
         echo "GRESKA: nginx -t nije prosao -- vracena prethodna konfiguracija"; exit 1
     fi
 fi

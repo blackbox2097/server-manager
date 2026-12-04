@@ -57,7 +57,7 @@ install_system_packages() {
         python3.12 python3.12-venv python3.12-dev \
         python3-pip libpq-dev gcc \
         postgresql postgresql-contrib \
-        nginx ufw fail2ban logrotate \
+        nginx libnginx-mod-http-js ufw fail2ban logrotate \
         curl wget git unzip openssl sudo psmisc ca-certificates gnupg
     log "Sistemski paketi instalirani"
     install_node_pm2

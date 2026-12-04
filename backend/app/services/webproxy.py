@@ -169,12 +169,6 @@ async def _valid_session(port: int, client_ip: str, token: str | None):
     return row
 
 
-def strip_own_cookies(raw: str) -> str:
-    """Cookie zaglavlje bez nasih smp_* cookie-ja (token ne ide ka uredjaju)."""
-    parts = [c.strip() for c in (raw or "").split(";")]
-    return "; ".join(c for c in parts if c and not c.startswith("smp_"))
-
-
 async def authorize(port: int, client_ip: str, cookies: dict) -> dict | None:
     row = await _valid_session(port, client_ip, cookies.get(_cookie_name(port)))
     if not row:

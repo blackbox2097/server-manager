@@ -41,9 +41,9 @@ async def auth(req: Request):
     t = await webproxy.authorize(port, client, req.cookies)
     if not t:
         return Response(status_code=403)
+    # WEBPROXY_COOKIES_V1: kolacice ka uredjaju bira Nginx (njs, smc<port>_*), ne backend
     return Response(status_code=204, headers={
-        "X-SMP-Target": t["target"], "X-SMP-Host": t["host"],
-        "X-SMP-Cookie": webproxy.strip_own_cookies(req.headers.get("cookie", ""))})
+        "X-SMP-Target": t["target"], "X-SMP-Host": t["host"]})
 
 
 @router.get("/start")
