@@ -1,0 +1,84 @@
+# Promene
+
+Sve značajne promene Server Managera beleže se u ovom fajlu. Format prati
+[Keep a Changelog](https://keepachangelog.com/), a verzije [semantičko verzionisanje](https://semver.org/):
+`MAJOR.MINOR.PATCH` — MAJOR za nekompatibilne promene, MINOR za nove funkcije, PATCH za ispravke.
+
+Pri izdavanju nove verzije: promeniti `backend/app/version.py`, dodati odeljak u ovaj fajl i
+napraviti git tag `vX.Y.Z`.
+
+## [1.0.0] — datum izdanja
+
+Prvo izdanje. Obuhvata sve što je razvijeno od jula 2026: nadzor servera, mrežnih uređaja i
+UPS-ova, operacije nad serverima, infrastrukturu i administraciju. Detaljan opis je u
+`docs/uputstvo/`.
+
+### Serveri
+- Linux i Windows preko SSH-a (lozinka, ključ ili oboje, opcioni sudo); Windows i Hyper-V sa
+  automatskim prelaskom na WinRM kada SSH ne radi, uz oznaku „fallback“ u listi.
+- Hipervizori: Proxmox (API token), ESXi (pyVmomi), Hyper-V; inventar VM-ova i kontejnera na
+  5 minuta, „Dodaj kao server“, ručno povezivanje VM-a sa server unosom.
+- Docker hostovi: kontejneri po stack-u, opciono praćenje i alarmi po stack-u ili kontejneru.
+- Nadzor uživo: CPU, RAM, svi diskovi, uptime, mreža, procesi; pragovi upozorenja globalno i po
+  serveru (CPU tek posle 3 uzastopna merenja), razlog upozorenja u listi i mejlu.
+- Web terminal, lista procesa sa trenutnim CPU %, restart servera, automatski prelazak sa lozinke
+  na SSH ključ.
+- Web interfejs servera i iLO/iDRAC/IPMI kartice kroz Server Manager.
+
+### Mrežni uređaji
+- SNMP v2c i v3: dostupnost, interfejsi (stanje, brzina, MAC, greške, discards), `sysDescr`,
+  prepoznavanje modela preko `sysObjectID`.
+- Upozorenja po portu: greške u 2 od 3 merenja, discards ≥ 100/min u 15 min, sa histerezom; mejl
+  za upozorenja po uređaju.
+- Web interfejs uređaja kroz Server Manager (Nginx proxy portovi, http i https sa lokalnom CA,
+  pristup vezan za korisnika i IP adresu, kolačići odvojeni po portu).
+
+### UPS
+- Izvori NUT (Synology, QNAP, Linux) i ViewPower (Windows), sa automatskim pronalaženjem UPS-a u
+  ViewPower-u.
+- Statusi na mreži / na bateriji / prazna baterija / upozorenje / offline; hitni mejlovi za
+  bateriju i povratak struje; naknadno otkrivanje kratkih prekida napajanja (ViewPower).
+
+### Operacije
+- Biblioteka skripti, paralelno izvršavanje sa živim izlazom, tvrdi timeout, otkazivanje koje
+  prekida proces na serveru.
+- Patching (Debian/Ubuntu, Windows, Hyper-V): provera, izbor paketa, primena nezavisna od veze sa
+  aplikacijom, restart sa proverom povratka, odobrenje superadmina po serveru, dijagnoza grešaka.
+- Objedinjeno zakazivanje skripti i patchinga: raspored bez pisanja crona, „Jednom“, kalendar,
+  politike patchinga po tenantu i serveru, prednost skripti nad patchingom.
+- Automatizacija: skripte na događaje (offline, oporavak, CPU/RAM/disk, neuspela skripta), sa
+  izborom servera na kome se skripta izvršava i cooldown-om; utišana za vreme patchinga.
+
+### Obaveštenja i logovi
+- Zbirni mejl po tenantu na 5 minuta (grupisano, sa imenom tenanta, nizom promena i VM serverima
+  ispod hipervizora); prekidači po tenantu i po uređaju.
+- Audit log svih akcija i događaja, sa filterima i CSV izvozom; čuva se 30 dana.
+
+### Infrastruktura
+- Lokacije → prostorije → rackovi, uređaji po U pozicijama sa prevlačenjem, stanje portova iz
+  SNMP-a.
+- Biblioteka modela uređaja (JSON definicije, prikaz prednje ploče), generički modeli.
+- Pečovanje: kablovi na prednjoj i zadnjoj strani, modul i oznaka porta, trace kroz patch panele.
+
+### Administracija i rad aplikacije
+- Tenanti, operateri sa dozvolama po tenantu, SMTP sa test slanjem.
+- Backup (`.smbak`) sa ključem za šifrovanje zaštićenim backup lozinkom; restore sa ekranom
+  napretka, zaključanim interfejsom i automatskim vraćanjem ako ne uspe.
+- `install.sh` za instalaciju i nadogradnju (zadržava `.env`, idempotentna šema, build frontenda,
+  PM2 posle PostgreSQL-a, health check).
+- Pomoć u interfejsu za pravila koja nisu očigledna.
+- Dokumentacija: `docs/arhitektura.md`, `docs/ui-obrasci.md`, korisničko uputstvo.
+
+### Poznata ograničenja
+- Patching za RHEL i Alpine je pripremljen, ali nije testiran.
+- Proxmox i ESXi su podržani kao pojedinačan host (bez klastera i vCenter-a sa više hostova).
+- SNMP čita univerzalne MIB-ove (IF-MIB, SNMPv2-MIB); podaci specifični za proizvođača dolaze
+  kasnije.
+- UPS samo preko NUT-a i ViewPower-a (bez SNMP kartice).
+- Prijava preko LDAP-a / Active Directory-ja nije podržana.
+- Interfejs je samo na srpskom.
+
+## [0.9.0] — 2026-12-03
+
+Uvedeno verzionisanje (`backend/app/version.py`, verzija na prijavi i na `/health`). Sve pre toga
+razvijalo se kao jedna verzija bez oznake.

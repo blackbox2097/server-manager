@@ -176,7 +176,7 @@ install.sh          instalacija i nadogradnja
 
 Verzija je zapisana na jednom mestu, u `backend/app/version.py`. Prikazuje se na prijavi i na
 `/health`. Pri izdavanju nove verzije menja se `version.py`, promene se upisuju u `CHANGELOG.md`
-(pravi se uz izdanje 1.0.0) i pravi se git tag `vX.Y.Z`.
+i pravi se git tag `vX.Y.Z`.
 
 ## Bezbednost
 
