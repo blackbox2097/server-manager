@@ -1054,8 +1054,11 @@ export default function RoomView() {
           </div>
         </div>
 
+        {/* RACK_PANEL_OVERLAY: panel pluta preko rackova (fixed), ne suzava prostor */}
         {selected && (
-          <div className="w-[420px] flex-shrink-0 sticky top-16">
+          <div className="fixed right-4 lg:right-6 top-16 lg:top-6 z-30 w-[420px] max-w-[calc(100vw-2rem)]
+                          max-h-[calc(100vh-5rem)] lg:max-h-[calc(100vh-3rem)] overflow-y-auto
+                          rounded-xl shadow-2xl shadow-black/60">
             <DevicePanel device={selected} rack={racks.find(r => r.id === selected.rack_id)}
               model={selected.model_id ? models[selected.model_id] : null} canManage={canManage}
               mapping={mappings[selected.id]} states={states[selected.id]} modules={modules[selected.id]}

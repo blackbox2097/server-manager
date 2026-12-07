@@ -181,6 +181,8 @@ Svaka lista ima isti raspored:
 - **Web interfejs uređaja/servera:** dugme sa ikonicom globusa poziva `openWebProxy(endpoint,
   label)`. Funkcija otvara tab odmah u istom kliku (inače ga browser blokira kao popup) i upisuje
   adresu kad backend dodeli port.
+- **Panel detalja koji se otvara klikom** (npr. izabran uređaj u racku): pluta preko sadržaja
+  (`fixed`, desno, `z-30`, senka, sopstveni skrol), ne kao flex kolona koja sužava stranicu.
 - **Izvoz u Excel:** `exportToXlsx(filename, columns, rows)` sa istim kolonama koje vidi korisnik.
 - **Brisanje:** uvek kroz `ConfirmDialog danger`, sa nazivom stavke u poruci.
 - **Audit (Logovi):** svaka nova akcija koja se upisuje u audit dobija:
