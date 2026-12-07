@@ -298,6 +298,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 function NasDetails({ n, defaults }) {
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
   const info = n.info || {};
+  const isSyno = n.source === 'synology';   // SYNO_UI_V1: storage pool bez popunjenosti, bez kolone scrub
   const tempThr = n.warn_disk_temp_c ?? defaults.warnDiskTempC;
   const TH = ({ children, r }) => <th className={`py-1.5 px-2 font-medium text-gray-500 ${r ? 'text-right' : 'text-left'}`}>{children}</th>;
   return (
@@ -318,7 +319,7 @@ function NasDetails({ n, defaults }) {
       <div>
         <p className="text-gray-400 font-medium mb-1">Pool-ovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH><TH>Poslednji scrub</TH></tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH>{!isSyno && <TH>Poslednji scrub</TH>}</tr></thead>
           <tbody>
             {pools.map(p => (
               <tr key={p.name} className="border-b border-gray-800/30">
@@ -326,11 +327,12 @@ function NasDetails({ n, defaults }) {
                 <td className="py-1.5 px-2"><span className={healthBadge(p)}>{p.status || '?'}</span></td>
                 <td className="py-1.5 px-2 text-gray-400">{p.layout || '—'}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.size)}</td>
-                <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.allocated)}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{isSyno && p.kind === 'pool' ? '—' : fmtBytes(p.allocated)}</td>
                 <td className="py-1.5 px-2 w-40">{p.capacity_pct != null ? (
-                  <div className="flex items-center gap-2"><div className="w-24"><MeterBar value={p.capacity_pct} /></div>{Math.round(p.capacity_pct)}%</div>) : '—'}</td>
-                <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : '—'}
-                  {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>
+                  <div className="flex items-center gap-2"><div className="w-24"><MeterBar value={p.capacity_pct} /></div>{Math.round(p.capacity_pct)}%</div>)
+                  : isSyno && p.kind === 'pool' ? <span className="text-gray-500">dodeljen volumenima</span> : '—'}</td>
+                {!isSyno && <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : '—'}
+                  {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>}
               </tr>
             ))}
           </tbody>
