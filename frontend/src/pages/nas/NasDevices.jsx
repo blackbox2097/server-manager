@@ -1,0 +1,476 @@
+// src/pages/nas/NasDevices.jsx
+// NAS uredjaji -- sopstvena kategorija (NAS_V1, 7.12.2026), prvi izvor TrueNAS
+// (REST API kljuc). Obrazac preslikan iz UpsDevices.jsx.
+import React, { useState, useEffect, useCallback, memo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Plus, HardDrive, Search, RefreshCw, Edit, Trash2, ChevronDown, ChevronRight, PlugZap, AlertTriangle,
+} from 'lucide-react';
+import api from '../../services/api';
+import ws from '../../services/ws';
+import useAuthStore from '../../store/authStore';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, formatUptime } from '../../components/ui';
+
+export const NAS_STATUS = {
+  online:  { cls: 'badge-green',  label: 'Online' },
+  warning: { cls: 'badge-yellow', label: 'Upozorenje' },
+  offline: { cls: 'badge-red',    label: 'Offline' },
+  unknown: { cls: 'badge-gray',   label: 'Nepoznato' },
+};
+export const NAS_SOURCE_LABEL = { truenas: 'TrueNAS' };
+
+export function NasStatusBadge({ status }) {
+  const { cls, label } = NAS_STATUS[status] || NAS_STATUS.unknown;
+  return (
+    <span className={cls}>
+      <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
+      {label}
+    </span>
+  );
+}
+
+const BAD = new Set(['DEGRADED', 'FAULTED', 'OFFLINE', 'UNAVAIL', 'REMOVED']);
+const poolBadge = st => (!st || st === 'ONLINE') ? 'badge-green' : BAD.has(st) ? 'badge-red' : 'badge-yellow';
+
+function F({ label, hint, children }) {
+  return <div><label className="label">{label}</label>{children}{hint && <p className="text-xs text-gray-500 mt-1">{hint}</p>}</div>;
+}
+
+function fmtBytes(b) {
+  const n = Number(b);
+  if (!n) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  const i = Math.min(u.length - 1, Math.floor(Math.log10(n) / 3));
+  return `${(n / 10 ** (i * 3)).toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
+}
+const diskErrors = d => (d.read_errors || 0) + (d.write_errors || 0) + (d.checksum_errors || 0);
+
+const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onClose }) {
+  const nas = nasRef.current;
+  const isEdit = !!nas?.id;
+  const [form, setForm] = useState(() => ({
+    name: '', description: '', location: '', source: 'truenas', host: '', scheme: 'https', port: 443,
+    verifyTls: false, apiKey: '', pollIntervalSec: 60, warnPoolPct: '', warnDiskTempC: '', emailAlerts: true,
+    rawRetentionHours: 72, rollupBucketMinutes: 60, rollupRetentionDays: 365,
+    ...(isEdit ? {
+      name: nas.name, description: nas.description || '', location: nas.location || '', source: nas.source,
+      host: nas.host, scheme: nas.scheme, port: nas.port, verifyTls: nas.verify_tls,
+      pollIntervalSec: nas.poll_interval_sec, emailAlerts: nas.email_alerts,
+      warnPoolPct: nas.warn_pool_pct ?? '', warnDiskTempC: nas.warn_disk_temp_c ?? '',
+      rawRetentionHours: nas.raw_retention_hours, rollupBucketMinutes: nas.rollup_bucket_minutes,
+      rollupRetentionDays: nas.rollup_retention_days,
+    } : {}),
+  }));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testRes, setTestRes] = useState(null);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const optInt = v => (v === '' || v === null || v === undefined) ? null : parseInt(v);
+
+  const setScheme = s => setForm(f => ({ ...f, scheme: s,
+    port: (f.scheme === 'https' && f.port === 443) ? 80 : (f.scheme === 'http' && f.port === 80) ? 443 : f.port }));
+
+  const handleTest = async () => {
+    if (!form.host) { setTestRes({ error: 'Unesi adresu NAS-a' }); return; }
+    setTesting(true); setTestRes(null);
+    try {
+      const { data } = await api.post(`/tenants/${tenantId}/nas/test-connection`, {
+        source: form.source, host: form.host, scheme: form.scheme, port: form.port, verifyTls: form.verifyTls,
+        apiKey: form.apiKey || undefined, nasId: isEdit ? nas.id : undefined,
+      });
+      setTestRes(data);
+    } catch (err) {
+      setTestRes({ error: err.response?.data?.detail || 'Konekcija neuspešna' });
+    } finally { setTesting(false); }
+  };
+
+  const handleSave = async () => {
+    if (!form.name || !form.host) { setError('Naziv i adresa NAS-a su obavezni'); return; }
+    if (!isEdit && !form.apiKey) { setError('API ključ je obavezan'); return; }
+    setSaving(true); setError('');
+    try {
+      const payload = { ...form, apiKey: form.apiKey || undefined,
+        warnPoolPct: optInt(form.warnPoolPct), warnDiskTempC: optInt(form.warnDiskTempC) };
+      if (isEdit) await api.put(`/tenants/${tenantId}/nas/${nas.id}`, payload);
+      else        await api.post(`/tenants/${tenantId}/nas`, payload);
+      onSave();
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setError(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x.msg).join(', ') : 'Greška pri čuvanju');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      {error && <Alert type="error" message={error} />}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <F label="Naziv *"><input className="input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="NAS serverska sala" /></F>
+            <F label="Lokacija"><input className="input" value={form.location} onChange={e => set('location', e.target.value)} /></F>
+          </div>
+          <F label="Opis"><input className="input" value={form.description} onChange={e => set('description', e.target.value)} /></F>
+          <div className="grid grid-cols-3 gap-3">
+            <F label="Interval (s)">
+              <input className="input" type="number" min={15} value={form.pollIntervalSec}
+                onChange={e => set('pollIntervalSec', parseInt(e.target.value) || 60)} />
+            </F>
+            <F label="Prag popunjenosti (%)">
+              <input className="input" type="number" min={0} max={100} value={form.warnPoolPct}
+                onChange={e => set('warnPoolPct', e.target.value)} placeholder={`globalni (${defaults.warnPoolPct})`} />
+            </F>
+            <F label="Prag temp. diska (°C)">
+              <input className="input" type="number" min={0} max={100} value={form.warnDiskTempC}
+                onChange={e => set('warnDiskTempC', e.target.value)} placeholder={`globalni (${defaults.warnDiskTempC})`} />
+            </F>
+          </div>
+          <p className="text-xs text-gray-500 -mt-2">Prazno = globalni prag, 0 = ne prati.</p>
+          <div>
+            <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+              <input type="checkbox" className="accent-brand-500 w-4 h-4" checked={form.emailAlerts}
+                onChange={e => set('emailAlerts', e.target.checked)} />
+              Mejl za upozorenja
+            </label>
+            <p className="text-xs text-gray-500 mt-1 ml-6">Offline, problem sa pool-om i događaji idu po podešavanjima alarma tenanta.</p>
+          </div>
+          <button type="button" className="text-xs text-blue-400 hover:underline" onClick={() => setShowAdvanced(v => !v)}>
+            {showAdvanced ? 'Sakrij' : 'Prikaži'} napredna retention podešavanja
+          </button>
+          {showAdvanced && (
+            <div className="grid grid-cols-3 gap-3 border border-gray-800 rounded-lg p-3">
+              <F label="Raw retention (h)"><input className="input" type="number" value={form.rawRetentionHours}
+                onChange={e => set('rawRetentionHours', parseInt(e.target.value) || 72)} /></F>
+              <F label="Rollup bucket (min)"><input className="input" type="number" value={form.rollupBucketMinutes}
+                onChange={e => set('rollupBucketMinutes', parseInt(e.target.value) || 60)} /></F>
+              <F label="Rollup retention (dana)"><input className="input" type="number" value={form.rollupRetentionDays}
+                onChange={e => set('rollupRetentionDays', parseInt(e.target.value) || 365)} /></F>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <F label="Izvor podataka">
+            <select className="input" value={form.source} onChange={e => set('source', e.target.value)}>
+              <option value="truenas">TrueNAS (REST API)</option>
+            </select>
+          </F>
+          <div className="grid grid-cols-4 gap-3">
+            <F label="Šema">
+              <select className="input" value={form.scheme} onChange={e => setScheme(e.target.value)}>
+                <option value="https">https</option><option value="http">http</option>
+              </select>
+            </F>
+            <div className="col-span-2">
+              <F label="NAS (IP ili hostname) *">
+                <input className="input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.20" />
+              </F>
+            </div>
+            <F label="Port">
+              <input className="input" type="number" value={form.port} onChange={e => set('port', parseInt(e.target.value) || 443)} />
+            </F>
+          </div>
+          <F label={isEdit ? 'API ključ' : 'API ključ *'}
+             hint="TrueNAS: ikonica podešavanja gore desno → API Keys → Add">
+            <input className="input" type="password" value={form.apiKey} onChange={e => set('apiKey', e.target.value)}
+              placeholder={isEdit && nas.has_api_key ? '(prazno = zadrži postojeći)' : ''} autoComplete="new-password" />
+          </F>
+          <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+            <input type="checkbox" className="accent-brand-500 w-4 h-4" checked={form.verifyTls}
+              onChange={e => set('verifyTls', e.target.checked)} disabled={form.scheme !== 'https'} />
+            Proveravaj TLS sertifikat <span className="text-xs text-gray-500">(isključeno za self-signed)</span>
+          </label>
+          <div className="flex items-center gap-3 flex-wrap">
+            <button type="button" className="btn btn-secondary" onClick={handleTest} disabled={testing}>
+              {testing ? <Spinner size={14} /> : <PlugZap size={16} />} Testiraj konekciju
+            </button>
+            {testRes && (testRes.error ? (
+              <span className="text-xs text-red-400">{testRes.error}</span>
+            ) : (
+              <span className="text-xs text-gray-300 flex items-center gap-2 flex-wrap">
+                <span className="badge-green">OK</span>
+                {testRes.version}
+                <span className="text-gray-500">· {testRes.hostname}</span>
+                <span className="text-gray-500">· {testRes.pools.map(p => `${p.name} (${p.status})`).join(', ') || 'bez pool-ova'}</span>
+                <span className="text-gray-500">· {testRes.diskCount} diskova</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2 pt-2">
+        <button className="btn btn-secondary" onClick={onClose}>Otkaži</button>
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+          {saving ? <Spinner size={14} /> : (isEdit ? 'Sačuvaj izmene' : 'Dodaj NAS')}
+        </button>
+      </div>
+    </div>
+  );
+}, () => true);
+
+function NasDetails({ n, defaults }) {
+  const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
+  const tempThr = n.warn_disk_temp_c ?? defaults.warnDiskTempC;
+  const TH = ({ children, r }) => <th className={`py-1.5 px-2 font-medium text-gray-500 ${r ? 'text-right' : 'text-left'}`}>{children}</th>;
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-gray-400">
+        {n.version && <span>Verzija: <span className="text-gray-200">{n.version}</span></span>}
+        {n.hostname && <span>Hostname: <span className="text-gray-200">{n.hostname}</span></span>}
+        {n.model && <span>Ploča: <span className="text-gray-200">{n.model}</span></span>}
+        {n.cpu_model && <span>CPU: <span className="text-gray-200">{n.cpu_model}{n.cores ? ` (${n.cores} jezgra)` : ''}</span></span>}
+        {n.physmem && <span>RAM: <span className="text-gray-200">{fmtBytes(n.physmem)}</span></span>}
+        {n.uptime_sec && <span>Uptime: <span className="text-gray-200">{formatUptime(n.uptime_sec)}</span></span>}
+      </div>
+      {n.status !== 'online' && n.last_error && <div className="text-yellow-400">Razlog: {n.last_error}</div>}
+
+      <div>
+        <p className="text-gray-400 font-medium mb-1">Pool-ovi</p>
+        <table className="w-full">
+          <thead><tr className="border-b border-gray-800"><TH>Pool</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH><TH>Poslednji scrub</TH></tr></thead>
+          <tbody>
+            {pools.map(p => (
+              <tr key={p.name} className="border-b border-gray-800/30">
+                <td className="py-1.5 px-2 text-gray-200">{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
+                <td className="py-1.5 px-2"><span className={poolBadge(p.status)}>{p.status || '?'}</span></td>
+                <td className="py-1.5 px-2 text-gray-400">{p.layout || '—'}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.size)}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.allocated)}</td>
+                <td className="py-1.5 px-2 w-40">{p.capacity_pct != null ? (
+                  <div className="flex items-center gap-2"><div className="w-24"><MeterBar value={p.capacity_pct} /></div>{Math.round(p.capacity_pct)}%</div>) : '—'}</td>
+                <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : '—'}
+                  {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div>
+        <p className="text-gray-400 font-medium mb-1">Diskovi</p>
+        <table className="w-full">
+          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>Pool</TH><TH>Stanje</TH><TH r>Greške R/W/C</TH><TH r>Temp.</TH></tr></thead>
+          <tbody>
+            {disks.map(d => (
+              <tr key={d.name} className="border-b border-gray-800/30">
+                <td className="py-1.5 px-2 text-gray-200 font-mono">{d.name}{d.slot != null && <span className="text-gray-500 font-sans"> · slot {d.slot}</span>}</td>
+                <td className="py-1.5 px-2 text-gray-400">{d.model || '—'}<span className="text-gray-600"> {d.type}</span></td>
+                <td className="py-1.5 px-2 text-gray-500 font-mono">{d.serial || '—'}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(d.size)}</td>
+                <td className="py-1.5 px-2 text-gray-400">{d.pool || <span className="text-gray-600">—</span>}</td>
+                <td className="py-1.5 px-2">{d.status ? <span className={poolBadge(d.status)}>{d.status}</span> : <span className="text-gray-600">—</span>}</td>
+                <td className={`py-1.5 px-2 text-right ${diskErrors(d) ? 'text-red-400' : 'text-gray-500'}`}>{d.read_errors || 0}/{d.write_errors || 0}/{d.checksum_errors || 0}</td>
+                <td className={`py-1.5 px-2 text-right ${tempThr && d.temperature >= tempThr ? 'text-yellow-400' : 'text-gray-300'}`}>
+                  {d.temperature != null ? `${Math.round(d.temperature)} °C` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {alerts.length > 0 && (
+        <div>
+          <p className="text-gray-400 font-medium mb-1">Alarmi sa NAS-a</p>
+          <div className="space-y-1">
+            {alerts.map(a => (
+              <div key={a.id} className="flex gap-2 items-start">
+                <span className={a.level === 'WARNING' ? 'badge-yellow' : 'badge-red'}>{a.level}</span>
+                <span className="text-gray-300 whitespace-pre-line">{a.text}</span>
+                <span className="text-gray-600 whitespace-nowrap">{a.one_shot ? 'događaj' : 'aktivan'}{a.at ? ` · ${new Date(a.at).toLocaleString('sr-RS')}` : ''}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-gray-600 mt-1">Alarmi koje ukloniš (dismiss) na samom NAS-u se ovde ne prikazuju.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function NasDevices() {
+  const { activeTenant, hasPerm } = useAuthStore();
+  const tenantId = activeTenant?.id;
+  const canManage = hasPerm('perm_nas_manage');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [items, setItems] = useState([]);
+  const [defaults, setDefaults] = useState({ warnPoolPct: 80, warnDiskTempC: 50 });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalTitle, setModalTitle] = useState('Dodaj NAS');
+  const [delConfirm, setDelConfirm] = useState(null);
+  const [testing, setTesting] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+  const nasRef = React.useRef(null);
+
+  const fetchItems = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      const { data } = await api.get(`/tenants/${tenantId}/nas`);
+      setItems(data.devices); setDefaults(data.defaults);
+    } catch {}
+    setLoading(false);
+  }, [tenantId]);
+
+  useEffect(() => { fetchItems(); }, [fetchItems]);
+  useEffect(() => { const t = setInterval(fetchItems, 60000); return () => clearInterval(t); }, [fetchItems]);
+  useEffect(() => ws.on('nas_status', (data) => {
+    setItems(prev => prev.map(n => n.id !== data.nasId ? n : { ...n, status: data.status, last_error: data.error || null }));
+  }), []);
+
+  const openAdd = () => { nasRef.current = null; setModalTitle('Dodaj NAS'); setModalOpen(true); };
+  const openEdit = n => { nasRef.current = n; setModalTitle(`Izmeni — ${n.name}`); setModalOpen(true); };
+  const handleSaved = () => { setModalOpen(false); fetchItems(); };
+  const handleDelete = async () => {
+    if (!delConfirm) return;
+    await api.delete(`/tenants/${tenantId}/nas/${delConfirm.id}`);
+    setDelConfirm(null); fetchItems();
+  };
+  const handleRefresh = async n => {
+    setTesting(n.id);
+    try {
+      const { data } = await api.post(`/tenants/${tenantId}/nas/${n.id}/test`);
+      setItems(prev => prev.map(x => x.id === n.id ? data : x));
+    } catch {} finally { setTesting(null); }
+  };
+
+  const q = searchQuery.trim().toLowerCase();
+  const statusFilter = searchParams.get('status') || '';
+  const filtered = React.useMemo(() => items
+    .filter(n => !q || [n.name, n.host, n.location, n.description, n.version, n.hostname, n.model]
+      .filter(Boolean).some(v => String(v).toLowerCase().includes(q)))
+    .filter(n => !statusFilter || n.status === statusFilter),
+  [items, q, statusFilter]);
+
+  if (loading) return <Spinner />;
+  const TH = ({ children }) => <th className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{children}</th>;
+  const COLS = 8;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+        <h1 className="text-xl font-semibold">NAS</h1>
+        <div className="flex items-center gap-2">
+          <select className="input py-1.5 text-sm w-40 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+            const next = new URLSearchParams(prev);
+            if (e.target.value) next.set('status', e.target.value); else next.delete('status');
+            return next;
+          })}>
+            <option value="">Svi statusi</option>
+            {Object.entries(NAS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+          <div className="relative">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+          </div>
+          {canManage && <button className="btn btn-primary flex-shrink-0 whitespace-nowrap" onClick={openAdd}><Plus size={16} /> Dodaj NAS</button>}
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <Empty icon={HardDrive} title="Nema NAS uređaja" subtitle="Dodaj TrueNAS preko API ključa"
+          action={canManage && <button className="btn btn-primary" onClick={openAdd}><Plus size={16} /> Dodaj NAS</button>} />
+      ) : filtered.length === 0 ? (
+        <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan NAS ne odgovara izabranom filteru'} />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm table-fixed min-w-[1300px]">
+            <colgroup>
+              <col style={{ width: 28 }} /><col style={{ width: 300 }} /><col style={{ width: 180 }} /><col style={{ width: 260 }} />
+              <col /><col style={{ width: 170 }} /><col style={{ width: 130 }} /><col style={{ width: 100 }} />
+            </colgroup>
+            <thead>
+              <tr className="border-b border-gray-800">
+                <TH></TH><TH>Naziv</TH><TH>Izvor</TH><TH>Status</TH><TH>Pool-ovi</TH><TH>Diskovi</TH><TH>Load / uptime</TH><TH></TH>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(n => {
+                const isOpen = expanded === n.id;
+                const pools = (n.pools || []).filter(p => !p.boot);
+                const disks = n.disks || [];
+                const badDisks = disks.filter(d => (d.pool && d.status && d.status !== 'ONLINE') || diskErrors(d)).length;
+                return (
+                  <React.Fragment key={n.id}>
+                    <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors" onClick={() => setExpanded(isOpen ? null : n.id)}>
+                      <td className="py-2.5 pl-3 text-gray-500 w-6">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="text-gray-200 font-medium truncate" title={n.name}>{n.name}</div>
+                        {(n.location || n.description) && <div className="text-xs text-gray-500 truncate">{[n.location, n.description].filter(Boolean).join(' · ')}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-gray-400 text-xs">
+                        <div className="truncate" title={n.host}>{n.host}</div>
+                        <div className="text-gray-600 truncate" title={n.version || ''}>{NAS_SOURCE_LABEL[n.source] || n.source}{n.version ? ` · ${n.version.replace(/^TrueNAS-/, '')}` : ''}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <NasStatusBadge status={n.status} />
+                          {n.pool_alarm && <span className="badge-red"><AlertTriangle size={11} className="inline mr-0.5" />Pool</span>}
+                        </div>
+                        {n.status !== 'online' && n.last_error && <div className="text-xs text-gray-500 mt-0.5 truncate" title={n.last_error}>{n.last_error}</div>}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {pools.length === 0 ? <span className="text-gray-600">—</span> : (
+                          <div className="space-y-1">
+                            {pools.map(p => (
+                              <div key={p.name} className="text-xs">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-gray-300 truncate" title={p.name}>{p.name}</span>
+                                  {p.status !== 'ONLINE' && <span className={`${poolBadge(p.status)} flex-shrink-0`}>{p.status}</span>}
+                                </div>
+                                {p.capacity_pct != null && (
+                                  <div className="flex items-center gap-2 mt-0.5">
+                                    <div className="w-28"><MeterBar value={p.capacity_pct} /></div>
+                                    <span className="text-gray-400">{Math.round(p.capacity_pct)}%</span>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs">
+                        <div className="text-gray-300">{disks.length} diskova{n.max_disk_temp != null ? ` · max ${Math.round(n.max_disk_temp)} °C` : ''}</div>
+                        {badDisks > 0 && <div className="text-red-400">{badDisks} sa problemom</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs text-gray-400">
+                        <div>{n.load1 != null ? Number(n.load1).toFixed(2) : '—'}{n.cores ? <span className="text-gray-600"> / {n.cores} jezgra</span> : ''}</div>
+                        <div className="text-gray-600">{n.uptime_sec ? formatUptime(n.uptime_sec) : ''}</div>
+                      </td>
+                      <td className="py-2.5 px-3" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center gap-1 justify-end">
+                          <button className="btn-ghost p-1.5" title="Osveži odmah" onClick={() => handleRefresh(n)} disabled={testing === n.id}>
+                            {testing === n.id ? <Spinner size={14} /> : <RefreshCw size={14} />}
+                          </button>
+                          {canManage && (<>
+                            <button className="btn-ghost p-1.5" title="Izmeni" onClick={() => openEdit(n)}><Edit size={14} /></button>
+                            <button className="btn-ghost p-1.5 text-red-400" title="Obriši" onClick={() => setDelConfirm(n)}><Trash2 size={14} /></button>
+                          </>)}
+                        </div>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-b border-gray-800/50 bg-gray-900/40">
+                        <td></td>
+                        <td colSpan={COLS - 1} className="py-3 px-3"><NasDetails n={n} defaults={defaults} /></td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={modalTitle} size="xl">
+        <NasForm nasRef={nasRef} tenantId={tenantId} defaults={defaults} onSave={handleSaved} onClose={() => setModalOpen(false)} />
+      </Modal>
+      <ConfirmDialog open={!!delConfirm} title="Obriši NAS"
+        message={`Da li si siguran da želiš da obrišeš "${delConfirm?.name}"? Istorija merenja se briše zajedno sa njim.`}
+        onConfirm={handleDelete} onCancel={() => setDelConfirm(null)} danger />
+    </div>
+  );
+}
