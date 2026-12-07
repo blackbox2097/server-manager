@@ -58,6 +58,8 @@ async def lifespan(app: FastAPI):
     start_snmp()
     from app.services.ups_poller import start as start_ups
     start_ups()
+    from app.services.nas_poller import start as start_nas   # NAS_V1
+    start_nas()
     from app.services.notify import start as start_notify_digest
     start_notify_digest()
     # PATCHING_V1: azuriranja koja rade na serverima -- nastavi pracenje posle restarta
@@ -121,6 +123,8 @@ app.include_router(dashboard.router)
 app.include_router(network_devices.router)
 from app.routers import ups as ups_router
 app.include_router(ups_router.router)
+from app.routers import nas as nas_router   # NAS_V1
+app.include_router(nas_router.router)
 from app.routers import device_models as device_models_router
 app.include_router(device_models_router.router)
 from app.routers import infra as infra_router

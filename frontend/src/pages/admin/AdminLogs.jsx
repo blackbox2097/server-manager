@@ -11,6 +11,7 @@ const CATEGORIES = [
   { label: 'Serveri',      prefix: 'server.'      },
   { label: 'Mrežni uređaji', prefix: 'networkdevice.' },
   { label: 'UPS', prefix: 'ups.' },
+  { label: 'NAS', prefix: 'nas.' },
   { label: 'Patching', prefix: 'patch.' },
   { label: 'Skripte',      prefix: 'script.'      },
   { label: 'Zakazivanje',  prefix: 'schedule.'    },

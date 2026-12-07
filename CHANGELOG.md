@@ -14,6 +14,16 @@ napraviti git tag `vX.Y.Z`.
   ruteri sa UPS-om na USB/serijskom portu. Profil (RFC 1628 / MikroTik) se prepoznaje automatski
   po `sysObjectID`; za MikroTik se „na bateriji“ zaključuje iz ulaznog napona (< 100 V).
 
+### NAS (nova kategorija)
+- Stranica **NAS** u sidebaru, četvrti red na Dashboard-u, prekidači alarma po tenantu, dozvola
+  „Upravljanje NAS uređajima“ i kategorija NAS u Logovima.
+- Prvi izvor: **TrueNAS** preko REST API ključa (bez SSH-a). Pool-ovi (stanje, raspored,
+  popunjenost, scrub), diskovi (stanje, greške R/W/C, temperatura, serijski broj) i alarmi sa NAS-a.
+- Upozorenja: problem sa pool-om, greške diska i scrub-a, popunjenost i temperatura preko praga
+  (globalni pragovi 80 % / 50 °C, podesivi po NAS-u), aktivni alarmi NAS-a.
+- Problem sa pool-om i njegov oporavak šalju po jedan mejl odmah; novi alarmi NAS-a (WARNING+) idu
+  u zbirni mejl i u Logove.
+
 ## [1.0.0] — 2026-12-04
 
 Prvo izdanje. Obuhvata sve što je razvijeno od jula 2026: nadzor servera, mrežnih uređaja i

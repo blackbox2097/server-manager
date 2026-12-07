@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Server, Activity, Terminal, BookOpen, Users,
-  ChevronDown, LogOut, Shield, Menu, X, KeyRound, RefreshCw, Key, Clock, Bell, Mail, FileText, Database, Zap, Router, BatteryCharging, Boxes, Building2, Warehouse, LayoutDashboard, List, Workflow, PackageCheck
+  ChevronDown, LogOut, Shield, Menu, X, KeyRound, RefreshCw, Key, Clock, Bell, Mail, FileText, Database, Zap, Router, BatteryCharging, HardDrive, Boxes, Building2, Warehouse, LayoutDashboard, List, Workflow, PackageCheck
 } from 'lucide-react';
 import clsx from 'clsx';
 import useAuthStore from '../../store/authStore';
@@ -22,6 +22,7 @@ const nav = [
   ] },
   { to: '/network-devices', icon: Router, label: 'Mrežni uređaji' },
   { to: '/ups', icon: BatteryCharging, label: 'UPS' },
+  { to: '/nas', icon: HardDrive, label: 'NAS' },   // NAS_V1
   // SCHED_UNIFIED_V1 (3.12.2026): Patching pod Operacijama; "Zakazano" -> objedinjeno "Zakazivanje"
   { label: 'Operacije', icon: Workflow, items: [
     { to: '/scripts',    icon: BookOpen,     label: 'Skripte' },

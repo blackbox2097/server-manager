@@ -3,7 +3,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Server, Wifi, WifiOff, AlertTriangle, PlayCircle, CheckCircle2,
-  XCircle, Loader2, Terminal as TerminalIcon, Mail, FileText, X, Router, BatteryCharging
+  XCircle, Loader2, Terminal as TerminalIcon, Mail, FileText, X, Router, BatteryCharging, HardDrive
 } from 'lucide-react';
 import api from '../../services/api';
 import ws from '../../services/ws';
@@ -77,6 +77,7 @@ const STAT_ACCENTS = {
   sky:    { bar: 'bg-sky-500',    icon: 'text-sky-400' },
   violet: { bar: 'bg-violet-500', icon: 'text-violet-400' },
   teal:   { bar: 'bg-teal-500',   icon: 'text-teal-400' },
+  amber:  { bar: 'bg-amber-500',  icon: 'text-amber-400' },   // NAS_V1
 };
 
 function StatRow({ icon: Icon, title, accent = 'sky', footer, children }) {
@@ -131,6 +132,7 @@ export default function Dashboard() {
   const [stats,       setStats]       = useState({ total: 0, online: 0, warning: 0, offline: 0, envCounts: {}, osCounts: {} });
   const [problems,    setProblems]    = useState([]);
   const [networkStats,    setNetworkStats]    = useState({ total: 0, online: 0, warning: 0, offline: 0, typeCounts: {} });
+  const [nasStats, setNasStats] = useState({ total: 0, online: 0, warning: 0, offline: 0, poolProblem: 0 });
   const [upsStats, setUpsStats] = useState({ total: 0, online: 0, warning: 0, offline: 0, onBattery: 0, replaceBattery: 0 });
   const [networkProblems, setNetworkProblems] = useState([]);
   const [executions,  setExecutions]  = useState([]);
@@ -174,6 +176,7 @@ export default function Dashboard() {
       setExecutions(Array.isArray(execRes.data) ? execRes.data : []);
       setRecentLogs(Array.isArray(logRes.data) ? logRes.data : []);
       if (upsRes.data) setUpsStats(upsRes.data);
+      api.get('/dashboard/nas-stats').then(r => setNasStats(r.data)).catch(() => {});   // NAS_V1
     } catch {}
     setLoading(false);
   }, []);
@@ -275,7 +278,10 @@ export default function Dashboard() {
       api.get('/dashboard/ups-stats').then(r => setUpsStats(r.data)).catch(() => {});
     });
 
-    return () => { unsub(); unsubExec(); unsubNet(); unsubUps(); };
+    const unsubNas = ws.on('nas_status', () => {
+      api.get('/dashboard/nas-stats').then(r => setNasStats(r.data)).catch(() => {});
+    });
+    return () => { unsub(); unsubExec(); unsubNet(); unsubUps(); unsubNas(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
@@ -388,6 +394,24 @@ export default function Dashboard() {
             <StatCard icon={Wifi}            label="Online"     value={upsStats.online}  color="text-green-400" onClick={() => navigate('/ups?status=online')} />
             <StatCard icon={AlertTriangle}   label="Upozorenje" value={upsStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/ups')} />
             <StatCard icon={WifiOff}         label="Offline"    value={upsStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/ups?status=offline')} />
+          </StatRow>
+        )}
+
+        {nasStats.total > 0 && (
+          <StatRow
+            icon={HardDrive}
+            title="NAS"
+            accent="amber"
+            footer={nasStats.poolProblem > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                <span className="badge-red">Problem sa pool-om: {nasStats.poolProblem}</span>
+              </div>
+            )}
+          >
+            <StatCard icon={HardDrive}     label="Ukupno"     value={nasStats.total}   onClick={() => navigate('/nas')} />
+            <StatCard icon={Wifi}          label="Online"     value={nasStats.online}  color="text-green-400" onClick={() => navigate('/nas?status=online')} />
+            <StatCard icon={AlertTriangle} label="Upozorenje" value={nasStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/nas?status=warning')} />
+            <StatCard icon={WifiOff}       label="Offline"    value={nasStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/nas?status=offline')} />
           </StatRow>
         )}
       </div>

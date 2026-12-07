@@ -21,6 +21,11 @@ class AlertSettingsUp(BaseModel):
     alertUpsOffline:          bool | None = None
     alertUpsRecovery:         bool | None = None
     alertUpsWarning:          bool | None = None
+    alertNasOffline:          bool | None = None
+    alertNasRecovery:         bool | None = None
+    alertNasWarning:          bool | None = None
+    alertNasPool:             bool | None = None
+    alertNasEvents:           bool | None = None
     alertOnExecutionFailure:  bool | None = None
     alertOnExecutionReport:   bool | None = None
 
@@ -38,6 +43,7 @@ async def get_alert_settings(tid: str, user=Depends(get_current_user)):
         """SELECT alerts_enabled, alert_on_offline, alert_on_recovery, alert_on_warning,
                   alert_network_offline, alert_network_recovery, alert_network_warning,
                   alert_ups_on_battery, alert_ups_offline, alert_ups_recovery, alert_ups_warning,
+                  alert_nas_offline, alert_nas_recovery, alert_nas_warning, alert_nas_pool, alert_nas_events,
                   alert_on_execution_failure, alert_on_execution_report
            FROM tenants WHERE id=$1""", tid)
     if not row:
@@ -62,17 +68,24 @@ async def update_alert_settings(tid: str, body: AlertSettingsUp, user=Depends(ge
              alert_ups_on_battery       = COALESCE($10, alert_ups_on_battery),
              alert_ups_offline          = COALESCE($11, alert_ups_offline),
              alert_ups_recovery         = COALESCE($12, alert_ups_recovery),
-             alert_ups_warning          = COALESCE($13, alert_ups_warning)
+             alert_ups_warning          = COALESCE($13, alert_ups_warning),
+             alert_nas_offline          = COALESCE($15, alert_nas_offline),
+             alert_nas_recovery         = COALESCE($16, alert_nas_recovery),
+             alert_nas_warning          = COALESCE($17, alert_nas_warning),
+             alert_nas_pool             = COALESCE($18, alert_nas_pool),
+             alert_nas_events           = COALESCE($19, alert_nas_events)
            WHERE id=$14
            RETURNING alerts_enabled, alert_on_offline, alert_on_recovery, alert_on_warning,
                      alert_network_offline, alert_network_recovery, alert_network_warning,
                   alert_ups_on_battery, alert_ups_offline, alert_ups_recovery, alert_ups_warning,
+                  alert_nas_offline, alert_nas_recovery, alert_nas_warning, alert_nas_pool, alert_nas_events,
                      alert_on_execution_failure, alert_on_execution_report""",
         body.alertsEnabled, body.alertOnOffline, body.alertOnRecovery, body.alertOnWarning,
         body.alertNetworkOffline, body.alertNetworkRecovery, body.alertNetworkWarning,
         body.alertOnExecutionFailure, body.alertOnExecutionReport,
         body.alertUpsOnBattery, body.alertUpsOffline, body.alertUpsRecovery, body.alertUpsWarning,
-        tid)
+        tid, body.alertNasOffline, body.alertNasRecovery, body.alertNasWarning,
+        body.alertNasPool, body.alertNasEvents)
     if not row:
         raise HTTPException(404, "Tenant nije pronadjen")
     return dict(row)

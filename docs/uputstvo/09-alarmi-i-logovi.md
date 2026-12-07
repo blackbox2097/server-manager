@@ -20,9 +20,10 @@ uključeni.
 | Serveri | Server ode offline · Server se oporavi · Upozorenje (prekoračen prag CPU/RAM/disk) |
 | Mrežni uređaji | Uređaj ode offline · Uređaj se oporavi · Upozorenje (greške na portu) |
 | UPS | Na bateriji / prazna baterija (odmah) · Oporavak i povratak struje (odmah) · Nedostupan · Upozorenje (zameni bateriju, preopterećenje, bypass) |
+| NAS | Problem sa pool-om i oporavak (odmah, jednom) · Upozorenje · Novi događaj sa NAS-a · Nedostupan · Oporavak |
 | Izvršavanje skripti | Neuspešno izvršavanje · Izveštaj posle svakog izvršavanja |
 
-Pored prekidača tenanta, svaki server i mrežni uređaj ima svoj prekidač **Mejl za upozorenja**.
+Pored prekidača tenanta, svaki server, mrežni uređaj i NAS ima svoj prekidač **Mejl za upozorenja**.
 On gasi samo mejlove za upozorenja tog uređaja; offline i oporavak idu po prekidačima tenanta.
 Docker kontejneri koji se prate koriste prekidače za servere.
 
@@ -39,7 +40,7 @@ Zato mejl za pad uređaja stiže sa kašnjenjem do 5 minuta, plus vreme potrebno
 (vidi „Statusi“ u poglavlju 1).
 
 **Izuzeci koji se šalju odmah:** UPS na bateriji, prazna baterija, povratak struje i kratak prekid
-napajanja (poglavlje 4).
+napajanja (poglavlje 4), kao i problem sa pool-om na NAS-u i njegov oporavak (poglavlje 12).
 
 Za vreme patchinga server ne šalje mejlove o promeni statusa (poglavlje 6). Zakazani rasporedi
 imaju sopstveno podešavanje mejla (poglavlje 7), ali koriste iste primaoce i isti glavni prekidač.
@@ -50,7 +51,7 @@ Stranica **Logovi** prikazuje sve što se desilo u tenantu: akcije korisnika (pr
 pokretanja, brisanja) i događaje sistema (promene statusa, alarmi, zakazana izvršavanja,
 patching).
 
-- **Filteri po kategoriji:** Sve, Serveri, Mrežni uređaji, UPS, Patching, Skripte, Zakazivanje,
+- **Filteri po kategoriji:** Sve, Serveri, Mrežni uređaji, UPS, NAS, Patching, Skripte, Zakazivanje,
   Prijave, Terminal, SSH ključevi, Tenant/Korisnici.
 - **Pretraga** (korisnik, ID, tekst), **Status** (uspešno / neuspešno), **Od datuma** i **Do
   datuma**.

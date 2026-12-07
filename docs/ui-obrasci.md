@@ -123,7 +123,7 @@ Svaka lista ima isti raspored:
 
 - Forma je u `Modal`-u. Naslov: „Novi …“ ili „Uredi: <naziv>“.
 - **Široke forme** (`size="xl"`, dve kolone `grid grid-cols-1 lg:grid-cols-2 gap-5`) koriste se za
-  entitete sa mnogo polja: server, mrežni uređaj, UPS. Ostalo ostaje na uskom modalu.
+  entitete sa mnogo polja: server, mrežni uređaj, UPS, NAS. Ostalo ostaje na uskom modalu.
 - Polja: `label` iznad `input`. Srodna kratka polja idu dva u redu (`grid grid-cols-2 gap-3`).
 - Dugmad u podnožju modala, desno: `btn-secondary` „Otkaži“, pa `btn-primary` „Sačuvaj“. Za vreme
   čuvanja dugme je onemogućeno i prikazuje `Spinner`.
@@ -143,7 +143,7 @@ Svaka lista ima isti raspored:
 - Provera u UI-ju je samo za prikaz. Svaki endpoint mora sam da proveri dozvolu
   (`check_tenant_perm`, `require_superadmin`).
 - Nova vrsta resursa sa sopstvenim upravljanjem dobija novu dozvolu (kao `perm_network_manage`,
-  `perm_ups_manage`). Dozvola se dodaje u `operator_tenants` (`schema.sql`), u
+  `perm_ups_manage`, `perm_nas_manage`). Dozvola se dodaje u `operator_tenants` (`schema.sql`), u
   `check_tenant_perm`, u formu dodele dozvola (`pages/admin/Users.jsx`) i u `hasPerm`.
 
 ## 8. Tenant i podaci uživo
@@ -190,7 +190,7 @@ Svaka lista ima isti raspored:
   - prikaz detalja u `LogRow`, ako ima posebne detalje
   - filter dugme u `CATEGORIES` na obe stranice, ako je u pitanju nova grupa akcija (prefiks, npr.
     `ups.`)
-- **Dashboard:** svaka kategorija (Serveri, Mrežni uređaji, UPS) je jedan `StatRow`: naslov levo,
+- **Dashboard:** svaka kategorija (Serveri, Mrežni uređaji, UPS, NAS) je jedan `StatRow`: naslov levo,
   kompaktne kartice po statusu desno, sopstvena boja akcenta, prigušene nule. Klik na karticu vodi
   na pregled statusa.
 
@@ -200,7 +200,7 @@ Svaka lista ima isti raspored:
 |---|---|
 | — | Dashboard |
 | Serveri | Spisak servera, Monitoring, SSH ključevi |
-| — | Mrežni uređaji, UPS |
+| — | Mrežni uređaji, UPS, NAS |
 | Operacije | Skripte, Izvršavanje, Patching, Zakazivanje, Automatizacija |
 | — | Alarmi, Logovi |
 | Infrastruktura | Lokacije i rackovi, Modeli uređaja (superadmin) |

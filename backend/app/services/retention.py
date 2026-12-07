@@ -164,6 +164,70 @@ async def _rollup_ups(ups: dict) -> int:
     return n_buckets
 
 
+_NAS_ROLLUP_SQL = f"""
+    INSERT INTO nas_metrics_rollup AS r
+        (nas_id, bucket_start, bucket_minutes, sample_count,
+         load_avg, load_max, temp_avg, temp_max, warning_samples)
+    SELECT
+        $1::uuid,
+        to_timestamp(floor(extract(epoch FROM collected_at) / $3) * $3),
+        $2, COUNT(*),
+        AVG(load1), MAX(load1), AVG(max_disk_temp), MAX(max_disk_temp),
+        COUNT(*) FILTER (WHERE status = 'warning')
+    FROM nas_metrics
+    WHERE nas_id = $1::uuid AND collected_at < $4
+    GROUP BY 2
+    ON CONFLICT (nas_id, bucket_start, bucket_minutes) DO UPDATE SET
+        {_wavg('load_avg')}, {_wavg('temp_avg')},
+        load_max = GREATEST(r.load_max, EXCLUDED.load_max),
+        temp_max = GREATEST(r.temp_max, EXCLUDED.temp_max),
+        warning_samples = r.warning_samples + EXCLUDED.warning_samples,
+        sample_count = r.sample_count + EXCLUDED.sample_count
+"""
+
+_NAS_POOL_ROLLUP_SQL = f"""
+    INSERT INTO nas_pool_metrics_rollup AS r
+        (nas_id, pool_name, bucket_start, bucket_minutes, sample_count,
+         cap_avg, cap_max, alloc_max, size_max)
+    SELECT
+        $1::uuid, pool_name,
+        to_timestamp(floor(extract(epoch FROM collected_at) / $3) * $3),
+        $2, COUNT(*),
+        AVG(capacity_pct), MAX(capacity_pct), MAX(allocated), MAX(size)
+    FROM nas_pool_metrics
+    WHERE nas_id = $1::uuid AND collected_at < $4
+    GROUP BY 2, 3
+    ON CONFLICT (nas_id, pool_name, bucket_start, bucket_minutes) DO UPDATE SET
+        {_wavg('cap_avg')},
+        cap_max = GREATEST(r.cap_max, EXCLUDED.cap_max),
+        alloc_max = GREATEST(r.alloc_max, EXCLUDED.alloc_max),
+        size_max = GREATEST(r.size_max, EXCLUDED.size_max),
+        sample_count = r.sample_count + EXCLUDED.sample_count
+"""
+
+
+async def _rollup_nas(nas: dict) -> int:
+    """NAS_V1: raw nas_metrics i nas_pool_metrics stariji od raw_retention_hours
+    -> rollup tabele, pa brisanje raw redova. Cutoff se racuna JEDNOM."""
+    nid        = nas["id"]
+    bucket_min = nas["rollup_bucket_minutes"]
+    cutoff     = datetime.now(timezone.utc) - timedelta(hours=nas["raw_retention_hours"])
+    rollup_cut = datetime.now(timezone.utc) - timedelta(days=nas["rollup_retention_days"])
+    total = 0
+    for sql, raw, roll in ((_NAS_ROLLUP_SQL, "nas_metrics", "nas_metrics_rollup"),
+                           (_NAS_POOL_ROLLUP_SQL, "nas_pool_metrics", "nas_pool_metrics_rollup")):
+        result = await execute(sql, nid, bucket_min, bucket_min * 60, cutoff)
+        try:
+            n = int(result.split()[-1])
+        except (ValueError, IndexError):
+            n = 0
+        if n:
+            await execute(f"DELETE FROM {raw} WHERE nas_id=$1 AND collected_at < $2", nid, cutoff)
+        await execute(f"DELETE FROM {roll} WHERE nas_id=$1 AND bucket_start < $2", nid, rollup_cut)
+        total += n
+    return total
+
+
 async def _rollup_network_device(device: dict) -> int:
     """Isto kao _rollup_server, ali za interface metrike mreznog uredjaja
     (preko svih njegovih interfejsa). in/out_errors i discards su DELTE
@@ -275,6 +339,22 @@ async def run_retention():
             logger.error(f"Retention: greska za UPS {u['id']}: {e}")
     if ups_buckets:
         logger.info(f"Retention: agregirano {ups_buckets} UPS bucket-a preko {len(ups_rows)} UPS uredjaja")
+
+    # --- NAS uredjaji (NAS_V1) -- takodje PRE mreznih ---
+    try:
+        nas_rows = await fetch(
+            "SELECT id, raw_retention_hours, rollup_bucket_minutes, rollup_retention_days FROM nas_devices")
+    except Exception as e:
+        logger.error(f"Retention: greska dohvatanja NAS uredjaja: {e}")
+        nas_rows = []
+    nas_buckets = 0
+    for n in nas_rows:
+        try:
+            nas_buckets += await _rollup_nas(dict(n))
+        except Exception as e:
+            logger.error(f"Retention: greska za NAS {n['id']}: {e}")
+    if nas_buckets:
+        logger.info(f"Retention: agregirano {nas_buckets} NAS bucket-a preko {len(nas_rows)} NAS uredjaja")
 
     # --- mrezni uredjaji (interface metrike) -- svi, i neaktivni, da im podaci ne ostaju zauvek ---
     try:

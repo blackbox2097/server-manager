@@ -133,6 +133,19 @@ async def network_stats(user=Depends(get_current_user)):
             "typeCounts": type_counts}
 
 
+@router.get("/nas-stats")
+async def nas_stats(user=Depends(get_current_user)):
+    """Semafor za NAS (NAS_V1); poolProblem = broj NAS-ova sa problemom pool-a."""
+    tids = await _accessible_tenant_ids(user)
+    q = "SELECT status, pool_alarm FROM nas_devices WHERE active=true"
+    rows = await fetch(q) if tids is None else await fetch(q + " AND tenant_id = ANY($1::uuid[])", tids)
+    c = {"online": 0, "warning": 0, "offline": 0}
+    for r in rows:
+        if r["status"] in c:
+            c[r["status"]] += 1
+    return {"total": len(rows), **c, "poolProblem": sum(1 for r in rows if r["pool_alarm"])}
+
+
 @router.get("/ups-stats")
 async def ups_stats(user=Depends(get_current_user)):
     """Semafor za UPS -- upozorenje obuhvata warning + on_battery + low_battery."""

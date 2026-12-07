@@ -11,7 +11,7 @@ Stanje: verzija 1.0.0, decembar 2026.
 ## 1. Pregled
 
 Server Manager je interna web aplikacija za nadzor i upravljanje serverima (Linux, Windows,
-Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP) i UPS-ovima (NUT, ViewPower, SNMP).
+Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP), UPS-ovima (NUT, ViewPower, SNMP) i NAS-ovima (TrueNAS API).
 Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih po tenantima
 (klijentima).
 
@@ -22,6 +22,7 @@ Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih
                         │ (frontend/dist)            ├── Proxmox / ESXi API ──► hipervizori
                         │                            ├── SNMP (UDP) ──► mrežni uređaji
                         │                            ├── NUT / ViewPower / SNMP ► UPS-ovi
+                        │                            ├── TrueNAS REST API ─────► NAS-ovi
                         │                            └── SMTP ──► mejl obaveštenja
                         │
  Browser ──HTTP(S)───► Nginx :20000–20100 (web proxy) ──► web interfejs uređaja
@@ -72,6 +73,7 @@ FastAPI + asyncpg. Kod je podeljen na:
 | Nadzor servera | `monitor.py` (poller, VM/kontejner sync), `conn_dispatch.py` (izbor SSH/WinRM/API), `ssh.py`, `winrm.py`, `proxmox.py`, `esxi.py` |
 | Mrežni uređaji | `snmp.py` (poller, interfejsi, upozorenja po portu) |
 | UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py`, `ups_snmp.py` |
+| NAS | `nas_poller.py` (opšta logika, pragovi, statusi) + adapter `truenas.py` |
 | Čuvanje metrika | `retention.py` (raw → rollup) |
 | Obaveštenja | `notify.py` (SMTP, digest), `automation.py` (pravila na događaje) |
 | Izvršavanje skripti | `executor.py`, `exec_registry.py` (otkazivanje, tvrdi timeout), `terminal.py` |
@@ -89,7 +91,7 @@ Pri pokretanju (`main.py`, `lifespan`):
    pyVmomi i SMTP su blokirajući i rade kroz `run_in_executor`, pa podrazumevanih ~32 niti nije
    dovoljno.
 2. Otvara se pool konekcija ka bazi.
-3. Pokreću se periodični poslovi: monitor servera, retention, SNMP, UPS, digest obaveštenja.
+3. Pokreću se periodični poslovi: monitor servera, retention, SNMP, UPS, NAS, digest obaveštenja.
 4. Oporavak posle restarta: patching nastavlja praćenje ažuriranja koja rade na serverima, a
    objedinjeno zakazivanje zatvara prekinuta izvršavanja i registruje sve rasporede.
 
@@ -109,6 +111,7 @@ Postoji **jedan** `AsyncIOScheduler` (`monitor.scheduler`). Svi moduli dodaju po
 | `cleanup_logs` — stari audit zapisi | svaki dan u 03:15 | `audit.py` |
 | `snmp_poll` — mrežni uređaji | tik 5 s | `snmp.py` |
 | `ups_poll` — UPS-ovi | tik 5 s | `ups_poller.py` |
+| `nas_poll` — NAS-ovi | tik 5 s, neblokirajući (semafor 5) | `nas_poller.py` |
 | `retention` — raw → rollup | 300 s (`retention_tick_sec`) | `retention.py` |
 | `notify_digest` — zbirni mejlovi | 300 s (`notification_digest_interval_sec`) | `notify.py` |
 | `sched_<id>` — korisnički rasporedi | cron ili jednom | `schedules.py` |
@@ -195,16 +198,44 @@ Nule za napon baterije, temperaturu i frekvenciju znače „nema podatka“; ula
 podatak. Novi profil (npr. APC PowerNet-MIB) se dodaje u `detect_profile()` / `derive_status()`,
 bez izmene šeme ili forme.
 
+### NAS
+
+Sopstvena kategorija (`NAS_V1`), po obrascu UPS-a: `nas_poller.py` je opšta logika, a izvori su
+adapteri sa ugovorom `async fetch(nas) -> dict` koji vraćaju `identity`, `metrics`, `pools`,
+`disks` i `alerts`. Za razliku od UPS pollera, tik ne čeka najsporiji uređaj (taskovi + semafor,
+kao `snmp.py`).
+
+- `truenas.py` čita REST API `/api/v2.0` (Bearer API ključ, `httpx`, klijent se uvek zatvara):
+  `system/info`, `pool`, `disk`, `alert/list`, `boot/get_state` i `POST disk/temperatures`
+  (`{"names": [...]}`). Na 12.0 `disk.pool` je prazan, pa se disk vezuje za pool preko `zfs_guid`
+  iz topologije; popunjenost je zbir `stats.size/allocated` data/special/dedup vdev-ova.
+- `evaluate()` (čista funkcija) daje status i razloge: problem sa pool-om (pool nije ONLINE ili
+  `healthy=false`, disk u pool-u DEGRADED/FAULTED/OFFLINE/UNAVAIL/REMOVED), greške diska R/W/C,
+  greške scrub-a, popunjenost ≥ praga, temperatura ≥ praga, aktivan alarm izvora (WARNING+, nije
+  `dismissed` ni `one_shot`). Pragovi: `nas_warn_pool_pct` / `nas_warn_disk_temp_c` u `config.py`,
+  po NAS-u `warn_pool_pct` / `warn_disk_temp_c` (NULL = globalni, 0 = ne prati). Histereza u
+  memoriji (temperatura 2 °C, popunjenost 1 %).
+- `nas_devices.pool_alarm` pamti stanje problema sa pool-om: promena okida **jedan** hitan mejl
+  (`notify_nas_pool`) i audit `nas.pool_problem` / `nas.pool_ok`; prelaz statusa izazvan samo
+  pool-om ne šalje dodatni mejl upozorenja.
+- `nas_devices.seen_alerts` pamti ID-jeve alarma izvora: nov WARNING+ alarm → audit `nas.alert` i
+  red u digestu (`notify_nas_event`, sopstveni `resource_id` po događaju). Prvi poll samo pamti.
+- Trenutno stanje pool-ova, diskova i alarma je JSONB u `nas_devices` (zamenjuje se svakim
+  poll-om); istorija je u `nas_metrics` (load, najviša temperatura) i `nas_pool_metrics`
+  (popunjenost po pool-u), sa rollup-om od početka.
+- Novi izvor (Synology, QNAP) je novi adapter u `_adapters()`, nova vrednost u
+  `nas_devices_source_check` i opcija u formi.
+
 ## 7. Obaveštenja
 
 - Potvrđena promena statusa upisuje red u `pending_notifications`.
 - `notify_digest` svakih 5 min šalje **jedan zbirni mejl po tenantu** (grupisano: offline →
   upozorenje → oporavak, sa detekcijom treperenja). Subject i stavke nose ime tenanta
   (`[Tenant] Server`).
-- **Hitno** (UPS na bateriji ili prazna baterija, povratak napajanja, kratak prekid) — red se
-  upisuje i digest za taj tenant se šalje odmah.
-- Primaoci i prekidači su po tenantu (`alert_*`), uz prekidač „mejl za upozorenja“ po serveru i po
-  mrežnom uređaju.
+- **Hitno** (UPS na bateriji ili prazna baterija, povratak napajanja, kratak prekid; problem sa
+  pool-om na NAS-u i njegov oporavak) — red se upisuje i digest za taj tenant se šalje odmah.
+- Primaoci i prekidači su po tenantu (`alert_*`), uz prekidač „mejl za upozorenja“ po serveru, po
+  mrežnom uređaju i po NAS-u.
 - U digestu se povezani VM serveri (`virtual_machines.linked_server_id`) prikazuju ispod svog
   hipervizora, uz napomenu kada je hipervizor već offline.
 - **Automatizacija** (`automation.py`) reaguje na iste događaje (offline, oporavak, prag metrike,
@@ -221,7 +252,7 @@ bez izmene šeme ili forme.
   izlazu (`exec_output_chunk` dopisuje).
 - `ws_manager.broadcast(event, data, tenant_id)` šalje događaj samo korisnicima koji imaju pristup
   tom tenantu (superadmin dobija sve).
-- Događaji: `metrics`, `network_status`, `ups_status`, `exec_created`, `exec_server_start`,
+- Događaji: `metrics`, `network_status`, `ups_status`, `nas_status`, `exec_created`, `exec_server_start`,
   `exec_output_chunk`, `exec_server_done`, `exec_finished`, `patch_run`, `patch_output`.
 - `/ws/terminal/{tenant}/{server}` — interaktivni SSH terminal (Paramiko shell ↔ WebSocket).
 - Keepalive: uvicorn šalje ping na 20 s, a Nginx `/ws` ima `proxy_read_timeout 3600s`.
@@ -299,6 +330,7 @@ Grupe tabela:
 | Serveri | `servers`, `ssh_keys`, `metrics`, `metrics_rollup`, `virtual_machines`, `docker_stack_monitoring`, `server_nics` |
 | Mrežni uređaji | `network_devices`, `network_device_interfaces`, `network_device_interface_metrics`, `…_rollup` |
 | UPS | `ups_devices`, `ups_metrics`, `ups_metrics_rollup` |
+| NAS | `nas_devices`, `nas_metrics`, `nas_pool_metrics`, `nas_metrics_rollup`, `nas_pool_metrics_rollup` |
 | Skripte i izvršavanje | `scripts`, `executions`, `execution_results` |
 | Zakazivanje i patching | `schedules`, `schedule_runs`, `patch_runs` |
 | Obaveštenja i automatizacija | `alert_recipients`, `smtp_settings`, `pending_notifications`, `automation_rules`, `automation_last_run` |
@@ -312,11 +344,12 @@ uzoraka) i čuvaju `rollup_retention_days`. Podrazumevano:
 - serveri — po podešavanju servera
 - interfejsi mrežnih uređaja — 72 h raw, bucket 60 min, 90 dana
 - UPS — 72 h raw, bucket 5 min, 90 dana
+- NAS — 72 h raw, bucket 60 min, 365 dana (trend popunjenosti pool-a)
 
 Svaka nova tabela metrika mora od početka imati rollup i brisanje: tabela interfejsa je bez njega
 narasla na 14 GB.
 
-**Brisanje.** Serveri, mrežni uređaji i UPS-ovi se brišu stvarno (DELETE + CASCADE). Tenanti i
+**Brisanje.** Serveri, mrežni uređaji, UPS-ovi i NAS-ovi se brišu stvarno (DELETE + CASCADE). Tenanti i
 korisnici se brišu meko (soft delete).
 
 ## 13. Bezbednost
@@ -326,7 +359,7 @@ korisnici se brišu meko (soft delete).
 - **Uloge:** `superadmin` (sve, uključujući admin deo) i `operator`. Operater ima pristup samo
   dodeljenim tenantima, sa dozvolama po tenantu u `operator_tenants`: `perm_view`,
   `perm_scripts_run`, `perm_scripts_manage`, `perm_servers_manage`, `perm_keys_manage`,
-  `perm_network_manage`, `perm_ups_manage`. Provera ide kroz `check_tenant_perm()`.
+  `perm_network_manage`, `perm_ups_manage`, `perm_nas_manage`. Provera ide kroz `check_tenant_perm()`.
 - **Tajne u bazi** (lozinke, SSH ključevi, API tokeni) su šifrovane AES-256-GCM ključem
   `ENCRYPTION_KEY` iz `.env` (`crypto.py`). Bez tog ključa baza iz backupa je neupotrebljiva, pa ga
   `.smbak` nosi zaštićenog backup lozinkom (poglavlje 14). Promena formata u `crypto.py` traži

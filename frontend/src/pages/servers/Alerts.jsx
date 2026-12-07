@@ -17,6 +17,14 @@ const NETWORK_TRIGGERS = [
   { key: 'alertNetworkWarning',     dbKey: 'alert_network_warning',      label: 'Upozorenje na mrežnom uređaju' },
 ];
 
+const NAS_TRIGGERS = [   // NAS_V1
+  { key: 'alertNasPool',     dbKey: 'alert_nas_pool',     label: 'Problem sa pool-om (degradiran pool, neispravan disk) i njegov oporavak — šalje se odmah, jednom' },
+  { key: 'alertNasWarning',  dbKey: 'alert_nas_warning',  label: 'Upozorenje na NAS-u (popunjenost, temperatura, greške diska, aktivan alarm NAS-a)' },
+  { key: 'alertNasEvents',   dbKey: 'alert_nas_events',   label: 'Novi događaj sa NAS-a (npr. neuspela replikacija, neplaniran restart)' },
+  { key: 'alertNasOffline',  dbKey: 'alert_nas_offline',  label: 'NAS nedostupan (API ne odgovara)' },
+  { key: 'alertNasRecovery', dbKey: 'alert_nas_recovery', label: 'NAS se oporavi' },
+];
+
 const UPS_TRIGGERS = [
   { key: 'alertUpsOnBattery',       dbKey: 'alert_ups_on_battery',       label: 'UPS pređe na bateriju ili je baterija skoro prazna (šalje se odmah)' },
   { key: 'alertUpsRecovery',        dbKey: 'alert_ups_recovery',         label: 'UPS se oporavi — povratak struje šalje se odmah' },
@@ -155,6 +163,19 @@ export default function Alerts() {
       <div className="card space-y-3">
         <p className="text-sm font-medium text-gray-300">UPS — kada slati alarme</p>
         {UPS_TRIGGERS.map(t => (
+          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t.label}</span>
+            <input type="checkbox" className="accent-brand-500 w-4 h-4"
+              checked={settings?.[t.dbKey] || false}
+              disabled={!canManage || !settings?.alerts_enabled}
+              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+          </label>
+        ))}
+      </div>
+
+      <div className="card space-y-3">
+        <p className="text-sm font-medium text-gray-300">NAS — kada slati alarme</p>
+        {NAS_TRIGGERS.map(t => (
           <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
             <span className="text-sm text-gray-400">{t.label}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"

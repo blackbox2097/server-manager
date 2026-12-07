@@ -17,6 +17,7 @@ korenu projekta.
 9. [Alarmi, mejlovi i logovi](09-alarmi-i-logovi.md) — primaoci, prekidači, zbirni mejl, logovi
 10. [Lokacije i rackovi](10-lokacije-i-rackovi.md) — lokacije, prostorije, rackovi, pečovanje
 11. [Administracija](11-administracija.md) — tenanti, operateri, SMTP, backup i restore, modeli uređaja (superadmin)
+12. [NAS](12-nas.md) — TrueNAS preko API ključa, pool-ovi, diskovi, hitna obaveštenja za pool
 
 ## Ko šta vidi
 
@@ -36,6 +37,7 @@ ostale dozvole se uključuju po potrebi:
 | SSH ključevi | SSH ključevi tenanta |
 | Upravljanje mrežnim uređajima | Mrežni uređaji i njihov web interfejs |
 | Upravljanje UPS uređajima | UPS uređaji |
+| Upravljanje NAS uređajima | NAS uređaji |
 
 ## Pomoć u aplikaciji
 

@@ -19,6 +19,7 @@ const CATEGORIES = [
   { label: 'Serveri',    prefix: 'server.'      },
   { label: 'Mrežni uređaji', prefix: 'networkdevice.' },
   { label: 'UPS', prefix: 'ups.' },
+  { label: 'NAS', prefix: 'nas.' },
   { label: 'Patching', prefix: 'patch.' },
   { label: 'Skripte',    prefix: 'script.'      },
   { label: 'Zakazivanje',prefix: 'schedule.'    },
@@ -71,6 +72,11 @@ export function actionLabel(action, details) {
     'ups.status_on_battery': 'UPS na bateriji', 'ups.status_low_battery': 'UPS — prazna baterija',
     'ups.status_offline': 'UPS nedostupan', 'ups.status_warning': 'Upozorenje na UPS-u',
     'ups.status_online': 'UPS online', 'ups.recovery': 'UPS se oporavio',
+    'nas.create': 'NAS dodat', 'nas.update': 'NAS izmenjen', 'nas.delete': 'NAS obrisan',
+    'nas.status_warning': 'Upozorenje na NAS-u', 'nas.status_offline': 'NAS nedostupan',
+    'nas.status_online': 'NAS online', 'nas.recovery': 'NAS se oporavio',
+    'nas.pool_problem': 'NAS — problem sa pool-om', 'nas.pool_ok': 'NAS — pool ponovo ispravan',
+    'nas.alert': 'NAS — alarm sa uređaja',
     'ups.event': 'UPS događaj', 'ups.power_blip': 'UPS — kratak prekid napajanja',
     'script.create': 'Skripta dodata', 'script.update': 'Skripta izmenjena', 'script.delete': 'Skripta obrisana',
     'script.execute': 'Skripta izvrsena',
@@ -164,6 +170,11 @@ function detailsSummary(log) {
         {d.name && <div className="truncate">Uređaj: {d.name} — bio u stanju "{d.from === 'warning' ? 'upozorenje' : 'offline'}"</div>}
       </>
     );
+  }
+  if (log.action.startsWith('nas.') && d.name) {   // NAS_V1
+    const txt = d.text || d.reason || (d.host ? `(${d.host})` : '');
+    const st = d.from ? ` (${d.from} → ${d.to})` : '';
+    return <div className="truncate">NAS: {d.name}{st}{txt && log.action !== 'nas.recovery' ? ` — ${txt}` : ''}</div>;
   }
   if (log.action === 'ups.power_blip' && d.name) {
     return <div className="truncate">UPS: {d.name} — prekid {d.start} – {d.end}{d.duration != null ? ` (${d.duration} s)` : ''}</div>;
@@ -327,6 +338,18 @@ function detailsExpanded(log) {
         {(d.from || d.to) && (
           <div>Status: {STATUS_LABELS[d.from] || d.from} -&gt; {STATUS_LABELS[d.to] || d.to}</div>
         )}
+      </div>
+    );
+  }
+  if (log.action.startsWith('nas.') && d.name) {   // NAS_V1
+    return (
+      <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
+        <div>NAS: <span className="text-gray-300">{d.name}</span></div>
+        {d.host && <div>Adresa: <span className="text-gray-300">{d.host}</span></div>}
+        {(d.from || d.to) && <div>Status: {d.from} -&gt; {d.to}</div>}
+        {d.reason && <div>Razlog: <span className="text-gray-300">{d.reason}</span></div>}
+        {d.text && <div>Alarm ({d.level}{d.one_shot ? ', događaj' : ''}): <span className="text-gray-300 whitespace-pre-line">{d.text}</span></div>}
+        {d.at && <div>Vreme (NAS): <span className="text-gray-300">{new Date(d.at).toLocaleString('sr-RS')}</span></div>}
       </div>
     );
   }

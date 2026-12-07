@@ -13,7 +13,7 @@ Aplikacija se otvara u browseru na adresi servera na kome je instalirana (npr.
 
 ## Tenanti
 
-Tenant je jedan klijent ili jedna celina (firma, lokacija). Serveri, mrežni uređaji, UPS-ovi,
+Tenant je jedan klijent ili jedna celina (firma, lokacija). Serveri, mrežni uređaji, UPS-ovi, NAS-ovi,
 skripte, rasporedi i primaoci mejlova pripadaju tenantu.
 
 - Aktivni tenant se bira u vrhu stranice. Skoro sve stranice prikazuju podatke samo za izabrani
@@ -26,7 +26,7 @@ skripte, rasporedi i primaoci mejlova pripadaju tenantu.
 
 Dashboard daje pregled stanja kroz sve dostupne tenante.
 
-- **Semafori:** po jedan red za servere, mrežne uređaje i UPS-ove, sa brojem uređaja po statusu
+- **Semafori:** po jedan red za servere, mrežne uređaje, UPS-ove i NAS-ove, sa brojem uređaja po statusu
   (online, upozorenje, offline). Klik na broj otvara listu tih uređaja.
 - **Problematični serveri** i **Problematični mrežni uređaji:** samo uređaji koji su trenutno u
   upozorenju ili offline, grupisani po tenantu. Klik na red otvara taj tenant.
@@ -40,7 +40,7 @@ Dashboard daje pregled stanja kroz sve dostupne tenante.
 | Status | Značenje |
 |---|---|
 | **Online** | Uređaj odgovara i sve je u granicama |
-| **Upozorenje** | Uređaj odgovara, ali nešto nije u redu: server je preko praga za CPU, RAM ili disk; mrežni uređaj ima greške na portu; UPS je u stanju upozorenja. Razlog se vidi uz status |
+| **Upozorenje** | Uređaj odgovara, ali nešto nije u redu: server je preko praga za CPU, RAM ili disk; mrežni uređaj ima greške na portu; UPS je u stanju upozorenja; NAS ima problem sa pool-om, diskom, popunjenošću ili temperaturom. Razlog se vidi uz status |
 | **Offline** | Uređaj ne odgovara, ili prijava na njega ne uspeva |
 | **Nepoznato** | Uređaj je tek dodat i još nije proveren |
 

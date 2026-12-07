@@ -711,6 +711,120 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_ups_warning    BOOLEAN NOT NU
 -- Dozvola za upravljanje UPS uredjajima -- odvojena od perm_network_manage.
 ALTER TABLE operator_tenants ADD COLUMN IF NOT EXISTS perm_ups_manage BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- ── NAS (NAS_V1, 7.12.2026) ─────────────────────────────────────────────────
+-- Sopstvena kategorija (kao UPS). Izvori su adapteri: 'truenas' (REST API);
+-- kasnije 'synology', 'qnap'. Trenutno stanje pool-ova, diskova i alarma
+-- izvora cuva se kao JSONB (zamenjuje se svakim poll-om); istorija u
+-- nas_metrics / nas_pool_metrics sa rollup-om od pocetka.
+CREATE TABLE IF NOT EXISTS nas_devices (
+    id                    UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id             UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name                  TEXT        NOT NULL,
+    description           TEXT,
+    location              TEXT,
+    source                TEXT        NOT NULL DEFAULT 'truenas',
+    host                  TEXT        NOT NULL,
+    port                  INTEGER     NOT NULL DEFAULT 443,
+    scheme                TEXT        NOT NULL DEFAULT 'https',
+    verify_tls            BOOLEAN     NOT NULL DEFAULT FALSE,
+    api_key_enc           TEXT,
+    poll_interval_sec     INTEGER     NOT NULL DEFAULT 60,
+    warn_pool_pct         SMALLINT,               -- NULL = globalni prag, 0 = ne prati
+    warn_disk_temp_c      SMALLINT,               -- NULL = globalni prag, 0 = ne prati
+    email_alerts          BOOLEAN     NOT NULL DEFAULT TRUE,
+    raw_retention_hours   INTEGER     NOT NULL DEFAULT 72,
+    rollup_bucket_minutes INTEGER     NOT NULL DEFAULT 60,
+    rollup_retention_days INTEGER     NOT NULL DEFAULT 365,
+    status                TEXT        NOT NULL DEFAULT 'unknown',
+    pool_alarm            BOOLEAN     NOT NULL DEFAULT FALSE,
+    version               TEXT,
+    hostname              TEXT,
+    model                 TEXT,
+    cpu_model             TEXT,
+    cores                 INTEGER,
+    physmem               BIGINT,
+    uptime_sec            BIGINT,
+    load1                 NUMERIC(7,2),
+    max_disk_temp         NUMERIC(5,1),
+    pools                 JSONB,
+    disks                 JSONB,
+    alerts                JSONB,
+    seen_alerts           JSONB,
+    last_seen_at          TIMESTAMPTZ,
+    last_error            TEXT,
+    active                BOOLEAN     NOT NULL DEFAULT TRUE,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by            UUID        REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas')),
+    CONSTRAINT nas_devices_scheme_check CHECK (scheme IN ('http', 'https')),
+    CONSTRAINT nas_devices_status_check CHECK (status IN ('online', 'warning', 'offline', 'unknown')),
+    CONSTRAINT nas_devices_poll_interval_check CHECK (poll_interval_sec >= 15),
+    CONSTRAINT nas_devices_retention_check CHECK (
+        raw_retention_hours > 0 AND rollup_bucket_minutes > 0 AND rollup_retention_days > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_nas_devices_tenant ON nas_devices (tenant_id);
+
+CREATE TABLE IF NOT EXISTS nas_metrics (
+    id             BIGSERIAL   PRIMARY KEY,
+    nas_id         UUID        NOT NULL REFERENCES nas_devices(id) ON DELETE CASCADE,
+    collected_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    status         TEXT,
+    load1          NUMERIC(7,2),
+    load5          NUMERIC(7,2),
+    load15         NUMERIC(7,2),
+    max_disk_temp  NUMERIC(5,1)
+);
+CREATE INDEX IF NOT EXISTS idx_nas_metrics_nas_time ON nas_metrics (nas_id, collected_at DESC);
+
+CREATE TABLE IF NOT EXISTS nas_pool_metrics (
+    id             BIGSERIAL   PRIMARY KEY,
+    nas_id         UUID        NOT NULL REFERENCES nas_devices(id) ON DELETE CASCADE,
+    pool_name      TEXT        NOT NULL,
+    collected_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    capacity_pct   NUMERIC(5,1),
+    allocated      BIGINT,
+    size           BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_nas_pool_metrics_nas_time ON nas_pool_metrics (nas_id, collected_at DESC);
+
+CREATE TABLE IF NOT EXISTS nas_metrics_rollup (
+    id              BIGSERIAL   PRIMARY KEY,
+    nas_id          UUID        NOT NULL REFERENCES nas_devices(id) ON DELETE CASCADE,
+    bucket_start    TIMESTAMPTZ NOT NULL,
+    bucket_minutes  INTEGER     NOT NULL,
+    sample_count    INTEGER     NOT NULL,
+    load_avg NUMERIC(7,2), load_max NUMERIC(7,2),
+    temp_avg NUMERIC(5,1), temp_max NUMERIC(5,1),
+    warning_samples INTEGER     NOT NULL DEFAULT 0,
+    CONSTRAINT nas_rollup_unique UNIQUE (nas_id, bucket_start, bucket_minutes)
+);
+
+CREATE TABLE IF NOT EXISTS nas_pool_metrics_rollup (
+    id              BIGSERIAL   PRIMARY KEY,
+    nas_id          UUID        NOT NULL REFERENCES nas_devices(id) ON DELETE CASCADE,
+    pool_name       TEXT        NOT NULL,
+    bucket_start    TIMESTAMPTZ NOT NULL,
+    bucket_minutes  INTEGER     NOT NULL,
+    sample_count    INTEGER     NOT NULL,
+    cap_avg NUMERIC(5,1), cap_max NUMERIC(5,1), alloc_max BIGINT, size_max BIGINT,
+    CONSTRAINT nas_pool_rollup_unique UNIQUE (nas_id, pool_name, bucket_start, bucket_minutes)
+);
+
+-- Alarmi za NAS -- odvojen set prekidaca. Pool problem/oporavak ide mejlom
+-- ODMAH (jednom po promeni), dogadjaji izvora (WARNING+) u digestu.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_offline  BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_recovery BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_warning  BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_pool     BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_events   BOOLEAN NOT NULL DEFAULT true;
+
+-- Dozvola za upravljanje NAS uredjajima.
+ALTER TABLE operator_tenants ADD COLUMN IF NOT EXISTS perm_nas_manage BOOLEAN NOT NULL DEFAULT FALSE;
+GRANT SELECT, INSERT, UPDATE, DELETE ON nas_devices, nas_metrics, nas_pool_metrics,
+    nas_metrics_rollup, nas_pool_metrics_rollup TO servermanager;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO servermanager;
+
 -- ── Infrastruktura: lokacije (sobe), rackovi, uredjaji u racku (13.11.2026) ──
 -- Fizicka dokumentacija -- nista ovde ne menja mrezu. Sve je po tenantu.
 -- Izgled uredjaja dolazi iz biblioteke modela (backend/app/device_models),

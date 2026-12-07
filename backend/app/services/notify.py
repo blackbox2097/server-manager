@@ -102,8 +102,8 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
         # zasebne linije. Ako je hipervizor vec offline iz ranijeg paketa,
         # linija servera ostaje uz napomenu (Ivanova odluka: opcija a).
         def _cat(st):
-            return ("offline" if st == "offline" else "online" if st == "online"
-                    else "warning" if st in ("warning", "on_battery", "low_battery", "power_blip") else None)
+            return ("offline" if st == "offline" else "online" if st in ("online", "nas_pool_ok")
+                    else "warning" if st in ("warning", "on_battery", "low_battery", "power_blip", "nas_pool_problem", "nas_event") else None)
         corr_nested: dict = {}       # parent_key -> [imena povezanih servera]
         corr_skip: set = set()       # child kljucevi prikazani ispod hipervizora
         corr_note: dict = {}         # child_key -> napomena
@@ -157,7 +157,9 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                 metrics_parts.append(f'<span style="color:#374151;">{label}: {round(float(val))}%</span>')
             metrics_html = (f'<div style="margin-top:2px; font-size:13px;">{" &nbsp;|&nbsp; ".join(metrics_parts)}</div>'
                              if metrics_parts else "")
-            err_label = "Razlog" if last["new_status"] == "warning" else "Greška"
+            err_label = ("Razlog" if last["new_status"] == "warning"
+                         else "Detalji" if last["new_status"] in ("nas_pool_problem", "nas_pool_ok", "nas_event")
+                         else "Greška")
             error_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">{err_label}: {html.escape(last["error_message"])}</div>'
                           if last["error_message"] else "")
             note_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">({corr_note[key]})</div>'
@@ -175,10 +177,10 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                 </div>"""
             if last["new_status"] == "offline":
                 offline_lines.append(line)
-            elif last["new_status"] in ("warning", "on_battery", "low_battery", "power_blip"):
+            elif last["new_status"] in ("warning", "on_battery", "low_battery", "power_blip", "nas_pool_problem", "nas_event"):
                 warning_lines.append(line)
                 warn_kinds[last["new_status"]] = warn_kinds.get(last["new_status"], 0) + 1
-            elif last["new_status"] == "online":
+            elif last["new_status"] in ("online", "nas_pool_ok"):
                 recovery_lines.append(line)
         if not (offline_lines or warning_lines or recovery_lines):
             await execute("DELETE FROM pending_notifications WHERE id = ANY($1::bigint[])", ids)
@@ -188,7 +190,8 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
         # DIGEST_SUBJECT_V1 (4.12.2026): UPS stanja imenom u naslovu ("1 na bateriji"), ne kao "upozorenja"
         _warn_txt = [f"{warn_kinds[k]} {lbl}" for k, lbl in (
             ("low_battery", "prazna baterija"), ("on_battery", "na bateriji"),
-            ("power_blip", "kratak prekid napajanja"), ("warning", "upozorenja")) if warn_kinds.get(k)]
+            ("power_blip", "kratak prekid napajanja"), ("nas_pool_problem", "problem sa pool-om"),
+            ("warning", "upozorenja"), ("nas_event", "NAS događaj")) if warn_kinds.get(k)]
         if offline_lines: subject_parts.append(f"{len(offline_lines)} offline{_plus(corr_counts['offline'])}")
         subject_parts.extend(_warn_txt)
         if recovery_lines: subject_parts.append(f"{len(recovery_lines)} oporavka{_plus(corr_counts['online'])}")
@@ -247,7 +250,9 @@ def start():
 def _status_label(s: str) -> str:
     return {"online": "ONLINE", "offline": "OFFLINE", "warning": "UPOZORENJE", "unknown": "NEPOZNATO",
             "on_battery": "NA BATERIJI", "low_battery": "PRAZNA BATERIJA",
-            "power_blip": "KRATAK PREKID NAPAJANJA"}.get(s, s)
+            "power_blip": "KRATAK PREKID NAPAJANJA",
+            "nas_pool_problem": "PROBLEM SA POOL-OM", "nas_pool_ok": "POOL ISPRAVAN",
+            "nas_event": "DOGAĐAJ"}.get(s, s)
 
 
 async def notify_server_status(server: dict, old_status: str, new_status: str, metrics: dict | None = None):
@@ -449,6 +454,73 @@ async def notify_ups_power_blip(ups: dict, start: str, end: str, duration: int |
         await send_digest_emails(tenant_id=str(ups["tenant_id"]))
     except Exception:
         logger.exception("UPS: trenutno slanje (kratak prekid) neuspesno -- ostaje za periodicni digest")
+
+
+# ── NAS (7.12.2026) ─────────────────────────────────────────────────────────
+async def _nas_tenant(nas: dict):
+    t = await fetchrow(
+        "SELECT alerts_enabled, alert_nas_offline, alert_nas_recovery, alert_nas_warning, "
+        "alert_nas_pool, alert_nas_events FROM tenants WHERE id=$1", nas["tenant_id"])
+    return t if t and t["alerts_enabled"] else None
+
+
+async def notify_nas_status(nas: dict, old_status: str, new_status: str):
+    """Potvrdjena promena statusa NAS-a (nas_poller.py) -- digest, kao serveri.
+    Prekidac po NAS-u (email_alerts) gasi SAMO mejlove upozorenja i oporavka
+    iz njih; offline i oporavak iz offline-a idu po tenant prekidacima."""
+    if old_status == new_status:
+        return
+    tenant = await _nas_tenant(nas)
+    if not tenant:
+        return
+    warn_mail   = nas.get("email_alerts") is not False
+    is_offline  = new_status == "offline"
+    is_warning  = new_status == "warning" and old_status != "offline" and warn_mail
+    is_recovery = new_status == "online" and (old_status == "offline" or (old_status == "warning" and warn_mail))
+    if not ((is_offline and tenant["alert_nas_offline"]) or
+            (is_warning and tenant["alert_nas_warning"]) or
+            (is_recovery and tenant["alert_nas_recovery"])):
+        return
+    err = nas.get("last_error")
+    await execute(
+        """INSERT INTO pending_notifications
+             (tenant_id, resource_type, resource_id, resource_name, old_status, new_status, error_message)
+           VALUES ($1,'nas',$2,$3,$4,$5,$6)""",
+        nas["tenant_id"], nas["id"], nas["name"], old_status, new_status,
+        (err[:300] if err and (is_offline or is_warning) else None))
+
+
+async def notify_nas_pool(nas: dict, problem: bool, text: str):
+    """Problem sa pool-om nastao / otklonjen -- jedan TRENUTNI mejl po promeni
+    (Ivanova odluka 7.12.2026), prekidac alert_nas_pool."""
+    tenant = await _nas_tenant(nas)
+    if not tenant or not tenant["alert_nas_pool"]:
+        return
+    await execute(
+        """INSERT INTO pending_notifications
+             (tenant_id, resource_type, resource_id, resource_name, old_status, new_status, error_message)
+           VALUES ($1,'nas_pool',$2,$3,$4,$5,$6)""",
+        nas["tenant_id"], nas["id"], nas["name"],
+        "online" if problem else "nas_pool_problem",
+        "nas_pool_problem" if problem else "nas_pool_ok", text[:300])
+    try:
+        await send_digest_emails(tenant_id=str(nas["tenant_id"]))
+    except Exception:
+        logger.exception("NAS: trenutno slanje (pool) neuspesno -- ostaje za periodicni digest")
+
+
+async def notify_nas_event(nas: dict, text: str):
+    """Nov alarm izvora (WARNING+) -- linija u digestu, prekidac alert_nas_events.
+    Svaki dogadjaj je zaseban red u mejlu (sopstveni resource_id), da se vise
+    dogadjaja istog NAS-a ne stopi u jednu liniju."""
+    tenant = await _nas_tenant(nas)
+    if not tenant or not tenant["alert_nas_events"]:
+        return
+    await execute(
+        """INSERT INTO pending_notifications
+             (tenant_id, resource_type, resource_id, resource_name, old_status, new_status, error_message)
+           VALUES ($1,'nas_event',gen_random_uuid(),$2,'online','nas_event',$3)""",
+        nas["tenant_id"], nas["name"], text[:300])
 
 
 async def notify_execution(execution_id: str):
