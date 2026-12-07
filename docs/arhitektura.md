@@ -11,7 +11,7 @@ Stanje: verzija 1.0.0, decembar 2026.
 ## 1. Pregled
 
 Server Manager je interna web aplikacija za nadzor i upravljanje serverima (Linux, Windows,
-Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP) i UPS-ovima (NUT, ViewPower).
+Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP) i UPS-ovima (NUT, ViewPower, SNMP).
 Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih po tenantima
 (klijentima).
 
@@ -21,7 +21,7 @@ Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih
                         │ statički frontend          ├── SSH / WinRM ──► serveri
                         │ (frontend/dist)            ├── Proxmox / ESXi API ──► hipervizori
                         │                            ├── SNMP (UDP) ──► mrežni uređaji
-                        │                            ├── NUT / ViewPower ──► UPS-ovi
+                        │                            ├── NUT / ViewPower / SNMP ► UPS-ovi
                         │                            └── SMTP ──► mejl obaveštenja
                         │
  Browser ──HTTP(S)───► Nginx :20000–20100 (web proxy) ──► web interfejs uređaja
@@ -71,7 +71,7 @@ FastAPI + asyncpg. Kod je podeljen na:
 |---|---|
 | Nadzor servera | `monitor.py` (poller, VM/kontejner sync), `conn_dispatch.py` (izbor SSH/WinRM/API), `ssh.py`, `winrm.py`, `proxmox.py`, `esxi.py` |
 | Mrežni uređaji | `snmp.py` (poller, interfejsi, upozorenja po portu) |
-| UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py` |
+| UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py`, `ups_snmp.py` |
 | Čuvanje metrika | `retention.py` (raw → rollup) |
 | Obaveštenja | `notify.py` (SMTP, digest), `automation.py` (pravila na događaje) |
 | Izvršavanje skripti | `executor.py`, `exec_registry.py` (otkazivanje, tvrdi timeout), `terminal.py` |
@@ -175,6 +175,25 @@ Pojedinosti:
 `async fetch(ups) -> dict` (status, metrike, identitet). Adapter na grešku baca izuzetak i UPS se
 vodi kao offline. Debounce postoji samo za offline. ViewPower adapter čita i dnevnik događaja da bi
 otkrio kratke prekide koje poll ne uhvati.
+
+SNMP adapter (`ups_snmp.py`) čita RFC 1628 UPS-MIB (`1.3.6.1.2.1.33`) jednim GET-om; tabelu
+alarma (`33.1.6.2`) walk-uje samo kada je `upsAlarmsPresent > 0`. Deli singleton `SnmpEngine` i
+`_build_auth()` sa `snmp.py` (kolone `snmp_version`, `community_enc`, `v3_*` u `ups_devices` imaju
+ista imena kao u `network_devices`). Tumačenje ide kroz **profil** izabran po `sysObjectID`:
+
+- `rfc1628` — status iz `upsOutputSource` (3 mreža, 5 baterija, 4 bypass), `upsBatteryStatus`
+  3/4 i tabele alarma (batteryBad → zameni bateriju, overload, bypass...).
+- `mikrotik` (`1.3.6.1.4.1.14988.*`, UPS na USB/serijskom portu rutera) — RouterOS ne daje
+  `upsOutputSource` ni alarme, a `upsBatteryStatus` ostaje 2 i na bateriji (izmereno na ROS
+  7.25.2), pa važi rezervna logika: ulazni napon < 100 V = na bateriji, na bateriji i ≤ 20 % =
+  prazna baterija. Ista rezervna logika važi i za `rfc1628` uređaj bez `upsOutputSource`.
+  RouterOS pri prelasku na bateriju na jedan poll vrati sve nule (baterija, autonomija, izlazni
+  napon); takav uzorak adapter odbacuje kao grešku, pa ga offline debounce ignoriše (bez lažne
+  „prazne baterije“), a ako nule potraju UPS postaje offline.
+
+Nule za napon baterije, temperaturu i frekvenciju znače „nema podatka“; ulazni napon 0 je stvaran
+podatak. Novi profil (npr. APC PowerNet-MIB) se dodaje u `detect_profile()` / `derive_status()`,
+bez izmene šeme ili forme.
 
 ## 7. Obaveštenja
 

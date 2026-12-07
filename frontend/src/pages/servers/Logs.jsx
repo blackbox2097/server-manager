@@ -334,7 +334,7 @@ function detailsExpanded(log) {
     return (
       <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
         {d.name && <div>UPS: <span className="text-gray-300">{d.name}</span></div>}
-        {d.host && <div>NUT server: <span className="text-gray-300">{d.host}</span></div>}
+        {d.host && <div>Adresa izvora: <span className="text-gray-300">{d.host}</span></div>}
         {(d.from || d.to) && (
           <div>Status: {UPS_STATUS_LABELS[d.from] || d.from} -&gt; {UPS_STATUS_LABELS[d.to] || d.to}</div>
         )}

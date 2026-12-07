@@ -622,7 +622,7 @@ CREATE TABLE IF NOT EXISTS ups_devices (
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_by            UUID        REFERENCES users(id) ON DELETE SET NULL,
-    CONSTRAINT ups_devices_source_check CHECK (source IN ('nut', 'viewpower')),
+    CONSTRAINT ups_devices_source_check CHECK (source IN ('nut', 'viewpower', 'snmp')),
     CONSTRAINT ups_devices_status_check CHECK (status IN
         ('online', 'warning', 'on_battery', 'low_battery', 'offline', 'unknown')),
     CONSTRAINT ups_devices_poll_interval_check CHECK (poll_interval_sec >= 10),
@@ -649,10 +649,22 @@ BEGIN
   END IF;
 END $$;
 ALTER TABLE ups_devices DROP CONSTRAINT IF EXISTS ups_devices_source_check;
-ALTER TABLE ups_devices ADD CONSTRAINT ups_devices_source_check CHECK (source IN ('nut', 'viewpower'));
+ALTER TABLE ups_devices ADD CONSTRAINT ups_devices_source_check CHECK (source IN ('nut', 'viewpower', 'snmp'));
 -- 13.11.2026: dnevnik dogadjaja izvora (ViewPower) i poll 15s
 ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS last_event_id BIGINT;
 ALTER TABLE ups_devices ALTER COLUMN poll_interval_sec SET DEFAULT 15;
+-- UPS_SNMP_SOURCE (7.12.2026): SNMP izvor (RFC 1628 UPS-MIB, MikroTik profil).
+-- Imena kolona ista kao u network_devices -> deli se snmp._build_auth().
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS snmp_version         TEXT NOT NULL DEFAULT 'v2c';
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS community_enc        TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_username          TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_security_level    TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_auth_protocol     TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_auth_password_enc TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_priv_protocol     TEXT;
+ALTER TABLE ups_devices ADD COLUMN IF NOT EXISTS v3_priv_password_enc TEXT;
+ALTER TABLE ups_devices DROP CONSTRAINT IF EXISTS ups_devices_snmp_version_check;
+ALTER TABLE ups_devices ADD CONSTRAINT ups_devices_snmp_version_check CHECK (snmp_version IN ('v2c', 'v3'));
 
 -- Raw UPS metrike. battery_charge je NULL kad je vrednost nepouzdana
 -- (npr. Megatec drajver javlja napon po celiji -> charge 0 uz OL bez LB).

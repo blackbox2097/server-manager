@@ -3,7 +3,7 @@
 # per-uredjaj poll_interval_sec, debounce SAMO za offline, upis stanja i
 # metrika, audit + notify na prelazima.
 #
-# Izvori su adapteri (nut.py, viewpower.py, ...) sa istim ugovorom:
+# Izvori su adapteri (nut.py, viewpower.py, ups_snmp.py) sa istim ugovorom:
 #     async def fetch(ups: dict) -> dict
 # vraca normalizovan rezultat:
 #     {"status", "replace_battery", "reason", "status_raw",
@@ -39,8 +39,8 @@ BLIP_REC  = ("ac recovery", "utility recovery", "power restored", "ac restore")
 
 def _adapters() -> dict:
     """Lenji import -- adapteri ne smeju da uvoze ups_poller na nivou modula."""
-    from app.services import nut, viewpower
-    return {"nut": nut.fetch, "viewpower": viewpower.fetch}
+    from app.services import nut, viewpower, ups_snmp
+    return {"nut": nut.fetch, "viewpower": viewpower.fetch, "snmp": ups_snmp.fetch}
 
 
 def _confirm_status(ups_id: str, old_status: str | None, raw_status: str) -> str | None:

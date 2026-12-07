@@ -7,6 +7,13 @@ Sve značajne promene Server Managera beleže se u ovom fajlu. Format prati
 Pri izdavanju nove verzije: promeniti `backend/app/version.py`, dodati odeljak u ovaj fajl i
 napraviti git tag `vX.Y.Z`.
 
+## [Neobjavljeno]
+
+### UPS
+- Novi izvor podataka **SNMP** (RFC 1628 UPS-MIB, v2c i v3): mrežne kartice UPS-ova i MikroTik
+  ruteri sa UPS-om na USB/serijskom portu. Profil (RFC 1628 / MikroTik) se prepoznaje automatski
+  po `sysObjectID`; za MikroTik se „na bateriji“ zaključuje iz ulaznog napona (< 100 V).
+
 ## [1.0.0] — 2026-12-04
 
 Prvo izdanje. Obuhvata sve što je razvijeno od jula 2026: nadzor servera, mrežnih uređaja i

@@ -61,7 +61,9 @@ function BatteryBar({ value }) {
 const SOURCE_DEFAULTS = {
   nut:       { port: 3493,  deviceName: 'ups' },
   viewpower: { port: 15178, deviceName: '' },
+  snmp:      { port: 161,   deviceName: 'snmp' },  // UPS_SNMP_SOURCE: deviceName se ne koristi
 };
+export const UPS_SOURCE_LABEL = { nut: 'NUT', viewpower: 'ViewPower', snmp: 'SNMP' };
 
 const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
   const ups = upsRef.current;
@@ -70,11 +72,17 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
   const [form, setForm] = useState(() => ({
     name: '', description: '', location: '', source: 'nut', host: '', port: 3493, deviceName: 'ups',
     username: '', password: '',
+    snmpVersion: 'v2c', community: '',
+    v3Username: '', v3SecurityLevel: 'authPriv', v3AuthProtocol: 'SHA', v3AuthPassword: '',
+    v3PrivProtocol: 'AES', v3PrivPassword: '',
     pollIntervalSec: 15, rawRetentionHours: 72, rollupBucketMinutes: 5, rollupRetentionDays: 90,
     ...(isEdit ? {
       name: ups.name, description: ups.description || '', location: ups.location || '',
       source: ups.source || 'nut', host: ups.host, port: ups.port, deviceName: ups.device_name,
       username: ups.username || '',
+      snmpVersion: ups.snmp_version || 'v2c',
+      v3Username: ups.v3_username || '', v3SecurityLevel: ups.v3_security_level || 'authPriv',
+      v3AuthProtocol: ups.v3_auth_protocol || 'SHA', v3PrivProtocol: ups.v3_priv_protocol || 'AES',
       pollIntervalSec: ups.poll_interval_sec,
       rawRetentionHours: ups.raw_retention_hours ?? 72,
       rollupBucketMinutes: ups.rollup_bucket_minutes ?? 5,
@@ -92,6 +100,12 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const isVP = form.source === 'viewpower';
+  const isSNMP = form.source === 'snmp';
+  // tajne: prazno = zadrzi staru (backend COALESCE), zato se ne salju prazne
+  const secrets = () => ({
+    password: form.password || undefined, community: form.community || undefined,
+    v3AuthPassword: form.v3AuthPassword || undefined, v3PrivPassword: form.v3PrivPassword || undefined,
+  });
   // Promena izvora menja default-e SAMO ako korisnik nije sam uneo drugu vrednost
   const changeSource = (src) => {
     setTestRes(null);
@@ -141,7 +155,11 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
     try {
       const { data } = await api.post(`/tenants/${tenantId}/ups/test-connection`, {
         source: form.source, host: form.host, port: form.port, deviceName: form.deviceName,
-        username: form.username || undefined, password: form.password || undefined,
+        username: form.username || undefined,
+        snmpVersion: form.snmpVersion, v3Username: form.v3Username, v3SecurityLevel: form.v3SecurityLevel,
+        v3AuthProtocol: form.v3AuthProtocol, v3PrivProtocol: form.v3PrivProtocol,
+        upsId: isEdit ? ups.id : undefined,
+        ...secrets(),
       });
       setTestRes(data);
     } catch (err) {
@@ -152,10 +170,15 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
   };
 
   const handleSave = async () => {
-    if (!form.name || !form.host || !form.deviceName) { setError(isVP ? 'Naziv, ViewPower računar i portName su obavezni' : 'Naziv, NUT server i ime UPS-a su obavezni'); return; }
+    if (!form.name || !form.host || !form.deviceName) {
+      setError(isVP ? 'Naziv, ViewPower računar i portName su obavezni'
+        : isSNMP ? 'Naziv i adresa uređaja su obavezni'
+        : 'Naziv, NUT server i ime UPS-a su obavezni');
+      return;
+    }
     setSaving(true); setError('');
     try {
-      const payload = { ...form, password: form.password || undefined };
+      const payload = { ...form, ...secrets() };
       if (isEdit) await api.put(`/tenants/${tenantId}/ups/${ups.id}`, payload);
       else        await api.post(`/tenants/${tenantId}/ups`, payload);
       onSave();
@@ -210,11 +233,12 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
         <select className="input" value={form.source} onChange={e => changeSource(e.target.value)}>
           <option value="nut">NUT server (Synology / QNAP / Linux)</option>
           <option value="viewpower">ViewPower (Windows računar sa UPS-om)</option>
+          <option value="snmp">SNMP (mrežna kartica UPS-a, MikroTik sa UPS-om)</option>
         </select>
       </F>
       <div className="grid grid-cols-3 gap-3">
         <div className="col-span-2">
-          <F label={isVP ? 'ViewPower računar (IP ili hostname) *' : 'NUT server (IP ili hostname) *'}>
+          <F label={isVP ? 'ViewPower računar (IP ili hostname) *' : isSNMP ? 'Uređaj (IP ili hostname) *' : 'NUT server (IP ili hostname) *'}>
             <input className="input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.10" />
           </F>
         </div>
@@ -223,7 +247,65 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
             onChange={e => set('port', parseInt(e.target.value) || SOURCE_DEFAULTS[form.source].port)} />
         </F>
       </div>
-      {isVP ? (
+      {isSNMP ? (
+        <div className="space-y-3">
+          <F label="SNMP verzija">
+            <select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
+              <option value="v2c">v2c</option>
+              <option value="v3">v3</option>
+            </select>
+          </F>
+          {form.snmpVersion === 'v2c' && (
+            <F label="Community string">
+              <input className="input" type="password" value={form.community} onChange={e => set('community', e.target.value)}
+                placeholder={isEdit && ups.has_community ? '(ostavi prazno da zadržiš staru)' : 'public'} />
+            </F>
+          )}
+          {form.snmpVersion === 'v3' && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <F label="Korisnik"><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
+                <F label="Security level">
+                  <select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
+                    <option value="noAuthNoPriv">noAuthNoPriv</option>
+                    <option value="authNoPriv">authNoPriv</option>
+                    <option value="authPriv">authPriv</option>
+                  </select>
+                </F>
+              </div>
+              {form.v3SecurityLevel !== 'noAuthNoPriv' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <F label="Auth protokol">
+                    <select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
+                      <option value="SHA">SHA</option><option value="MD5">MD5</option>
+                      <option value="SHA256">SHA256</option><option value="SHA384">SHA384</option><option value="SHA512">SHA512</option>
+                    </select>
+                  </F>
+                  <F label="Auth lozinka">
+                    <input className="input" type="password" value={form.v3AuthPassword} onChange={e => set('v3AuthPassword', e.target.value)}
+                      placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                  </F>
+                </div>
+              )}
+              {form.v3SecurityLevel === 'authPriv' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <F label="Priv protokol">
+                    <select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
+                      <option value="AES">AES128</option><option value="AES192">AES192</option>
+                      <option value="AES256">AES256</option><option value="DES">DES</option><option value="3DES">3DES</option>
+                    </select>
+                  </F>
+                  <F label="Priv lozinka">
+                    <input className="input" type="password" value={form.v3PrivPassword} onChange={e => set('v3PrivPassword', e.target.value)}
+                      placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                  </F>
+                </div>
+              )}
+            </>
+          )}
+          <p className="text-xs text-gray-500">Standardni UPS-MIB (RFC 1628). MikroTik sa UPS-om na USB/serijskom portu se prepoznaje automatski.</p>
+        </div>
+      ) : isVP ? (
         <F label="portName uređaja u ViewPower-u *">
           <div className="flex gap-2">
             <input className="input flex-1" value={form.deviceName} onChange={e => set('deviceName', e.target.value)}
@@ -271,6 +353,7 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
           <span className="text-xs text-gray-300 flex items-center gap-2 flex-wrap">
             <UpsStatusBadge status={testRes.status} />
             {[testRes.manufacturer, testRes.model].filter(Boolean).join(' ')}
+            {testRes.profile && <span className="text-gray-500">· profil: {testRes.profile === 'mikrotik' ? 'MikroTik' : 'RFC 1628'}</span>}
             <span className="text-gray-500">· {testRes.varCount} promenljivih</span>
             {testRes.reason && <span className="text-yellow-400">· {testRes.reason}</span>}
           </span>
@@ -473,7 +556,9 @@ export default function UpsDevices() {
                       </td>
                       <td className="py-2.5 px-3 text-gray-400 text-xs">
                         <div className="truncate" title={`${u.host}:${u.port}`}>{u.host}:{u.port}</div>
-                        <div className="text-gray-600 truncate" title={u.device_name}>{u.source === 'viewpower' ? 'ViewPower' : 'NUT'} · {u.device_name}</div>
+                        <div className="text-gray-600 truncate" title={u.device_name}>{u.source === 'snmp'
+                          ? `SNMP · ${u.snmp_version || 'v2c'}`
+                          : `${UPS_SOURCE_LABEL[u.source] || 'NUT'} · ${u.device_name}`}</div>
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-1.5 flex-wrap">

@@ -1,6 +1,7 @@
 # app/routers/ups.py
-# UPS uredjaji -- sopstvena kategorija (odluka 9.11.2026). Prva faza samo NUT
-# izvor. Obrazac preslikan iz network_devices.py; dozvola perm_ups_manage.
+# UPS uredjaji -- sopstvena kategorija (odluka 9.11.2026). Izvori: NUT,
+# ViewPower, SNMP (7.12.2026). Obrazac preslikan iz network_devices.py;
+# dozvola perm_ups_manage.
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
 from app.database import fetch, fetchrow
@@ -30,6 +31,15 @@ class UpsIn(BaseModel):
     rawRetentionHours: int = 72
     rollupBucketMinutes: int = 5
     rollupRetentionDays: int = 90
+    # SNMP izvor -- ista polja kao kod mreznih uredjaja
+    snmpVersion: str = "v2c"
+    community: str | None = None
+    v3Username: str | None = None
+    v3SecurityLevel: str | None = None
+    v3AuthProtocol: str | None = None
+    v3AuthPassword: str | None = None
+    v3PrivProtocol: str | None = None
+    v3PrivPassword: str | None = None
 
     @field_validator("name", "host", "deviceName")
     @classmethod
@@ -56,8 +66,15 @@ class UpsIn(BaseModel):
     @field_validator("source")
     @classmethod
     def check_source(cls, v):
-        if v not in ("nut", "viewpower"):
-            raise ValueError("Izvor mora biti nut ili viewpower")
+        if v not in ("nut", "viewpower", "snmp"):
+            raise ValueError("Izvor mora biti nut, viewpower ili snmp")
+        return v
+
+    @field_validator("snmpVersion")
+    @classmethod
+    def check_snmp_version(cls, v):
+        if v not in ("v2c", "v3"):
+            raise ValueError("snmpVersion mora biti v2c ili v3")
         return v
 
 
@@ -68,11 +85,35 @@ class UpsTestIn(BaseModel):
     deviceName: str = "ups"
     username: str | None = None
     password: str | None = None
+    # SNMP; upsId (izmena) -> prazne tajne se uzimaju iz baze
+    upsId: str | None = None
+    snmpVersion: str = "v2c"
+    community: str | None = None
+    v3Username: str | None = None
+    v3SecurityLevel: str | None = None
+    v3AuthProtocol: str | None = None
+    v3AuthPassword: str | None = None
+    v3PrivProtocol: str | None = None
+    v3PrivPassword: str | None = None
+
+
+def _snmp_cols(b) -> tuple:
+    """SNMP kolone ($ redosled kao u INSERT/UPDATE); tajne enkriptovane ili None."""
+    return (
+        b.snmpVersion,
+        encrypt(b.community) if b.community else None,
+        _n(b.v3Username), _n(b.v3SecurityLevel), _n(b.v3AuthProtocol),
+        encrypt(b.v3AuthPassword) if b.v3AuthPassword else None,
+        _n(b.v3PrivProtocol),
+        encrypt(b.v3PrivPassword) if b.v3PrivPassword else None,
+    )
 
 
 _LIST_SELECT = """
     SELECT u.id, u.name, u.description, u.location, u.source, u.host, u.port, u.device_name,
            u.username, (u.password_enc IS NOT NULL) AS has_password,
+           u.snmp_version, (u.community_enc IS NOT NULL) AS has_community,
+           u.v3_username, u.v3_security_level, u.v3_auth_protocol, u.v3_priv_protocol,
            u.poll_interval_sec, u.status, u.ups_status_raw, u.replace_battery,
            u.manufacturer, u.model, u.firmware, u.ups_type,
            u.last_seen_at, u.last_error, u.created_at,
@@ -96,10 +137,30 @@ async def list_ups(tid: str, user=Depends(get_current_user)):
 
 @router.post("/{tid}/ups/test-connection")
 async def test_ups_connection(tid: str, body: UpsTestIn, user=Depends(get_current_user)):
-    """Proba NUT konekcije PRE cuvanja -- podaci direktno iz forme."""
+    """Proba konekcije PRE cuvanja (NUT / ViewPower / SNMP) -- podaci direktno iz forme."""
     await check_tenant_perm(tid, user, "perm_ups_manage")
     host, dev = body.host.strip(), body.deviceName.strip()
     try:
+        if body.source == "snmp":
+            from app.services.ups_snmp import fetch as snmp_fetch
+            cols = dict(zip(
+                ("snmp_version", "community_enc", "v3_username", "v3_security_level",
+                 "v3_auth_protocol", "v3_auth_password_enc", "v3_priv_protocol", "v3_priv_password_enc"),
+                _snmp_cols(body)))
+            if body.upsId:
+                old = await fetchrow(
+                    "SELECT community_enc, v3_auth_password_enc, v3_priv_password_enc FROM ups_devices "
+                    "WHERE id=$1 AND tenant_id=$2 AND active=true", body.upsId, tid)
+                if old:
+                    for k in ("community_enc", "v3_auth_password_enc", "v3_priv_password_enc"):
+                        cols[k] = cols[k] or old[k]
+            r = await snmp_fetch({"host": host, "port": body.port, "name": host, **cols})
+            return {
+                "ok": True, "varCount": len(r["raw_vars"]), "status": r["status"],
+                "reason": r["reason"], "replaceBattery": r["replace_battery"],
+                "upsStatusRaw": r["status_raw"], "profile": r["profile"],
+                "manufacturer": r["identity"]["manufacturer"], "model": r["identity"]["model"],
+            }
         if body.source == "viewpower":
             from app.services.viewpower import fetch as vp_fetch
             r = await vp_fetch({"host": host, "port": body.port, "device_name": dev})
@@ -172,14 +233,17 @@ async def create_ups(tid: str, req: Request, body: UpsIn, user=Depends(get_curre
         """INSERT INTO ups_devices
              (tenant_id, name, description, location, host, port, device_name,
               username, password_enc, poll_interval_sec, raw_retention_hours,
-              rollup_bucket_minutes, rollup_retention_days, created_by, source)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+              rollup_bucket_minutes, rollup_retention_days, created_by, source,
+              snmp_version, community_enc, v3_username, v3_security_level,
+              v3_auth_protocol, v3_auth_password_enc, v3_priv_protocol, v3_priv_password_enc)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
+                   $16,$17,$18,$19,$20,$21,$22,$23)
            RETURNING id, name, host, status, created_at""",
         tid, body.name, _n(body.description), _n(body.location), body.host, body.port,
         body.deviceName, _n(body.username),
         encrypt(body.password) if body.password else None,
         body.pollIntervalSec, body.rawRetentionHours, body.rollupBucketMinutes,
-        body.rollupRetentionDays, user["id"], body.source)
+        body.rollupRetentionDays, user["id"], body.source, *_snmp_cols(body))
     await log_event("ups.create", user_id=user["id"], username=user.get("username"),
                     tenant_id=tid, ip_address=_ip(req), resource_type="ups",
                     resource_id=str(row["id"]), details={"name": body.name, "host": body.host})
@@ -196,14 +260,20 @@ async def update_ups(tid: str, uid: str, req: Request, body: UpsIn, user=Depends
              name=$1, description=$2, location=$3, host=$4, port=$5, device_name=$6,
              username=$7, password_enc = COALESCE($8, password_enc),
              poll_interval_sec=$9, raw_retention_hours=$10, rollup_bucket_minutes=$11,
-             rollup_retention_days=$12, source=$15, updated_at=NOW()
+             rollup_retention_days=$12, source=$15,
+             snmp_version=$16, community_enc = COALESCE($17, community_enc),
+             v3_username=$18, v3_security_level=$19, v3_auth_protocol=$20,
+             v3_auth_password_enc = COALESCE($21, v3_auth_password_enc),
+             v3_priv_protocol=$22,
+             v3_priv_password_enc = COALESCE($23, v3_priv_password_enc),
+             updated_at=NOW()
            WHERE id=$13 AND tenant_id=$14 AND active=true
            RETURNING id, name, host, status""",
         body.name, _n(body.description), _n(body.location), body.host, body.port,
         body.deviceName, _n(body.username),
         encrypt(body.password) if body.password else None,
         body.pollIntervalSec, body.rawRetentionHours, body.rollupBucketMinutes,
-        body.rollupRetentionDays, uid, tid, body.source)
+        body.rollupRetentionDays, uid, tid, body.source, *_snmp_cols(body))
     if not row:
         raise HTTPException(404, "UPS nije pronadjen")
     await log_event("ups.update", user_id=user["id"], username=user.get("username"),
