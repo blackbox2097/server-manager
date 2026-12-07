@@ -11,7 +11,7 @@ Stanje: verzija 1.0.0, decembar 2026.
 ## 1. Pregled
 
 Server Manager je interna web aplikacija za nadzor i upravljanje serverima (Linux, Windows,
-Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP), UPS-ovima (NUT, ViewPower, SNMP) i NAS-ovima (TrueNAS API).
+Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP), UPS-ovima (NUT, ViewPower, SNMP) i NAS-ovima (TrueNAS API, Synology SNMP).
 Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih po tenantima
 (klijentima).
 
@@ -22,7 +22,7 @@ Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih
                         │ (frontend/dist)            ├── Proxmox / ESXi API ──► hipervizori
                         │                            ├── SNMP (UDP) ──► mrežni uređaji
                         │                            ├── NUT / ViewPower / SNMP ► UPS-ovi
-                        │                            ├── TrueNAS REST API ─────► NAS-ovi
+                        │                            ├── TrueNAS API / Syno SNMP ► NAS-ovi
                         │                            └── SMTP ──► mejl obaveštenja
                         │
  Browser ──HTTP(S)───► Nginx :20000–20100 (web proxy) ──► web interfejs uređaja
@@ -73,7 +73,7 @@ FastAPI + asyncpg. Kod je podeljen na:
 | Nadzor servera | `monitor.py` (poller, VM/kontejner sync), `conn_dispatch.py` (izbor SSH/WinRM/API), `ssh.py`, `winrm.py`, `proxmox.py`, `esxi.py` |
 | Mrežni uređaji | `snmp.py` (poller, interfejsi, upozorenja po portu) |
 | UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py`, `ups_snmp.py` |
-| NAS | `nas_poller.py` (opšta logika, pragovi, statusi) + adapter `truenas.py` |
+| NAS | `nas_poller.py` (opšta logika, pragovi, statusi) + adapteri `truenas.py`, `synology.py` |
 | Čuvanje metrika | `retention.py` (raw → rollup) |
 | Obaveštenja | `notify.py` (SMTP, digest), `automation.py` (pravila na događaje) |
 | Izvršavanje skripti | `executor.py`, `exec_registry.py` (otkazivanje, tvrdi timeout), `terminal.py` |
@@ -215,16 +215,25 @@ kao `snmp.py`).
   `dismissed` ni `one_shot`). Pragovi: `nas_warn_pool_pct` / `nas_warn_disk_temp_c` u `config.py`,
   po NAS-u `warn_pool_pct` / `warn_disk_temp_c` (NULL = globalni, 0 = ne prati). Histereza u
   memoriji (temperatura 2 °C, popunjenost 1 %).
-- `nas_devices.pool_alarm` pamti stanje problema sa pool-om: promena okida **jedan** hitan mejl
-  (`notify_nas_pool`) i audit `nas.pool_problem` / `nas.pool_ok`; prelaz statusa izazvan samo
-  pool-om ne šalje dodatni mejl upozorenja.
+- `synology.py` (`NAS_SYNO_V1`) čita SNMP (deljeni `SnmpEngine` i `_build_auth`; kolone
+  `snmp_version`, `community_enc`, `v3_*` u `nas_devices`): skalari SYNOLOGY-SYSTEM-MIB
+  (`6574.1`), `hrSystemUptime` (`sysUpTime` je uptime snmpd-a), UCD load i RAM; kolone tabela
+  diskova (`6574.2`) i RAID-a (`6574.3`). SMART tabela se ne čita (health diska je sažetak).
+  Adapter sam procenjuje zdravlje (`health`: ok/warning/problem) za pool-ove i diskove, a
+  `evaluate()` tada preskače ZFS pravila. Storage pool nema `capacity_pct` (uvek ~100 %), hot
+  spare „Not Initialized“ je ok, sistem/napajanje/ventilatori idu kao `warnings`. Identitet izvora
+  (temperatura sistema, DSM ažuriranje, serijski broj) čuva se u `nas_devices.info` (JSONB).
+- `nas_devices.pool_problem_keys` (`NAS_POOLKEYS_V1`) pamti trenutne probleme sa pool-om: **svaki
+  nov** problem okida jedan hitan mejl (`notify_nas_pool`) i audit `nas.pool_problem`; kad se svi
+  otklone — jedan mejl i `nas.pool_ok`. `pool_alarm` je zbirna oznaka (bedž, dashboard). Prelaz
+  statusa izazvan samo pool-om ne šalje dodatni mejl upozorenja.
 - `nas_devices.seen_alerts` pamti ID-jeve alarma izvora: nov WARNING+ alarm → audit `nas.alert` i
   red u digestu (`notify_nas_event`, sopstveni `resource_id` po događaju). Prvi poll samo pamti.
 - Trenutno stanje pool-ova, diskova i alarma je JSONB u `nas_devices` (zamenjuje se svakim
   poll-om); istorija je u `nas_metrics` (load, najviša temperatura) i `nas_pool_metrics`
   (popunjenost po pool-u), sa rollup-om od početka.
-- Novi izvor (Synology, QNAP) je novi adapter u `_adapters()`, nova vrednost u
-  `nas_devices_source_check` i opcija u formi.
+- Novi izvor (QNAP, TrueNAS SCALE preko WebSocket JSON-RPC) je novi adapter u `_adapters()`, nova
+  vrednost u `nas_devices_source_check` i opcija u formi.
 
 ## 7. Obaveštenja
 

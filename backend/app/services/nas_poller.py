@@ -47,8 +47,8 @@ _hyst: dict[str, set] = {}
 
 
 def _adapters() -> dict:
-    from app.services import truenas
-    return {"truenas": truenas.fetch}
+    from app.services import truenas, synology
+    return {"truenas": truenas.fetch, "synology": synology.fetch}
 
 
 def _threshold(nas: dict, col: str, default: int) -> int:
@@ -67,7 +67,15 @@ def evaluate(nas: dict, r: dict, active: set) -> tuple[str, list[str], list[str]
     for p in r.get("pools") or []:
         name = p.get("name")
         st = (p.get("status") or "").upper()
-        if st != "ONLINE" or p.get("healthy") is False:
+        kind = p.get("kind") or "pool"
+        # NAS_SYNO_V1: izvor moze sam da proceni zdravlje ('ok'/'warning'/'problem'),
+        # npr. Synology RAID stanja -- tada se ZFS pravila ispod ne primenjuju
+        if "health" in p:
+            if p["health"] == "problem":
+                pool_problems.append(f"{kind} {name}: {p.get('status')}")
+            elif p["health"] == "warning":
+                warns.append(f"{kind} {name}: {p.get('status')}")
+        elif st != "ONLINE" or p.get("healthy") is False:
             detail = f" ({p['status_detail']})" if p.get("status_detail") else ""
             pool_problems.append(f"pool {name}: {p.get('status')}{detail}")
         elif p.get("bad_vdevs"):            # pool sam ONLINE, a vdev nije -- retko, ali prijavi
@@ -81,15 +89,22 @@ def evaluate(nas: dict, r: dict, active: set) -> tuple[str, list[str], list[str]
             on = cap >= cap_thr or (key in active and cap >= cap_thr - CAP_HYST_PCT)
             if on:
                 new_active.add(key)
-                warns.append(f"pool {name}: popunjen {cap:.0f}% (prag {cap_thr}%)")
+                warns.append(f"{kind} {name}: popunjen {cap:.0f}% (prag {cap_thr}%)")
 
     for d in r.get("disks") or []:
         name = d.get("name")
-        if d.get("pool") and (d.get("status") or "").upper() in BAD_STATES:
+        if "health" in d:                    # NAS_SYNO_V1: procena izvora
+            if d["health"] == "problem":
+                pool_problems.append(f"disk {name}: {d.get('status_text') or d.get('status')}")
+            elif d["health"] == "warning":
+                warns.append(f"disk {name}: {d.get('status_text') or d.get('status')}")
+        elif d.get("pool") and (d.get("status") or "").upper() in BAD_STATES:
             pool_problems.append(f"disk {name} ({d['pool']}): {d['status']}")
         errs = (d.get("read_errors") or 0, d.get("write_errors") or 0, d.get("checksum_errors") or 0)
         if any(errs):
             warns.append(f"disk {name}: greške R/W/C {errs[0]}/{errs[1]}/{errs[2]}")
+        if d.get("bad_sectors"):
+            warns.append(f"disk {name}: {d['bad_sectors']} loših sektora")
         t = d.get("temperature")
         if temp_thr and t is not None:
             key = f"temp:{name}"
@@ -101,6 +116,8 @@ def evaluate(nas: dict, r: dict, active: set) -> tuple[str, list[str], list[str]
     for a in r.get("alerts") or []:
         if not a.get("dismissed") and not a.get("one_shot"):
             warns.append(f"{a['level']}: {a['text']}")
+
+    warns.extend(r.get("warnings") or [])   # NAS_SYNO_V1: sistem/napajanje/ventilatori
 
     status = "warning" if (pool_problems or warns) else "online"
     return status, pool_problems, warns, new_active
@@ -209,15 +226,26 @@ async def _poll_and_save(nas: dict):
     confirmed = _confirm_status(uid, old_status, status)
     display = confirmed or old_status or status
 
-    # problem sa pool-om: jedan hitan mejl pri nastanku i jedan pri oporavku
+    # NAS_POOLKEYS_V1 (Ivanova odluka 7.12.2026): SVAKI NOV problem sa pool-om
+    # (ili diskom koji ga ugrozava) salje JEDAN hitan mejl; dok isti problemi
+    # traju nema novih mejlova; kad se svi otklone -- jedan mejl o oporavku.
     had_pool = bool(nas.get("pool_alarm"))
     has_pool = bool(pool_problems)
-    pool_flip = had_pool != has_pool
-    if pool_flip:
-        txt = "; ".join(pool_problems) if has_pool else "Pool-ovi ponovo ispravni"
-        await _audit(nas, "nas.pool_problem" if has_pool else "nas.pool_ok",
-                     {"reason": txt}, success=not has_pool, err=txt if has_pool else None)
-        create_bg_task(notify_nas_pool(nas, has_pool, txt))
+    prev_keys = nas.get("pool_problem_keys")
+    if isinstance(prev_keys, str):
+        prev_keys = json.loads(prev_keys)
+    if prev_keys is None:                    # instalacija pre NAS_POOLKEYS_V1
+        prev_keys = list(pool_problems) if had_pool else []
+    new_problems = [x for x in pool_problems if x not in set(prev_keys)]
+    pool_flip = bool(new_problems) or (had_pool and not has_pool)
+    if new_problems:
+        txt = "; ".join(new_problems)
+        await _audit(nas, "nas.pool_problem", {"reason": txt}, success=False, err=txt)
+        create_bg_task(notify_nas_pool(nas, True, txt))
+    elif had_pool and not has_pool:
+        txt = "Pool-ovi i diskovi ponovo ispravni"
+        await _audit(nas, "nas.pool_ok", {"reason": txt})
+        create_bg_task(notify_nas_pool(nas, False, txt))
 
     ident, m = r.get("identity") or {}, r.get("metrics") or {}
     temps = [d["temperature"] for d in r.get("disks") or [] if d.get("temperature") is not None]
@@ -227,12 +255,14 @@ async def _poll_and_save(nas: dict):
            SET status=$1, last_error=$2, pool_alarm=$3, version=$4, hostname=$5, model=$6,
                cpu_model=$7, cores=$8, physmem=$9, uptime_sec=$10,
                pools=$11::text::jsonb, disks=$12::text::jsonb, alerts=$13::text::jsonb,
-               load1=$14, max_disk_temp=$15, last_seen_at=NOW()
+               load1=$14, max_disk_temp=$15, pool_problem_keys=$17::text::jsonb,
+               info=$18::text::jsonb, last_seen_at=NOW()
            WHERE id=$16""",
         display, reason, has_pool, ident.get("version"), ident.get("hostname"), ident.get("model"),
         ident.get("cpu_model"), ident.get("cores"), ident.get("physmem"), m.get("uptime_sec"),
         json.dumps(r.get("pools") or []), json.dumps(r.get("disks") or []),
         json.dumps(r.get("alerts") or []), m.get("load1"), max_temp, uid,
+        json.dumps(pool_problems), json.dumps(ident),
     )
     await execute(
         """INSERT INTO nas_metrics (nas_id, status, load1, load5, load15, max_disk_temp)

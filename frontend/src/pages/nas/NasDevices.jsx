@@ -17,7 +17,8 @@ export const NAS_STATUS = {
   offline: { cls: 'badge-red',    label: 'Offline' },
   unknown: { cls: 'badge-gray',   label: 'Nepoznato' },
 };
-export const NAS_SOURCE_LABEL = { truenas: 'TrueNAS' };
+export const NAS_SOURCE_LABEL = { truenas: 'TrueNAS Core', synology: 'Synology' };
+const SOURCE_PORT = { truenas: 443, synology: 161 };   // NAS_SYNO_V1
 
 export function NasStatusBadge({ status }) {
   const { cls, label } = NAS_STATUS[status] || NAS_STATUS.unknown;
@@ -30,7 +31,11 @@ export function NasStatusBadge({ status }) {
 }
 
 const BAD = new Set(['DEGRADED', 'FAULTED', 'OFFLINE', 'UNAVAIL', 'REMOVED']);
-const poolBadge = st => (!st || st === 'ONLINE') ? 'badge-green' : BAD.has(st) ? 'badge-red' : 'badge-yellow';
+const OK_TXT = new Set(['ONLINE', 'NORMAL', 'HOT SPARE', 'INITIALIZED']);
+const poolBadge = st => (!st || OK_TXT.has(String(st).toUpperCase())) ? 'badge-green'
+  : BAD.has(String(st).toUpperCase()) || /crash|fail/i.test(st) ? 'badge-red' : 'badge-yellow';
+// NAS_SYNO_V1: kad izvor sam proceni zdravlje (Synology), boja ide po proceni
+const healthBadge = (x) => x.health ? ({ ok: 'badge-green', warning: 'badge-yellow', problem: 'badge-red' }[x.health] || 'badge-gray') : poolBadge(x.status);
 
 function F({ label, hint, children }) {
   return <div><label className="label">{label}</label>{children}{hint && <p className="text-xs text-gray-500 mt-1">{hint}</p>}</div>;
@@ -43,7 +48,8 @@ function fmtBytes(b) {
   const i = Math.min(u.length - 1, Math.floor(Math.log10(n) / 3));
   return `${(n / 10 ** (i * 3)).toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
 }
-const diskErrors = d => (d.read_errors || 0) + (d.write_errors || 0) + (d.checksum_errors || 0);
+const diskErrors = d => (d.read_errors || 0) + (d.write_errors || 0) + (d.checksum_errors || 0) + (d.bad_sectors || 0);
+const diskBad = d => d.health ? d.health !== 'ok' : (d.pool && d.status && d.status !== 'ONLINE');
 
 const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onClose }) {
   const nas = nasRef.current;
@@ -52,6 +58,8 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
     name: '', description: '', location: '', source: 'truenas', host: '', scheme: 'https', port: 443,
     verifyTls: false, apiKey: '', pollIntervalSec: 60, warnPoolPct: '', warnDiskTempC: '', emailAlerts: true,
     rawRetentionHours: 72, rollupBucketMinutes: 60, rollupRetentionDays: 365,
+    snmpVersion: 'v2c', community: '', v3Username: '', v3SecurityLevel: 'authPriv', v3AuthProtocol: 'SHA',
+    v3AuthPassword: '', v3PrivProtocol: 'AES', v3PrivPassword: '',
     ...(isEdit ? {
       name: nas.name, description: nas.description || '', location: nas.location || '', source: nas.source,
       host: nas.host, scheme: nas.scheme, port: nas.port, verifyTls: nas.verify_tls,
@@ -59,6 +67,9 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
       warnPoolPct: nas.warn_pool_pct ?? '', warnDiskTempC: nas.warn_disk_temp_c ?? '',
       rawRetentionHours: nas.raw_retention_hours, rollupBucketMinutes: nas.rollup_bucket_minutes,
       rollupRetentionDays: nas.rollup_retention_days,
+      snmpVersion: nas.snmp_version || 'v2c', v3Username: nas.v3_username || '',
+      v3SecurityLevel: nas.v3_security_level || 'authPriv', v3AuthProtocol: nas.v3_auth_protocol || 'SHA',
+      v3PrivProtocol: nas.v3_priv_protocol || 'AES',
     } : {}),
   }));
   const [saving, setSaving] = useState(false);
@@ -67,6 +78,12 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
   const [testRes, setTestRes] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const isSyno = form.source === 'synology';
+  // promena izvora menja port samo ako je ostao podrazumevani
+  const setSource = src => { setTestRes(null); setForm(f => ({ ...f, source: src,
+    port: f.port === SOURCE_PORT[f.source] ? SOURCE_PORT[src] : f.port })); };
+  const secrets = () => ({ apiKey: form.apiKey || undefined, community: form.community || undefined,
+    v3AuthPassword: form.v3AuthPassword || undefined, v3PrivPassword: form.v3PrivPassword || undefined });
   const optInt = v => (v === '' || v === null || v === undefined) ? null : parseInt(v);
 
   const setScheme = s => setForm(f => ({ ...f, scheme: s,
@@ -78,7 +95,9 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
     try {
       const { data } = await api.post(`/tenants/${tenantId}/nas/test-connection`, {
         source: form.source, host: form.host, scheme: form.scheme, port: form.port, verifyTls: form.verifyTls,
-        apiKey: form.apiKey || undefined, nasId: isEdit ? nas.id : undefined,
+        snmpVersion: form.snmpVersion, v3Username: form.v3Username, v3SecurityLevel: form.v3SecurityLevel,
+        v3AuthProtocol: form.v3AuthProtocol, v3PrivProtocol: form.v3PrivProtocol,
+        nasId: isEdit ? nas.id : undefined, ...secrets(),
       });
       setTestRes(data);
     } catch (err) {
@@ -88,10 +107,10 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 
   const handleSave = async () => {
     if (!form.name || !form.host) { setError('Naziv i adresa NAS-a su obavezni'); return; }
-    if (!isEdit && !form.apiKey) { setError('API ključ je obavezan'); return; }
+    if (!isEdit && !isSyno && !form.apiKey) { setError('API ključ je obavezan'); return; }
     setSaving(true); setError('');
     try {
-      const payload = { ...form, apiKey: form.apiKey || undefined,
+      const payload = { ...form, ...secrets(),
         warnPoolPct: optInt(form.warnPoolPct), warnDiskTempC: optInt(form.warnDiskTempC) };
       if (isEdit) await api.put(`/tenants/${tenantId}/nas/${nas.id}`, payload);
       else        await api.post(`/tenants/${tenantId}/nas`, payload);
@@ -152,10 +171,74 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 
         <div className="space-y-4">
           <F label="Izvor podataka">
-            <select className="input" value={form.source} onChange={e => set('source', e.target.value)}>
-              <option value="truenas">TrueNAS (REST API)</option>
+            <select className="input" value={form.source} onChange={e => setSource(e.target.value)}>
+              <option value="truenas">TrueNAS Core (REST API)</option>
+              <option value="synology">Synology (SNMP)</option>
             </select>
           </F>
+          {isSyno ? (
+            <>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <F label="NAS (IP ili hostname) *">
+                    <input className="input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.20" />
+                  </F>
+                </div>
+                <F label="Port"><input className="input" type="number" value={form.port} onChange={e => set('port', parseInt(e.target.value) || 161)} /></F>
+              </div>
+              <F label="SNMP verzija">
+                <select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
+                  <option value="v2c">v2c</option><option value="v3">v3</option>
+                </select>
+              </F>
+              {form.snmpVersion === 'v2c' && (
+                <F label="Community string" hint="DSM: Control Panel → Terminal & SNMP → SNMP">
+                  <input className="input" type="password" value={form.community} onChange={e => set('community', e.target.value)}
+                    placeholder={isEdit && nas.has_community ? '(prazno = zadrži postojeći)' : 'public'} autoComplete="new-password" />
+                </F>
+              )}
+              {form.snmpVersion === 'v3' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <F label="Korisnik"><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
+                    <F label="Security level">
+                      <select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
+                        <option value="noAuthNoPriv">noAuthNoPriv</option><option value="authNoPriv">authNoPriv</option><option value="authPriv">authPriv</option>
+                      </select>
+                    </F>
+                  </div>
+                  {form.v3SecurityLevel !== 'noAuthNoPriv' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <F label="Auth protokol">
+                        <select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
+                          <option value="SHA">SHA</option><option value="MD5">MD5</option><option value="SHA256">SHA256</option>
+                          <option value="SHA384">SHA384</option><option value="SHA512">SHA512</option>
+                        </select>
+                      </F>
+                      <F label="Auth lozinka">
+                        <input className="input" type="password" value={form.v3AuthPassword} onChange={e => set('v3AuthPassword', e.target.value)}
+                          placeholder={isEdit ? '(prazno = zadrži postojeću)' : ''} autoComplete="new-password" />
+                      </F>
+                    </div>
+                  )}
+                  {form.v3SecurityLevel === 'authPriv' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <F label="Priv protokol">
+                        <select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
+                          <option value="AES">AES128</option><option value="AES192">AES192</option><option value="AES256">AES256</option>
+                          <option value="DES">DES</option><option value="3DES">3DES</option>
+                        </select>
+                      </F>
+                      <F label="Priv lozinka">
+                        <input className="input" type="password" value={form.v3PrivPassword} onChange={e => set('v3PrivPassword', e.target.value)}
+                          placeholder={isEdit ? '(prazno = zadrži postojeću)' : ''} autoComplete="new-password" />
+                      </F>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          ) : (<>
           <div className="grid grid-cols-4 gap-3">
             <F label="Šema">
               <select className="input" value={form.scheme} onChange={e => setScheme(e.target.value)}>
@@ -181,6 +264,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
               onChange={e => set('verifyTls', e.target.checked)} disabled={form.scheme !== 'https'} />
             Proveravaj TLS sertifikat <span className="text-xs text-gray-500">(isključeno za self-signed)</span>
           </label>
+          </>)}
           <div className="flex items-center gap-3 flex-wrap">
             <button type="button" className="btn btn-secondary" onClick={handleTest} disabled={testing}>
               {testing ? <Spinner size={14} /> : <PlugZap size={16} />} Testiraj konekciju
@@ -190,6 +274,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
             ) : (
               <span className="text-xs text-gray-300 flex items-center gap-2 flex-wrap">
                 <span className="badge-green">OK</span>
+                {testRes.model && <span>{testRes.model} ·</span>}
                 {testRes.version}
                 <span className="text-gray-500">· {testRes.hostname}</span>
                 <span className="text-gray-500">· {testRes.pools.map(p => `${p.name} (${p.status})`).join(', ') || 'bez pool-ova'}</span>
@@ -212,6 +297,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 
 function NasDetails({ n, defaults }) {
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
+  const info = n.info || {};
   const tempThr = n.warn_disk_temp_c ?? defaults.warnDiskTempC;
   const TH = ({ children, r }) => <th className={`py-1.5 px-2 font-medium text-gray-500 ${r ? 'text-right' : 'text-left'}`}>{children}</th>;
   return (
@@ -219,22 +305,25 @@ function NasDetails({ n, defaults }) {
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-gray-400">
         {n.version && <span>Verzija: <span className="text-gray-200">{n.version}</span></span>}
         {n.hostname && <span>Hostname: <span className="text-gray-200">{n.hostname}</span></span>}
-        {n.model && <span>Ploča: <span className="text-gray-200">{n.model}</span></span>}
+        {n.model && <span>{n.source === 'synology' ? 'Model' : 'Ploča'}: <span className="text-gray-200">{n.model}</span></span>}
         {n.cpu_model && <span>CPU: <span className="text-gray-200">{n.cpu_model}{n.cores ? ` (${n.cores} jezgra)` : ''}</span></span>}
         {n.physmem && <span>RAM: <span className="text-gray-200">{fmtBytes(n.physmem)}</span></span>}
         {n.uptime_sec && <span>Uptime: <span className="text-gray-200">{formatUptime(n.uptime_sec)}</span></span>}
+        {info.serial && <span>Serijski: <span className="text-gray-200 font-mono">{info.serial}</span></span>}
+        {info.sys_temp != null && <span>Temp. sistema: <span className="text-gray-200">{info.sys_temp} °C</span></span>}
+        {info.update_available && <span className="badge-blue">Dostupno ažuriranje</span>}
       </div>
       {n.status !== 'online' && n.last_error && <div className="text-yellow-400">Razlog: {n.last_error}</div>}
 
       <div>
         <p className="text-gray-400 font-medium mb-1">Pool-ovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>Pool</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH><TH>Poslednji scrub</TH></tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH><TH>Poslednji scrub</TH></tr></thead>
           <tbody>
             {pools.map(p => (
               <tr key={p.name} className="border-b border-gray-800/30">
                 <td className="py-1.5 px-2 text-gray-200">{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
-                <td className="py-1.5 px-2"><span className={poolBadge(p.status)}>{p.status || '?'}</span></td>
+                <td className="py-1.5 px-2"><span className={healthBadge(p)}>{p.status || '?'}</span></td>
                 <td className="py-1.5 px-2 text-gray-400">{p.layout || '—'}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.size)}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.allocated)}</td>
@@ -251,7 +340,7 @@ function NasDetails({ n, defaults }) {
       <div>
         <p className="text-gray-400 font-medium mb-1">Diskovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>Pool</TH><TH>Stanje</TH><TH r>Greške R/W/C</TH><TH r>Temp.</TH></tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>{n.source === 'synology' ? 'Uloga' : 'Pool'}</TH><TH>Stanje</TH><TH r>{n.source === 'synology' ? 'Greške' : 'Greške R/W/C'}</TH><TH r>Temp.</TH></tr></thead>
           <tbody>
             {disks.map(d => (
               <tr key={d.name} className="border-b border-gray-800/30">
@@ -259,9 +348,10 @@ function NasDetails({ n, defaults }) {
                 <td className="py-1.5 px-2 text-gray-400">{d.model || '—'}<span className="text-gray-600"> {d.type}</span></td>
                 <td className="py-1.5 px-2 text-gray-500 font-mono">{d.serial || '—'}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(d.size)}</td>
-                <td className="py-1.5 px-2 text-gray-400">{d.pool || <span className="text-gray-600">—</span>}</td>
-                <td className="py-1.5 px-2">{d.status ? <span className={poolBadge(d.status)}>{d.status}</span> : <span className="text-gray-600">—</span>}</td>
-                <td className={`py-1.5 px-2 text-right ${diskErrors(d) ? 'text-red-400' : 'text-gray-500'}`}>{d.read_errors || 0}/{d.write_errors || 0}/{d.checksum_errors || 0}</td>
+                <td className="py-1.5 px-2 text-gray-400">{d.pool || d.role || <span className="text-gray-600">—</span>}</td>
+                <td className="py-1.5 px-2">{d.status ? <span className={healthBadge(d)} title={d.status_text || ''}>{d.status}</span> : <span className="text-gray-600">—</span>}
+                  {d.health && d.health !== 'ok' && d.status_text && <div className="text-gray-500 mt-0.5">{d.status_text}</div>}</td>
+                <td className={`py-1.5 px-2 text-right ${diskErrors(d) ? 'text-red-400' : 'text-gray-500'}`}>{d.error_text || `${d.read_errors || 0}/${d.write_errors || 0}/${d.checksum_errors || 0}`}</td>
                 <td className={`py-1.5 px-2 text-right ${tempThr && d.temperature >= tempThr ? 'text-yellow-400' : 'text-gray-300'}`}>
                   {d.temperature != null ? `${Math.round(d.temperature)} °C` : '—'}</td>
               </tr>
@@ -370,7 +460,7 @@ export default function NasDevices() {
       </div>
 
       {items.length === 0 ? (
-        <Empty icon={HardDrive} title="Nema NAS uređaja" subtitle="Dodaj TrueNAS preko API ključa"
+        <Empty icon={HardDrive} title="Nema NAS uređaja" subtitle="Dodaj TrueNAS Core (API ključ) ili Synology (SNMP)"
           action={canManage && <button className="btn btn-primary" onClick={openAdd}><Plus size={16} /> Dodaj NAS</button>} />
       ) : filtered.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan NAS ne odgovara izabranom filteru'} />
@@ -391,7 +481,7 @@ export default function NasDevices() {
                 const isOpen = expanded === n.id;
                 const pools = (n.pools || []).filter(p => !p.boot);
                 const disks = n.disks || [];
-                const badDisks = disks.filter(d => (d.pool && d.status && d.status !== 'ONLINE') || diskErrors(d)).length;
+                const badDisks = disks.filter(d => diskBad(d) || diskErrors(d)).length;
                 return (
                   <React.Fragment key={n.id}>
                     <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors" onClick={() => setExpanded(isOpen ? null : n.id)}>
@@ -402,7 +492,7 @@ export default function NasDevices() {
                       </td>
                       <td className="py-2.5 px-3 text-gray-400 text-xs">
                         <div className="truncate" title={n.host}>{n.host}</div>
-                        <div className="text-gray-600 truncate" title={n.version || ''}>{NAS_SOURCE_LABEL[n.source] || n.source}{n.version ? ` · ${n.version.replace(/^TrueNAS-/, '')}` : ''}</div>
+                        <div className="text-gray-600 truncate" title={[n.model, n.version].filter(Boolean).join(' · ')}>{NAS_SOURCE_LABEL[n.source] || n.source}{n.version ? ` · ${n.version.replace(/^TrueNAS-/, '')}` : ''}</div>
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -418,7 +508,7 @@ export default function NasDevices() {
                               <div key={p.name} className="text-xs">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="text-gray-300 truncate" title={p.name}>{p.name}</span>
-                                  {p.status !== 'ONLINE' && <span className={`${poolBadge(p.status)} flex-shrink-0`}>{p.status}</span>}
+                                  {healthBadge(p) !== 'badge-green' && <span className={`${healthBadge(p)} flex-shrink-0`}>{p.status}</span>}
                                 </div>
                                 {p.capacity_pct != null && (
                                   <div className="flex items-center gap-2 mt-0.5">

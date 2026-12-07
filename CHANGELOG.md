@@ -21,8 +21,11 @@ napraviti git tag `vX.Y.Z`.
   popunjenost, scrub), diskovi (stanje, greške R/W/C, temperatura, serijski broj) i alarmi sa NAS-a.
 - Upozorenja: problem sa pool-om, greške diska i scrub-a, popunjenost i temperatura preko praga
   (globalni pragovi 80 % / 50 °C, podesivi po NAS-u), aktivni alarmi NAS-a.
-- Problem sa pool-om i njegov oporavak šalju po jedan mejl odmah; novi alarmi NAS-a (WARNING+) idu
-  u zbirni mejl i u Logove.
+- Svaki nov problem sa pool-om šalje jedan mejl odmah, a oporavak jedan mejl; novi alarmi NAS-a
+  (WARNING+) idu u zbirni mejl i u Logove.
+- Drugi izvor: **Synology** preko SNMP-a (v2c/v3): volumeni i storage pool-ovi, diskovi (stanje,
+  health, loši sektori, temperatura, uloga), temperatura sistema, napajanje, ventilatori i oznaka
+  dostupnog DSM ažuriranja. Izvor TrueNAS se u formi zove „TrueNAS Core (REST API)“.
 
 ## [1.0.0] — 2026-12-04
 

@@ -11,7 +11,7 @@ from app.services.bgtasks import create_bg_task
 
 router = APIRouter(prefix="/api/tenants", tags=["nas"])
 
-SOURCES = ("truenas",)
+SOURCES = ("truenas", "synology")   # NAS_SYNO_V1
 
 
 def _n(v): return None if v == "" else v
@@ -35,6 +35,22 @@ class NasIn(BaseModel):
     rawRetentionHours: int = 72
     rollupBucketMinutes: int = 60
     rollupRetentionDays: int = 365
+    # SNMP (Synology) -- ista polja kao kod mreznih uredjaja; prazne tajne pri izmeni = zadrzi stare
+    snmpVersion: str = "v2c"
+    community: str | None = None
+    v3Username: str | None = None
+    v3SecurityLevel: str | None = None
+    v3AuthProtocol: str | None = None
+    v3AuthPassword: str | None = None
+    v3PrivProtocol: str | None = None
+    v3PrivPassword: str | None = None
+
+    @field_validator("snmpVersion")
+    @classmethod
+    def check_snmp_version(cls, v):
+        if v not in ("v2c", "v3"):
+            raise ValueError("snmpVersion mora biti v2c ili v3")
+        return v
 
     @field_validator("name", "host")
     @classmethod
@@ -93,7 +109,30 @@ class NasTestIn(BaseModel):
     port: int = 443
     verifyTls: bool = False
     apiKey: str | None = None
-    nasId: str | None = None           # izmena: prazan kljuc -> uzima se sacuvani
+    nasId: str | None = None           # izmena: prazne tajne -> uzimaju se sacuvane
+    snmpVersion: str = "v2c"
+    community: str | None = None
+    v3Username: str | None = None
+    v3SecurityLevel: str | None = None
+    v3AuthProtocol: str | None = None
+    v3AuthPassword: str | None = None
+    v3PrivProtocol: str | None = None
+    v3PrivPassword: str | None = None
+
+
+def _snmp_cols(b) -> tuple:
+    """SNMP kolone ($ redosled kao u INSERT/UPDATE); tajne enkriptovane ili None."""
+    return (
+        b.snmpVersion,
+        encrypt(b.community) if b.community else None,
+        _n(b.v3Username), _n(b.v3SecurityLevel), _n(b.v3AuthProtocol),
+        encrypt(b.v3AuthPassword) if b.v3AuthPassword else None,
+        _n(b.v3PrivProtocol),
+        encrypt(b.v3PrivPassword) if b.v3PrivPassword else None,
+    )
+_SNMP_KEYS = ("snmp_version", "community_enc", "v3_username", "v3_security_level",
+              "v3_auth_protocol", "v3_auth_password_enc", "v3_priv_protocol", "v3_priv_password_enc")
+_SECRET_KEYS = ("api_key_enc", "community_enc", "v3_auth_password_enc", "v3_priv_password_enc")
 
 
 _LIST_SELECT = """
@@ -103,7 +142,9 @@ _LIST_SELECT = """
            n.raw_retention_hours, n.rollup_bucket_minutes, n.rollup_retention_days,
            n.status, n.pool_alarm, n.version, n.hostname, n.model, n.cpu_model, n.cores,
            n.physmem, n.uptime_sec, n.load1, n.max_disk_temp,
-           n.pools, n.disks, n.alerts, n.last_seen_at, n.last_error, n.created_at
+           n.pools, n.disks, n.alerts, n.info, n.last_seen_at, n.last_error, n.created_at,
+           n.snmp_version, (n.community_enc IS NOT NULL) AS has_community,
+           n.v3_username, n.v3_security_level, n.v3_auth_protocol, n.v3_priv_protocol
     FROM nas_devices n
 """
 
@@ -111,7 +152,7 @@ _LIST_SELECT = """
 def _row(r) -> dict:
     import json
     d = dict(r)
-    for k in ("pools", "disks", "alerts"):
+    for k in ("pools", "disks", "alerts", "info"):
         if isinstance(d.get(k), str):
             d[k] = json.loads(d[k])
     return d
@@ -132,20 +173,27 @@ async def test_nas_connection(tid: str, body: NasTestIn, user=Depends(get_curren
     """Proba konekcije PRE cuvanja -- podaci iz forme."""
     await check_tenant_perm(tid, user, "perm_nas_manage")
     nas = {"name": body.host, "host": body.host.strip(), "port": body.port,
-           "scheme": body.scheme, "verify_tls": body.verifyTls}
+           "scheme": body.scheme, "verify_tls": body.verifyTls,
+           **dict(zip(_SNMP_KEYS, _snmp_cols(body)))}
     key = _n(body.apiKey)
-    if not key and body.nasId:
-        old = await fetchrow("SELECT api_key_enc FROM nas_devices WHERE id=$1 AND tenant_id=$2 AND active=true",
-                             body.nasId, tid)
-        if old and old["api_key_enc"]:
-            nas["api_key_enc"] = old["api_key_enc"]
+    if body.nasId:
+        old = await fetchrow("SELECT api_key_enc, community_enc, v3_auth_password_enc, v3_priv_password_enc "
+                             "FROM nas_devices WHERE id=$1 AND tenant_id=$2 AND active=true", body.nasId, tid)
+        if old:
+            for k in _SECRET_KEYS:
+                nas[k] = nas.get(k) or old[k]
     try:
-        from app.services.truenas import fetch as tn_fetch
-        r = await tn_fetch(nas, api_key=key)
+        if body.source == "synology":
+            from app.services.synology import fetch as syno_fetch
+            r = await syno_fetch(nas)
+        else:
+            from app.services.truenas import fetch as tn_fetch
+            r = await tn_fetch(nas, api_key=key)
     except Exception as e:
-        raise HTTPException(502, str(e))
+        raise HTTPException(502, str(e) or type(e).__name__)
     return {
         "ok": True, "version": r["identity"].get("version"), "hostname": r["identity"].get("hostname"),
+        "model": r["identity"].get("model"),
         "pools": [{"name": p["name"], "status": p["status"]} for p in r["pools"]],
         "diskCount": len(r["disks"]),
     }
@@ -180,20 +228,23 @@ def _vals(b: NasIn) -> tuple:
     return (b.name, _n(b.description), _n(b.location), b.source, b.host, b.port, b.scheme,
             b.verifyTls, encrypt(b.apiKey) if b.apiKey else None, b.pollIntervalSec,
             b.warnPoolPct, b.warnDiskTempC, b.emailAlerts,
-            b.rawRetentionHours, b.rollupBucketMinutes, b.rollupRetentionDays)
+            b.rawRetentionHours, b.rollupBucketMinutes, b.rollupRetentionDays, *_snmp_cols(b))
 
 
 @router.post("/{tid}/nas", status_code=201)
 async def create_nas(tid: str, req: Request, body: NasIn, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_nas_manage")
-    if not body.apiKey:
+    if body.source == "truenas" and not body.apiKey:
         raise HTTPException(400, "API ključ je obavezan")
     row = await fetchrow(
         """INSERT INTO nas_devices
              (name, description, location, source, host, port, scheme, verify_tls, api_key_enc,
               poll_interval_sec, warn_pool_pct, warn_disk_temp_c, email_alerts,
-              raw_retention_hours, rollup_bucket_minutes, rollup_retention_days, tenant_id, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+              raw_retention_hours, rollup_bucket_minutes, rollup_retention_days,
+              snmp_version, community_enc, v3_username, v3_security_level, v3_auth_protocol,
+              v3_auth_password_enc, v3_priv_protocol, v3_priv_password_enc, tenant_id, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
+                   $17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
            RETURNING id, name, host, status, created_at""",
         *_vals(body), tid, user["id"])
     await log_event("nas.create", user_id=user["id"], username=user.get("username"),
@@ -213,8 +264,12 @@ async def update_nas(tid: str, nid: str, req: Request, body: NasIn, user=Depends
              verify_tls=$8, api_key_enc=COALESCE($9, api_key_enc), poll_interval_sec=$10,
              warn_pool_pct=$11, warn_disk_temp_c=$12, email_alerts=$13,
              raw_retention_hours=$14, rollup_bucket_minutes=$15, rollup_retention_days=$16,
+             snmp_version=$17, community_enc=COALESCE($18, community_enc),
+             v3_username=$19, v3_security_level=$20, v3_auth_protocol=$21,
+             v3_auth_password_enc=COALESCE($22, v3_auth_password_enc), v3_priv_protocol=$23,
+             v3_priv_password_enc=COALESCE($24, v3_priv_password_enc),
              updated_at=NOW()
-           WHERE id=$17 AND tenant_id=$18 AND active=true
+           WHERE id=$25 AND tenant_id=$26 AND active=true
            RETURNING id, name, host, status""",
         *_vals(body), nid, tid)
     if not row:

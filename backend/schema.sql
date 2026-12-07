@@ -756,7 +756,7 @@ CREATE TABLE IF NOT EXISTS nas_devices (
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_by            UUID        REFERENCES users(id) ON DELETE SET NULL,
-    CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas')),
+    CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology')),
     CONSTRAINT nas_devices_scheme_check CHECK (scheme IN ('http', 'https')),
     CONSTRAINT nas_devices_status_check CHECK (status IN ('online', 'warning', 'offline', 'unknown')),
     CONSTRAINT nas_devices_poll_interval_check CHECK (poll_interval_sec >= 15),
@@ -821,6 +821,23 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_nas_events   BOOLEAN NOT NULL
 
 -- Dozvola za upravljanje NAS uredjajima.
 ALTER TABLE operator_tenants ADD COLUMN IF NOT EXISTS perm_nas_manage BOOLEAN NOT NULL DEFAULT FALSE;
+-- NAS_SYNO_V1 (7.12.2026): Synology izvor (SNMP) -- kolone kao u network_devices
+-- (deli se snmp._build_auth); pool_problem_keys = trenutni problemi sa pool-om
+-- (svaki NOV salje jedan hitan mejl); info = identitet izvora (temp. sistema, azuriranje...)
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS snmp_version         TEXT NOT NULL DEFAULT 'v2c';
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS community_enc        TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_username          TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_security_level    TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_auth_protocol     TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_auth_password_enc TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_priv_protocol     TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_priv_password_enc TEXT;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS pool_problem_keys    JSONB;
+ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS info                 JSONB;
+ALTER TABLE nas_devices DROP CONSTRAINT IF EXISTS nas_devices_source_check;
+ALTER TABLE nas_devices ADD CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology'));
+ALTER TABLE nas_devices DROP CONSTRAINT IF EXISTS nas_devices_snmp_version_check;
+ALTER TABLE nas_devices ADD CONSTRAINT nas_devices_snmp_version_check CHECK (snmp_version IN ('v2c', 'v3'));
 GRANT SELECT, INSERT, UPDATE, DELETE ON nas_devices, nas_metrics, nas_pool_metrics,
     nas_metrics_rollup, nas_pool_metrics_rollup TO servermanager;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO servermanager;
