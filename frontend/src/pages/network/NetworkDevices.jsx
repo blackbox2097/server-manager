@@ -271,6 +271,12 @@ function InterfaceRow({ iface }) {
   );
 }
 
+// NET_GROUPS_V1: iste sirine u svim karticama grupa, da kolone budu poravnate; 'name' uzima ostatak
+const NET_COL_WIDTHS = {
+  expand: 36, device_type: 110, vendor: 210, status: 150, uptime: 110,
+  interface_count: 90, poll_interval_sec: 80, actions: 160,
+};
+
 export default function NetworkDevices() {
   const { activeTenant, hasPerm } = useAuthStore();
   const tenantId  = activeTenant?.id;
@@ -478,25 +484,31 @@ export default function NetworkDevices() {
       ) : filteredDevices.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan uređaj ne odgovara izabranom filteru'} />
       ) : (
-        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">   {/* LISTS_CARD_V1: kao lista servera */}
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-800">
-                {columns.map(col => (
-                  <th key={col.key} className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {groupedDevices.map(([locName, list]) => (
-                <React.Fragment key={locName}>
-                  <tr>
-                    <td colSpan={columns.length} className="pt-3 pb-1.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-800">
-                      {locName} <span className="text-gray-600 font-normal normal-case">({list.length})</span>
-                    </td>
-                  </tr>
+        <div className="space-y-5">   {/* NET_GROUPS_V1: svaka lokacija u svojoj kartici, kao Serveri */}
+          {groupedDevices.map(([locName, list]) => {
+            const off = list.filter(d => d.status === 'offline').length;
+            const warn = list.filter(d => d.status === 'warning').length;
+            return (
+              <div key={locName}>
+                <div className="section-title flex items-center gap-2 mb-2">
+                  <span>{locName}</span>
+                  <span className="chip">{list.length}</span>
+                  {off > 0 && <span className="chip chip-red">{off} offline</span>}
+                  {warn > 0 && <span className="chip chip-yellow">{warn} upoz.</span>}
+                </div>
+                <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">
+                  <table className="w-full text-sm table-fixed min-w-[1100px]">
+                    <colgroup>{columns.map(col => <col key={col.key} style={NET_COL_WIDTHS[col.key] ? { width: NET_COL_WIDTHS[col.key] } : undefined} />)}</colgroup>
+                    <thead>
+                      <tr className="border-b border-gray-800">
+                        {columns.map(col => (
+                          <th key={col.key} className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            {col.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
                   {list.map(d => {
                 const isOpen = expanded.has(d.id);
                 return (
@@ -533,11 +545,13 @@ export default function NetworkDevices() {
                   </React.Fragment>
                 );
                   })}
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div></div>
+                    </tbody>
+                  </table>
+                </div></div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={modalTitle} size="xl">

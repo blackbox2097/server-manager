@@ -37,6 +37,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“) |
 | `nav-active` | Aktivna stavka sidebara: indigo sleva nadesno do providnog, tanka svetla traka levo |
 | `row-active` | Izabrani red u listi (npr. server na Monitoring-u): isto kao `nav-active`, ali prigušenije jer je površina veća |
+| `section-title`, `chip`, `chip-red`, `chip-yellow` | Naslov sekcije/grupe iznad kartice sa listom (veći i svetliji od zaglavlja kolona) i mali čipovi uz njega (broj stavki, broj problema) |
 | `dropdown-down`, `dropdown-up` | Padajući meni (otvara se nadole / nagore): deo uz dugme se stapa sa sadržajem ispod, daleki kraj je pun, zamućenje ispod, stavke izranjaju jedna za drugom. Stavke idu u unutrašnji `<div>` (tu je i skrol), da okvir ne skroluje sa sadržajem |
 
 ## 3. Komponente (`components/ui/index.jsx`)
@@ -126,9 +127,11 @@ Svaka lista ima isti raspored:
 - Mrežni uređaji koriste definicije kolona, ali ne i generički `Table`, jer imaju red koji se
   otvara sa grupisanim interfejsima.
 - **Svaka lista uređaja je u kartici** (`card p-0 overflow-hidden`, unutra `overflow-x-auto`) —
-  serveri, mrežni uređaji, UPS, NAS — i kad koristi sopstvenu `<table>`. Grupni red (npr. lokacija)
-  izgleda kao naslov sekcije: `text-xs font-medium text-gray-500 uppercase tracking-wider`, bez
-  pune pozadine.
+  serveri, mrežni uređaji, UPS, NAS — i kad koristi sopstvenu `<table>`.
+- **Grupe u listi** (Serveri: Hipervizori / Docker / Serveri; Mrežni uređaji: lokacije; pregled
+  statusa: tenanti): svaka grupa je **sopstvena kartica**, a iznad nje naslov `section-title` sa
+  `chip`-om za broj stavki i `chip-red`/`chip-yellow` samo kad u grupi ima offline/upozorenja.
+  Kolone imaju fiksne širine (`table-fixed` + `<colgroup>`), da budu poravnate kroz sve grupe.
 - **Više izvora podataka, isti prikaz** (npr. NAS: TrueNAS, Synology, QNAP): kolone i polja se ne
   menjaju po izvoru. Izvor koji nema podatak ostavlja polje prazno (`—`, `text-gray-600`); razlike u
   značenju idu u podatke (npr. kolona „Vrsta“, „Pripadnost“), ne u naslove kolona. Backend za to

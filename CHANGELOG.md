@@ -14,7 +14,9 @@ napraviti git tag `vX.Y.Z`.
   sa svim serijama; zajednička komponenta za sve buduće grafikone.
 - Trake za procente u gradijentu boje stanja; sve kartice se ka dnu stapaju sa pozadinom i blago
   izranjaju pri otvaranju stranice.
-- Liste mrežnih uređaja, UPS-a i NAS-a izgledaju kao lista servera (u kartici).
+- Liste mrežnih uređaja, UPS-a i NAS-a izgledaju kao lista servera (u kartici). Mrežni uređaji su
+  grupisani po lokaciji u zasebne kartice sa naslovom, brojem uređaja i brojem problema; naslovi
+  sekcija na listi servera i pregledu statusa su usklađeni (veći i svetliji).
 - Prstenovi za CPU/RAM/Disk izabranog servera (Monitoring) i za bateriju i opterećenje UPS-a.
   Na Monitoring-u su prstenovi u kvadratnim karticama, a OS / uptime / mreža / procesi desno od njih.
 - Ispravka: nijanse `brand-300`/`400` nisu postojale u Tailwind konfiguraciji, pa ~38 linkova i

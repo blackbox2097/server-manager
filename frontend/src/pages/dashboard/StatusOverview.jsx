@@ -129,7 +129,7 @@ export default function StatusOverview() {
         <div className="space-y-4">
           {groups.map(group => (
             <div key={group.tenantId}>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">{group.tenantName}</p>
+              <p className="section-title mb-2">{group.tenantName}</p>
               {isServers ? (
                 <div className="card p-0 overflow-hidden">
                   <Table columns={serverColumns} rows={group.items} onRowClick={handleOpen} />

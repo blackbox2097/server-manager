@@ -763,7 +763,7 @@ export default function Servers() {
         <div className="space-y-4">
           {filteredHypervisors.length > 0 && (
             <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">Hipervizori</p>
+              <p className="section-title mb-2">Hipervizori</p>
               <div className="card p-0 overflow-hidden">
                 <Table columns={hypervisorColumns} rows={filteredHypervisors} />
               </div>
@@ -771,7 +771,7 @@ export default function Servers() {
           )}
           {filteredDockerHosts.length > 0 && (
             <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">Docker hostovi</p>
+              <p className="section-title mb-2">Docker hostovi</p>
               <div className="card p-0 overflow-hidden">
                 <Table columns={columns} rows={filteredDockerHosts} />
               </div>
@@ -780,7 +780,7 @@ export default function Servers() {
           {filteredRegularServers.length > 0 && (
             <div>
               {(filteredHypervisors.length > 0 || filteredDockerHosts.length > 0) && (
-                <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">Serveri</p>
+                <p className="section-title mb-2">Serveri</p>
               )}
               <div className="card p-0 overflow-hidden">
                 <Table columns={regularColumns} rows={filteredRegularServers} />

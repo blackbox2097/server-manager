@@ -49,6 +49,16 @@
     box-shadow: inset 3px 0 0 #818cf8;   /* indigo-400 */
   }
 
+  /* NET_GROUPS_V1: naslov sekcije/grupe iznad kartice sa listom (Serveri, Mrezni uredjaji) */
+  .section-title {
+    @apply text-sm font-semibold text-gray-300 uppercase tracking-wider;
+  }
+  .chip {
+    @apply inline-flex items-center px-1.5 py-0.5 rounded-md text-xs font-normal normal-case tracking-normal bg-gray-800 text-gray-400;
+  }
+  .chip-red    { @apply bg-red-500/15 text-red-400; }
+  .chip-yellow { @apply bg-yellow-500/15 text-yellow-400; }
+
   /* ROW_ACTIVE_V1: izabrani red u listi (npr. server na Monitoring-u) -- isto kao
      .nav-active, ali prigusenije jer je povrsina veca */
   .row-active {
