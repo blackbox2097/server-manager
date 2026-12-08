@@ -17,9 +17,82 @@
 }
 
 @layer components {
+  /* CHARTS_V1 / CARD_FADE_ALL_V1: svaka kartica se ka dnu stapa sa pozadinom
+     (okvir bledi ka dnu) i blago izranja pri otvaranju stranice. Izuzetak:
+     .card-solid za panele koji plutaju preko drugog sadrzaja. */
   .card {
-    @apply bg-gray-900 border border-gray-800 rounded-xl p-4;
+    @apply border border-transparent rounded-xl p-4;
+    position: relative;
+    background: linear-gradient(to bottom, theme('colors.gray.900') 0%, rgb(17 24 39 / 0.55) 55%, rgb(17 24 39 / 0) 100%);
+    animation: card-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 0;              /* unutar okvira: radi i uz overflow-hidden (tabele) */
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(to bottom, theme('colors.gray.700'), rgb(55 65 81 / 0.35) 50%, rgb(55 65 81 / 0) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  .card:nth-child(2) { animation-delay: 0.06s; }
+  .card:nth-child(3) { animation-delay: 0.12s; }
+  .card:nth-child(4) { animation-delay: 0.18s; }
+  .card:nth-child(5) { animation-delay: 0.24s; }
+  .card:nth-child(n+6) { animation-delay: 0.3s; }
+  /* NAV_MENU_V1: aktivna stavka sidebara -- indigo sleva nadesno do providnog + traka levo */
+  .nav-active {
+    background: linear-gradient(to right, rgb(79 70 229 / 0.85), rgb(79 70 229 / 0));
+    box-shadow: inset 3px 0 0 #818cf8;   /* indigo-400 */
+  }
+
+  /* NAV_MENU_V1: padajuci meni -- deo uz dugme se stapa sa sadrzajem ispod,
+     daleki kraj je pun; okvir bledi isto; zamucenje ispod cuva citljivost.
+     .dropdown-down: otvara se nadole (stapa se gore); .dropdown-up: nagore (stapa se dole).
+     Stavke idu u unutrasnji <div> (skrol tu, da okvir ne skroluje sa sadrzajem). */
+  .dropdown-down, .dropdown-up {
+    @apply rounded-lg border border-transparent;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 14px 30px rgb(0 0 0 / 0.35);
+  }
+  .dropdown-down {
+    background: linear-gradient(to top, rgb(31 41 55 / 0.98) 0%, rgb(31 41 55 / 0.75) 45%, rgb(31 41 55 / 0.25) 100%);
+    animation: dropdown-in-down 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .dropdown-up {
+    background: linear-gradient(to bottom, rgb(31 41 55 / 0.98) 0%, rgb(31 41 55 / 0.75) 45%, rgb(31 41 55 / 0.25) 100%);
+    animation: dropdown-in-up 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .dropdown-down::before, .dropdown-up::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  .dropdown-down::before { background: linear-gradient(to top, theme('colors.gray.600'), rgb(75 85 99 / 0)); }
+  .dropdown-up::before   { background: linear-gradient(to bottom, theme('colors.gray.600'), rgb(75 85 99 / 0)); }
+  .dropdown-down > div > *, .dropdown-up > div > * { animation: dropdown-in-down 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .dropdown-up > div > * { animation-name: dropdown-in-up; }
+  .dropdown-down > div > :nth-child(2), .dropdown-up > div > :nth-child(2) { animation-delay: 0.03s; }
+  .dropdown-down > div > :nth-child(3), .dropdown-up > div > :nth-child(3) { animation-delay: 0.06s; }
+  .dropdown-down > div > :nth-child(n+4), .dropdown-up > div > :nth-child(n+4) { animation-delay: 0.09s; }
+
+  /* puna kartica: paneli preko drugog sadrzaja (npr. panel uredjaja u racku) */
+  .card.card-solid {
+    @apply bg-gray-900 border-gray-800;
+    background-image: none;
+    animation: none;
+  }
+  .card.card-solid::before { display: none; }
   .btn {
     @apply inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium
            transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
@@ -57,9 +130,25 @@
   .badge-orange { @apply badge bg-orange-900/50 text-orange-400 border border-orange-800/50; }
 
   .meter-bar {
-    @apply h-1.5 rounded-full bg-gray-700 overflow-hidden;
+    @apply h-2 rounded-full bg-gray-800 overflow-hidden;
   }
   .meter-fill {
     @apply h-full rounded-full transition-all duration-500;
   }
+}
+
+@keyframes card-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes dropdown-in-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes dropdown-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .dropdown-down, .dropdown-up, .dropdown-down > div > *, .dropdown-up > div > * { animation: none; }
 }

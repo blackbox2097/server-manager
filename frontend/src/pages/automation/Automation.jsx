@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Edit, Trash2, Zap, History, Search } from 'lucide-react';
-import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
+import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select } from '../../components/ui';
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 
@@ -77,15 +77,15 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
         <input className="input" value={form.name} onChange={e => set('name', e.target.value)} />
       </F>
       <F label="Događaj na serveru">
-        <select className="input" value={form.serverId} onChange={e => set('serverId', e.target.value)}>
+        <Select className="input" value={form.serverId} onChange={e => set('serverId', e.target.value)}>
           <option value="">— Svi serveri —</option>
           {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        </Select>
       </F>
       <F label="Trigger">
-        <select className="input" value={form.triggerType} onChange={e => set('triggerType', e.target.value)}>
+        <Select className="input" value={form.triggerType} onChange={e => set('triggerType', e.target.value)}>
           {Object.entries(TRIGGER_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        </Select>
       </F>
       {needsThreshold && (
         <F label="Prag (%)">
@@ -94,17 +94,17 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
         </F>
       )}
       <F label="Skripta">
-        <select className="input" value={form.scriptId} onChange={e => set('scriptId', e.target.value)}>
+        <Select className="input" value={form.scriptId} onChange={e => set('scriptId', e.target.value)}>
           <option value="">— Odaberi skriptu —</option>
           {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        </Select>
       </F>
       {/* AUTOMATION_TARGET_V1: gde se skripta izvrsava */}
       <F label="Izvrši skriptu na">
-        <select className="input" value={form.targetServerId} onChange={e => set('targetServerId', e.target.value)}>
+        <Select className="input" value={form.targetServerId} onChange={e => set('targetServerId', e.target.value)}>
           <option value="">— Serveru na kome se desio događaj —</option>
           {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        </Select>
         <p className="text-xs text-gray-600 mt-1">
           Za „Server otišao offline“ izaberi drugi server: server koji je pao obično nije dostupan ni za skriptu.
         </p>
@@ -216,10 +216,10 @@ export default function Automation() {
           <p className="text-sm text-gray-500">{(q || triggerFilter) ? `${filteredRules.length} od ${rules.length}` : rules.length} pravila u {activeTenant?.name}</p>
         </div>
         <div className="flex items-center gap-2">
-          <select className="input py-1.5 text-sm w-48 flex-shrink-0" value={triggerFilter} onChange={e => setTriggerFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-48 flex-shrink-0" value={triggerFilter} onChange={e => setTriggerFilter(e.target.value)}>
             <option value="">Svi triggeri</option>
             {Object.entries(TRIGGER_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."

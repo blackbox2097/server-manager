@@ -7,7 +7,7 @@ import {
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Spinner, Empty } from '../../components/ui';
+import { Spinner, Empty, Select } from '../../components/ui';
 
 const UPS_STATUS_LABELS = {
   online: 'Online', on_battery: 'Na bateriji', low_battery: 'Prazna baterija',
@@ -585,11 +585,11 @@ export default function Logs() {
             </div>
             <div>
               <label className="label">Status</label>
-              <select className="input" value={successFilter} onChange={e => setSuccessFilter(e.target.value)}>
+              <Select className="input" value={successFilter} onChange={e => setSuccessFilter(e.target.value)}>
                 <option value="">Svi</option>
                 <option value="true">Uspesno</option>
                 <option value="false">Neuspesno</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="label">Od datuma</label>

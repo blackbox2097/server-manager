@@ -10,7 +10,7 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, Select } from '../../components/ui';
 
 export const UPS_STATUS = {
   online:      { cls: 'badge-green',  label: 'Online' },
@@ -230,11 +230,11 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
       </div>
       <div className="space-y-4">
       <F label="Izvor podataka">
-        <select className="input" value={form.source} onChange={e => changeSource(e.target.value)}>
+        <Select className="input" value={form.source} onChange={e => changeSource(e.target.value)}>
           <option value="nut">NUT server (Synology / QNAP / Linux)</option>
           <option value="viewpower">ViewPower (Windows računar sa UPS-om)</option>
           <option value="snmp">SNMP (mrežna kartica UPS-a, MikroTik sa UPS-om)</option>
-        </select>
+        </Select>
       </F>
       <div className="grid grid-cols-3 gap-3">
         <div className="col-span-2">
@@ -250,10 +250,10 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
       {isSNMP ? (
         <div className="space-y-3">
           <F label="SNMP verzija">
-            <select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
+            <Select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
               <option value="v2c">v2c</option>
               <option value="v3">v3</option>
-            </select>
+            </Select>
           </F>
           {form.snmpVersion === 'v2c' && (
             <F label="Community string">
@@ -266,20 +266,20 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
               <div className="grid grid-cols-2 gap-3">
                 <F label="Korisnik"><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
                 <F label="Security level">
-                  <select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
+                  <Select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
                     <option value="noAuthNoPriv">noAuthNoPriv</option>
                     <option value="authNoPriv">authNoPriv</option>
                     <option value="authPriv">authPriv</option>
-                  </select>
+                  </Select>
                 </F>
               </div>
               {form.v3SecurityLevel !== 'noAuthNoPriv' && (
                 <div className="grid grid-cols-2 gap-3">
                   <F label="Auth protokol">
-                    <select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
+                    <Select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
                       <option value="SHA">SHA</option><option value="MD5">MD5</option>
                       <option value="SHA256">SHA256</option><option value="SHA384">SHA384</option><option value="SHA512">SHA512</option>
-                    </select>
+                    </Select>
                   </F>
                   <F label="Auth lozinka">
                     <input className="input" type="password" value={form.v3AuthPassword} onChange={e => set('v3AuthPassword', e.target.value)}
@@ -290,10 +290,10 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
               {form.v3SecurityLevel === 'authPriv' && (
                 <div className="grid grid-cols-2 gap-3">
                   <F label="Priv protokol">
-                    <select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
+                    <Select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
                       <option value="AES">AES128</option><option value="AES192">AES192</option>
                       <option value="AES256">AES256</option><option value="DES">DES</option><option value="3DES">3DES</option>
-                    </select>
+                    </Select>
                   </F>
                   <F label="Priv lozinka">
                     <input className="input" type="password" value={form.v3PrivPassword} onChange={e => set('v3PrivPassword', e.target.value)}
@@ -318,14 +318,14 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
             <p className={`text-xs mt-1 ${discoverMsg.error ? 'text-red-400' : discoverMsg.warn ? 'text-yellow-400' : 'text-gray-400'}`}>{discoverMsg.text}</p>
           )}
           {discoverList.length > 1 && (
-            <select className="input mt-2" value={form.deviceName} onChange={e => set('deviceName', e.target.value)}>
+            <Select className="input mt-2" value={form.deviceName} onChange={e => set('deviceName', e.target.value)}>
               {discoverList.map(d => (
                 <option key={d.deviceName} value={d.deviceName}>
                   {[d.deviceName, d.serial && `S/N ${d.serial}`, d.workMode].filter(Boolean).join(' · ')}
                   {d.existing ? ` (već dodat: ${d.existing})` : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </F>
       ) : (
@@ -487,14 +487,14 @@ export default function UpsDevices() {
       <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
         <h1 className="text-xl font-semibold">UPS</h1>
         <div className="flex items-center gap-2">
-          <select className="input py-1.5 text-sm w-40 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-40 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
           })}>
             <option value="">Svi statusi</option>
             {Object.entries(UPS_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
@@ -515,7 +515,7 @@ export default function UpsDevices() {
       ) : filtered.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan UPS ne odgovara izabranom filteru'} />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">   {/* LISTS_CARD_V1 */}
           <table className="w-full text-sm table-fixed min-w-[1575px]">
             <colgroup>
               <col style={{ width: 28 }} />   {/* chevron */}
@@ -625,7 +625,7 @@ export default function UpsDevices() {
               })}
             </tbody>
           </table>
-        </div>
+        </div></div>
       )}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={modalTitle} size="xl">

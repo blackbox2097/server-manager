@@ -4,7 +4,7 @@ import { Play, CheckCircle, XCircle, Clock, ChevronDown, ChevronRight, StopCircl
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { Spinner, Alert, formatUptime } from '../../components/ui';
+import { Spinner, Alert, formatUptime, Select } from '../../components/ui';
 import clsx from 'clsx';
 
 const BUILTIN_SCRIPTS = {
@@ -328,7 +328,7 @@ export default function Execute() {
             {scripts.length > 0 && (
               <div>
                 <label className="label">Učitaj predložak</label>
-                <select className="input" onChange={e => {
+                <Select className="input" onChange={e => {
                   const s = scripts.find(sc => sc.id === e.target.value);
                   if (s) {
                     setContent(s.content); setScriptName(s.name);
@@ -338,7 +338,7 @@ export default function Execute() {
                 }}>
                   <option value="">— Odaberi predložak —</option>
                   {scripts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.os_type})</option>)}
-                </select>
+                </Select>
               </div>
             )}
 

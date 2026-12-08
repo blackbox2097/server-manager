@@ -4,7 +4,7 @@ import { Plus, Trash2, Key, Copy, Check } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import {
-  Modal, ConfirmDialog, Alert, Spinner, Empty, Table
+  Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select
 } from '../../components/ui';
 
 function SshKeyForm({ tenantId, onSave, onClose }) {
@@ -49,11 +49,11 @@ function SshKeyForm({ tenantId, onSave, onClose }) {
         </div>
         <div>
           <label className="label">Tip ključa</label>
-          <select className="input" value={keyType} onChange={e => setKeyType(e.target.value)}>
+          <Select className="input" value={keyType} onChange={e => setKeyType(e.target.value)}>
             <option value="ed25519">ED25519</option>
             <option value="rsa">RSA</option>
             <option value="ecdsa">ECDSA</option>
-          </select>
+          </Select>
         </div>
       </div>
       <div>

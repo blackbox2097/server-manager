@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import api from '../services/api';
 import { DAYS, NTH, MODES, toSchedule, describeSchedule, fmtWhen } from '../utils/scheduleText';
+import { Select } from './ui';   // SELECT_V1
 
 const chip = (on) => clsx('text-xs px-2.5 py-1 rounded-md border transition-colors',
   on ? 'bg-brand-900/50 border-brand-700 text-brand-300' : 'bg-gray-800 border-gray-700 text-gray-400 hover:bg-gray-700');
@@ -79,12 +80,12 @@ export default function ScheduleBuilder({ tenantId, value, onChange }) {
             <label className="flex items-center gap-1.5 text-sm text-gray-300 cursor-pointer">
               <input type="radio" className="accent-brand-500" checked={s.monthKind === 'nth'} onChange={() => set('monthKind', 'nth')} />
             </label>
-            <select className="input w-32" value={s.nth} disabled={s.monthKind !== 'nth'} onChange={e => set('nth', e.target.value)}>
+            <Select className="input w-32" value={s.nth} disabled={s.monthKind !== 'nth'} onChange={e => set('nth', e.target.value)}>
               {NTH.map(n => <option key={n.k} value={n.k}>{DAYS.find(d => d.n === s.nthDow)?.f ? n.f : n.m}</option>)}
-            </select>
-            <select className="input w-36" value={s.nthDow} disabled={s.monthKind !== 'nth'} onChange={e => set('nthDow', parseInt(e.target.value, 10))}>
+            </Select>
+            <Select className="input w-36" value={s.nthDow} disabled={s.monthKind !== 'nth'} onChange={e => set('nthDow', parseInt(e.target.value, 10))}>
               {DAYS.map(d => <option key={d.n} value={d.n}>{d.nom}</option>)}
-            </select>
+            </Select>
             <span className="text-sm text-gray-400">u mesecu</span>
           </div>
           <div className="flex items-center gap-2"><span className="text-sm text-gray-400">u</span>{timeInput}</div>
@@ -95,17 +96,17 @@ export default function ScheduleBuilder({ tenantId, value, onChange }) {
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-gray-400">na svakih</span>
           {s.everyUnit === 'm' ? (
-            <select className="input w-20" value={s.every} onChange={e => set('every', parseInt(e.target.value, 10))}>
+            <Select className="input w-20" value={s.every} onChange={e => set('every', parseInt(e.target.value, 10))}>
               {[5, 10, 15, 20, 30].map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
+            </Select>
           ) : (
             <input type="number" min={1} max={12} className="input w-20" value={s.every} onChange={e => set('every', parseInt(e.target.value, 10) || '')} />
           )}
-          <select className="input w-24" value={s.everyUnit}
+          <Select className="input w-24" value={s.everyUnit}
             onChange={e => onChange({ ...s, everyUnit: e.target.value, every: e.target.value === 'm' ? 15 : 6 })}>
             <option value="m">minuta</option>
             <option value="h">sati</option>
-          </select>
+          </Select>
           {s.everyUnit === 'h' && (
             <>
               <span className="text-sm text-gray-400">u minutu</span>

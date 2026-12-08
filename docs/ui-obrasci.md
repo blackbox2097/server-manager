@@ -25,7 +25,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 
 | Klasa | Namena |
 |---|---|
-| `card` | Okvir sekcije. Za tabelu: `card p-0 overflow-hidden` |
+| `card` | Okvir sekcije (stapa se ka dnu sa pozadinom i izranja pri otvaranju, vidi `card-solid`). Za tabelu: `card p-0 overflow-hidden` |
 | `btn-primary` | Glavna akcija stranice ili forme (Sačuvaj, Novi …) — jedna po kontekstu |
 | `btn-secondary` | Sporedna akcija (Otkaži, Test, Osveži) |
 | `btn-danger` | Brisanje i druge nepovratne akcije |
@@ -34,6 +34,9 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `label` | Natpis iznad polja |
 | `badge-{green,red,yellow,gray,blue,purple,orange}` | Bedževi (najčešće kroz `<Badge color=…>`) |
 | `meter-bar`, `meter-fill` | Trake za procente (kroz `<MeterBar>`) |
+| `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“) |
+| `nav-active` | Aktivna stavka sidebara: indigo sleva nadesno do providnog, tanka svetla traka levo |
+| `dropdown-down`, `dropdown-up` | Padajući meni (otvara se nadole / nagore): deo uz dugme se stapa sa sadržajem ispod, daleki kraj je pun, zamućenje ispod, stavke izranjaju jedna za drugom. Stavke idu u unutrašnji `<div>` (tu je i skrol), da okvir ne skroluje sa sadržajem |
 
 ## 3. Komponente (`components/ui/index.jsx`)
 
@@ -42,7 +45,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `Spinner` | Učitavanje. Za celu stranicu: centriran, `size={28}`, `text-brand-500` |
 | `StatusBadge` | Status `online` / `warning` / `offline` / `unknown` sa tačkom (Online, Upozorenje, Offline, Nepoznato) |
 | `Badge` | Svaki drugi bedž: tip uređaja, način veze, stanje opcije |
-| `MeterBar`, `MetricCell`, `DiskCell` | CPU/RAM/disk. Boje: < 75 % zeleno, 75–89 % žuto, ≥ 90 % crveno. `DiskCell` prikazuje sistemski disk i upozorava kad je neki drugi disk kritičan |
+| `MeterBar`, `MetricCell`, `DiskCell` | CPU/RAM/disk. Boje: < 75 % zeleno, 75–89 % žuto, ≥ 90 % crveno (gradijent u boji stanja sa blagim sjajem). `DiskCell` prikazuje sistemski disk i upozorava kad je neki drugi disk kritičan |
 | `Alert` | Poruka u stranici ili formi: `info`, `success`, `warning`, `error` |
 | `Modal` | Forme i detalji. `size="lg"` (podrazumevano, uzak) ili `size="xl"` (širok, dve kolone) |
 | `ConfirmDialog` | Potvrda akcije; `danger` za brisanje |
@@ -60,6 +63,8 @@ Ostale deljene komponente:
 | `ProcessListModal` | Lista procesa servera |
 | `RestoreGate` | Zaključava ceo UI dok traje restore baze |
 | `rack/Faceplate`, `rack/PortStrip` | Crtanje prednje ploče uređaja iz JSON modela |
+| `charts/AreaHistory` | **Svaki grafikon istorije** (recharts): površina sa gradijentom, linija sa blagim sjajem, isprekidana horizontalna mreža, tooltip sa svim serijama. `series: [{ key, label, color, fill, fillOpacity }]`, boje iz `CHART_COLORS` (indigo, cijan, fuksija, zelena, plava — dekorativne; stanje nose trake). `fill: false` = samo linija. Nov grafikon ide kroz ovu komponentu, ne direktno kroz recharts |
+| `Select` | **Umesto `<select>` svuda** (forme i filteri): isti API (`className`, `value`, `onChange` sa `e.target.value`, `disabled`, deca `<option>`/`<optgroup>`), ali lista je u stilu `dropdown-down`/`dropdown-up` — nativnu listu crta OS i ne može se stilizovati. Lista je u portalu (ne seče je modal), okreće se nagore kad dole nema mesta; tastatura: strelice, Enter, Esc. Vrednosti su stringovi, kao kod nativnog |
 | `layout/Layout` | Sidebar, izbor tenanta, korisnički meni |
 
 ## 4. Raspored stranice
@@ -118,6 +123,10 @@ Svaka lista ima isti raspored:
   nema pravo da izvrši se ne prikazuju.
 - Mrežni uređaji koriste definicije kolona, ali ne i generički `Table`, jer imaju red koji se
   otvara sa grupisanim interfejsima.
+- **Svaka lista uređaja je u kartici** (`card p-0 overflow-hidden`, unutra `overflow-x-auto`) —
+  serveri, mrežni uređaji, UPS, NAS — i kad koristi sopstvenu `<table>`. Grupni red (npr. lokacija)
+  izgleda kao naslov sekcije: `text-xs font-medium text-gray-500 uppercase tracking-wider`, bez
+  pune pozadine.
 - **Više izvora podataka, isti prikaz** (npr. NAS: TrueNAS, Synology, QNAP): kolone i polja se ne
   menjaju po izvoru. Izvor koji nema podatak ostavlja polje prazno (`—`, `text-gray-600`); razlike u
   značenju idu u podatke (npr. kolona „Vrsta“, „Pripadnost“), ne u naslove kolona. Backend za to

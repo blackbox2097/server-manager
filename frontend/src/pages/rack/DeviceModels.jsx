@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Boxes, Search, X, RefreshCw } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Spinner, Alert, Empty } from '../../components/ui';
+import { Spinner, Alert, Empty, Select } from '../../components/ui';
 import Faceplate from '../../components/rack/Faceplate';
 import { loadModelList, loadModel, mapInterfaces } from '../../components/rack/deviceModels';
 
@@ -232,10 +232,10 @@ export default function DeviceModels() {
         </div>
         {tab === 'library' && (
           <div className="flex items-center gap-2">
-            <select className="input py-1.5 text-sm w-44" value={type} onChange={e => setType(e.target.value)}>
+            <Select className="input py-1.5 text-sm w-44" value={type} onChange={e => setType(e.target.value)}>
               <option value="">Svi tipovi</option>
               {types.map(t => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}
-            </select>
+            </Select>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
               <input className="input pl-8 py-1.5 text-sm w-56" placeholder="Pretraga…" value={q} onChange={e => setQ(e.target.value)} />

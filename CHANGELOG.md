@@ -9,6 +9,16 @@ napraviti git tag `vX.Y.Z`.
 
 ## [Neobjavljeno]
 
+### Izgled
+- Grafikoni istorije (Monitoring) sa površinom u gradijentu, linijom sa blagim sjajem i tooltipom
+  sa svim serijama; zajednička komponenta za sve buduće grafikone.
+- Trake za procente u gradijentu boje stanja; sve kartice se ka dnu stapaju sa pozadinom i blago
+  izranjaju pri otvaranju stranice.
+- Liste mrežnih uređaja, UPS-a i NAS-a izgledaju kao lista servera (u kartici).
+- Aktivna stavka sidebara sa gradijentom sleva nadesno; padajući meniji se stapaju sa sadržajem
+  ispod i izranjaju pri otvaranju — uključujući sve izbore u formama i filterima (sopstvena
+  komponenta umesto nativnog `<select>`).
+
 ### UPS
 - Novi izvor podataka **SNMP** (RFC 1628 UPS-MIB, v2c i v3): mrežne kartice UPS-ova i MikroTik
   ruteri sa UPS-om na USB/serijskom portu. Profil (RFC 1628 / MikroTik) se prepoznaje automatski

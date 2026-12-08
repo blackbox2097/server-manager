@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { FileText, Search, Download, ChevronDown, ChevronUp, Filter, X } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../services/api';
-import { Spinner, Empty } from '../../components/ui';
+import { Spinner, Empty, Select } from '../../components/ui';
 import { LogRow, actionLabel } from '../servers/Logs';
 
 const CATEGORIES = [
@@ -140,10 +140,10 @@ export default function AdminLogs() {
           <div className="border-t border-gray-800 p-4 grid grid-cols-2 md:grid-cols-5 gap-3">
             <div>
               <label className="label">Tenant</label>
-              <select className="input" value={tenantId} onChange={e => setTenantId(e.target.value)}>
+              <Select className="input" value={tenantId} onChange={e => setTenantId(e.target.value)}>
                 <option value="">Svi</option>
                 {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="label">Pretraga</label>
@@ -155,11 +155,11 @@ export default function AdminLogs() {
             </div>
             <div>
               <label className="label">Status</label>
-              <select className="input" value={successFilter} onChange={e => setSuccessFilter(e.target.value)}>
+              <Select className="input" value={successFilter} onChange={e => setSuccessFilter(e.target.value)}>
                 <option value="">Svi</option>
                 <option value="true">Uspesno</option>
                 <option value="false">Neuspesno</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="label">Od datuma</label>

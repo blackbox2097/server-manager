@@ -443,7 +443,7 @@ React + Vite + Tailwind; build se kopira u `/opt/servermanager/frontend/dist`.
 - `src/services/ws.js` — WebSocket sa ponovnim povezivanjem (eksponencijalno, do 30 s) i
   pretplatom `on(event, cb)`.
 - `src/pages/<oblast>/` — stranice po modulima; `src/components/` — deljene komponente (`ui/`,
-  `layout/Layout.jsx` sa sidebar-om, `rack/` renderer ploča, `ScheduleBuilder`, `HelpBox`,
+  `layout/Layout.jsx` sa sidebar-om, `rack/` renderer ploča, `charts/AreaHistory` za grafikone, `ScheduleBuilder`, `HelpBox`,
   `RestoreGate`); `src/utils/` — definicije kolona tabela, tekstovi pomoći, opis rasporeda.
 - Kolone tabela servera i mrežnih uređaja su na jednom mestu (`utils/serverColumns.jsx`,
   `utils/networkDeviceColumns.jsx`) i dele ih sve stranice koje prikazuju te liste.

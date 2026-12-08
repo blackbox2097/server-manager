@@ -7,7 +7,7 @@ import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import {
   StatusBadge, Badge, MetricCell, DiskCell, Modal, ConfirmDialog,
-  Alert, Spinner, Empty, Table, formatUptime, formatNetSpeed, exportToXlsx
+  Alert, Spinner, Empty, Table, formatUptime, formatNetSpeed, exportToXlsx, Select
 } from '../../components/ui';
 import { getServerColumns } from '../../utils/serverColumns';
 import { openWebProxy } from '../../utils/openWebProxy';
@@ -194,7 +194,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             placeholder="web1.domena.local" />
         </F>
         <F label="OS tip">
-          <select className="input" value={form.osType}
+          <Select className="input" value={form.osType}
             onChange={e => {
               const newType = e.target.value;
               setForm(f => {
@@ -209,7 +209,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             <option value="proxmox">Proxmox (hipervizor)</option>
             <option value="hyperv">Hyper-V (hipervizor)</option>
             <option value="esxi">ESXi (hipervizor)</option>
-          </select>
+          </Select>
         </F>
         <F label="OS naziv">
           <input className="input" value={form.osName}
@@ -217,12 +217,12 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             placeholder="Ubuntu 24.04" />
         </F>
         <F label="Okruženje">
-          <select className="input" value={form.environment}
+          <Select className="input" value={form.environment}
             onChange={e => set('environment', e.target.value)}>
             <option value="production">Production</option>
             <option value="staging">Staging</option>
             <option value="dev">Dev</option>
-          </select>
+          </Select>
         </F>
         <F label="Tagovi (odvojeni zarezom)">
           <input className="input" value={form.tags}
@@ -243,7 +243,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       {/* VMLINK_V1: rucno povezivanje sa VM na hipervizoru */}
       {!['proxmox', 'hyperv', 'esxi'].includes(form.osType) && (
         <F label="Hipervizor VM link:">
-          <select className="input" value={form.vmLinkId} onChange={e => set('vmLinkId', e.target.value)}>
+          <Select className="input" value={form.vmLinkId} onChange={e => set('vmLinkId', e.target.value)}>
             <option value="">Nije povezan</option>
             {Object.entries(vmOptions
               .filter(v => !v.linked_server_id || v.linked_server_id === server?.id || v.id === form.vmLinkId)
@@ -255,7 +255,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
                 ))}
               </optgroup>
             ))}
-          </select>
+          </Select>
         </F>
       )}
 
@@ -339,21 +339,21 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
                 onChange={e => set('sshUser', e.target.value)} />
             </F>
             <F label="Auth tip">
-              <select className="input" value={form.sshAuthType}
+              <Select className="input" value={form.sshAuthType}
                 onChange={e => set('sshAuthType', e.target.value)}>
                 <option value="key">SSH ključ</option>
                 <option value="password">Lozinka</option>
                 <option value="key_and_password">Ključ + lozinka</option>
-              </select>
+              </Select>
             </F>
           </div>
           {(form.sshAuthType === 'key' || form.sshAuthType === 'key_and_password') && (
             <F label="SSH ključ">
-              <select className="input" value={form.sshKeyId}
+              <Select className="input" value={form.sshKeyId}
                 onChange={e => set('sshKeyId', e.target.value)}>
                 <option value="">— Odaberi ključ —</option>
                 {sshKeys.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
-              </select>
+              </Select>
             </F>
           )}
           {(form.sshAuthType === 'password' || form.sshAuthType === 'key_and_password') && (
@@ -409,13 +409,13 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         <div className="space-y-3">
           <div className="border border-gray-800 rounded-lg p-3 space-y-3">
             <F label="Metod konekcije">
-              <select className="input" value={form.connectionMethod}
+              <Select className="input" value={form.connectionMethod}
                 onChange={e => set('connectionMethod', e.target.value)}>
                 <option value="auto">Auto (preporuceno) - SSH, WinRM kao rezerva</option>
                 <option value="ssh">Samo SSH</option>
                 {/* Hyper-V: lista VM-ova ide samo preko SSH-a, zato bez "Samo WinRM" */}
                 {form.osType === 'windows' && <option value="winrm">Samo WinRM</option>}
-              </select>
+              </Select>
             </F>
           </div>
           <div className="border border-gray-800 rounded-lg p-3 space-y-3">
@@ -431,18 +431,18 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
                 onChange={e => set('winrmPort', parseInt(e.target.value) || 5985)} />
             </F>
             <F label="Auth tip">
-              <select className="input" value={form.winrmAuthType}
+              <Select className="input" value={form.winrmAuthType}
                 onChange={e => set('winrmAuthType', e.target.value)}>
                 <option value="local">Lokalni nalog</option>
                 <option value="domain">Domenski nalog</option>
-              </select>
+              </Select>
             </F>
             <F label="HTTPS">
-              <select className="input" value={form.winrmHttps ? '1' : '0'}
+              <Select className="input" value={form.winrmHttps ? '1' : '0'}
                 onChange={e => set('winrmHttps', e.target.value === '1')}>
                 <option value="0">HTTP (5985)</option>
                 <option value="1">HTTPS (5986)</option>
-              </select>
+              </Select>
             </F>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -475,11 +475,11 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Web interfejs</p>
         <div className="grid grid-cols-2 gap-3">
           <F label="Server">
-            <select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
+            <Select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
               <option value="">{['proxmox', 'esxi'].includes(form.osType) ? 'Podrazumevano (HTTPS)' : 'Automatski (ako je port upisan)'}</option>
               <option value="https">HTTPS</option>
               <option value="http">HTTP</option>
-            </select>
+            </Select>
           </F>
           <F label="Port">
             <input className="input" type="number" min={1} max={65535} value={form.webPort}
@@ -492,11 +492,11 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             <input className="input" value={form.mgmtIp} onChange={e => set('mgmtIp', e.target.value)} placeholder="nije podešeno" />
           </F>
           <F label="Šema">
-            <select className="input" value={form.mgmtScheme} onChange={e => set('mgmtScheme', e.target.value)}>
+            <Select className="input" value={form.mgmtScheme} onChange={e => set('mgmtScheme', e.target.value)}>
               <option value="">Automatski</option>
               <option value="https">HTTPS</option>
               <option value="http">HTTP</option>
-            </select>
+            </Select>
           </F>
           <F label="Port">
             <input className="input" type="number" min={1} max={65535} value={form.mgmtPort}
@@ -720,7 +720,7 @@ export default function Servers() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -729,7 +729,7 @@ export default function Servers() {
             <option value="online">Online</option>
             <option value="warning">Upozorenje</option>
             <option value="offline">Offline</option>
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."

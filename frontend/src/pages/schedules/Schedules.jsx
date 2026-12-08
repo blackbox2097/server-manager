@@ -7,7 +7,7 @@ import { Plus, Trash2, Edit, Play, CalendarClock, PauseCircle, PlayCircle, Searc
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select } from '../../components/ui';
 import ScheduleBuilder from '../../components/ScheduleBuilder';
 import HelpBox from '../../components/HelpBox';
 import ScheduleCalendar from './ScheduleCalendar';
@@ -106,9 +106,9 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label">Kategorija *</label>
-              <select className="input" value={category} disabled={isEdit} onChange={e => setCategory(e.target.value)}>
+              <Select className="input" value={category} disabled={isEdit} onChange={e => setCategory(e.target.value)}>
                 {(isEdit ? [category] : allowed).map(c => <option key={c} value={c}>{CATEGORIES[c].label}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="label">Naziv *</label>
@@ -128,10 +128,10 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
             <>
               <div>
                 <label className="label">Skripta *</label>
-                <select className="input" value={scriptId} onChange={e => setScriptId(e.target.value)}>
+                <Select className="input" value={scriptId} onChange={e => setScriptId(e.target.value)}>
                   <option value="">— Odaberi skriptu —</option>
                   {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
+                </Select>
               </div>
               <div>
                 <label className="label">Serveri * ({selected.size} odabrano)</label>
@@ -153,18 +153,18 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
             <>
               <div>
                 <label className="label">Šta radi *</label>
-                <select className="input" value={action} onChange={e => setAction(e.target.value)}>
+                <Select className="input" value={action} onChange={e => setAction(e.target.value)}>
                   <option value="check_only">Samo provera (ništa ne menja)</option>
                   <option value="auto_security">Primeni bezbednosna ažuriranja</option>
                   <option value="auto_all">Primeni sva ažuriranja</option>
-                </select>
+                </Select>
               </div>
               <div>
                 <label className="label">Obuhvat *</label>
-                <select className="input" value={serverId} onChange={e => setServerId(e.target.value)}>
+                <Select className="input" value={serverId} onChange={e => setServerId(e.target.value)}>
                   <option value="">Svi serveri tenanta (osim onih sa sopstvenom politikom)</option>
                   {patchServers.map(s => <option key={s.id} value={s.id}>Samo: {s.name}</option>)}
-                </select>
+                </Select>
                 {serverId && <p className="text-xs text-gray-500 mt-1">Politika servera zamenjuje sve politike tenanta za taj server, dok je aktivna.</p>}
                 <HelpBox topic="patchScope" className="mt-2" />
               </div>
@@ -308,9 +308,9 @@ export default function Schedules() {
             ))}
           </div>
           {mode === 'list' && <>
-          <select className="input py-1.5 text-sm w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="">Svi statusi</option><option value="active">Aktivni</option><option value="paused">Pauzirani</option>
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />

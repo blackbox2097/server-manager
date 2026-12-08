@@ -4,7 +4,7 @@ import { Plus, Edit, Trash2, BookOpen, Play, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select } from '../../components/ui';
 
 function ScriptForm({ script, tenantId, onSave, onClose }) {
   const isEdit = !!script?.id;
@@ -41,11 +41,11 @@ function ScriptForm({ script, tenantId, onSave, onClose }) {
         <div><label className="label">Naziv *</label>
           <input className="input" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></div>
         <div><label className="label">OS tip</label>
-          <select className="input" value={form.osType} onChange={e => setForm(f => ({ ...f, osType: e.target.value }))}>
+          <Select className="input" value={form.osType} onChange={e => setForm(f => ({ ...f, osType: e.target.value }))}>
             <option value="linux">Linux</option>
             <option value="windows">Windows</option>
             <option value="both">Oba</option>
-          </select></div>
+          </Select></div>
       </div>
       <div><label className="label">Opis</label>
         <input className="input" value={form.description || ''} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} /></div>
@@ -111,11 +111,11 @@ export default function Scripts() {
           <p className="text-sm text-gray-500">{(q || osFilter) ? `${filteredScripts.length} od ${scripts.length}` : scripts.length} skripti</p>
         </div>
         <div className="flex items-center gap-2">
-          <select className="input py-1.5 text-sm w-32 flex-shrink-0" value={osFilter} onChange={e => setOsFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={osFilter} onChange={e => setOsFilter(e.target.value)}>
             <option value="">Svi OS</option>
             <option value="linux">Linux</option>
             <option value="windows">Windows</option>
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."

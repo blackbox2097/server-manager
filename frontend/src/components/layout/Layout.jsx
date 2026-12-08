@@ -137,7 +137,8 @@ function TopTenantSelector({ tenants, activeTenant, setActiveTenant, onRefresh, 
         </button>
 
         {open && (
-          <div className="absolute top-full left-0 mt-1 bg-gray-800 border border-gray-700 rounded-lg overflow-hidden z-20 max-h-48 overflow-y-auto min-w-[200px]">
+          <div className="dropdown-down absolute top-full left-0 mt-1 z-20 min-w-[200px]">   {/* NAV_MENU_V1 */}
+           <div className="max-h-48 overflow-y-auto rounded-lg">
             {tenants.length === 0 ? (
               <div className="px-3 py-2 text-xs text-gray-600">Nema tenanata — kreiraj u Admin panelu</div>
             ) : (
@@ -145,7 +146,7 @@ function TopTenantSelector({ tenants, activeTenant, setActiveTenant, onRefresh, 
                 <button key={t.id}
                   className={clsx(
                     'w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors text-left',
-                    activeTenant?.id === t.id ? 'bg-brand-900/50 text-brand-300' : 'text-gray-300 hover:bg-gray-700'
+                    activeTenant?.id === t.id ? 'bg-brand-900/50 text-brand-300' : 'text-gray-300 hover:bg-gray-700/60'
                   )}
                   onClick={() => { setActiveTenant(t); setOpen(false); }}>
                   <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: t.color || '#6366f1' }} />
@@ -154,6 +155,7 @@ function TopTenantSelector({ tenants, activeTenant, setActiveTenant, onRefresh, 
                 </button>
               ))
             )}
+           </div>
           </div>
         )}
       </div>
@@ -230,7 +232,7 @@ export default function Layout({ children }) {
       className={({ isActive }) =>
         clsx('flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors',
           isActive
-            ? 'bg-brand-600 text-white'
+            ? 'nav-active text-white'   /* NAV_MENU_V1 */
             : 'text-gray-400 hover:text-gray-100 hover:bg-gray-800')}>
       <Icon size={16} />
       {label}
@@ -324,9 +326,10 @@ export default function Layout({ children }) {
             </button>
 
             {userMenuOpen && (
-              <div className="absolute bottom-full left-0 right-0 mb-1 bg-gray-800 border border-gray-700 rounded-lg overflow-hidden z-10">
+              <div className="dropdown-up absolute bottom-full left-0 right-0 mb-1 z-10">   {/* NAV_MENU_V1 */}
+               <div className="rounded-lg overflow-hidden">
                 <button
-                  className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-gray-300 hover:bg-gray-700 transition-colors"
+                  className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-gray-300 hover:bg-gray-700/60 transition-colors"
                   onClick={() => { setChangePwOpen(true); setUserMenuOpen(false); }}>
                   <KeyRound size={14} className="text-gray-500" />
                   Promeni lozinku
@@ -344,6 +347,7 @@ export default function Layout({ children }) {
                   <LogOut size={14} />
                   Odjava
                 </button>
+               </div>
               </div>
             )}
           </div>

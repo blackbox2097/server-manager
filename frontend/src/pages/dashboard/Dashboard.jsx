@@ -83,7 +83,7 @@ const STAT_ACCENTS = {
 function StatRow({ icon: Icon, title, accent = 'sky', footer, children }) {
   const a = STAT_ACCENTS[accent] || STAT_ACCENTS.sky;
   return (
-    <div className="rounded-xl border border-gray-800 bg-gray-900/40 p-2.5 grid gap-2 lg:grid-cols-[150px_minmax(0,1fr)] lg:items-center">
+    <div className="card !p-2.5 grid gap-2 lg:grid-cols-[150px_minmax(0,1fr)] lg:items-center">
       <div className="flex items-center gap-2 text-sm font-medium text-gray-200 pl-1">
         <span className={`w-1 h-5 rounded-full ${a.bar}`} />
         <Icon size={16} className={a.icon} />

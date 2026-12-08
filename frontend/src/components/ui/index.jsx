@@ -1,7 +1,7 @@
 // src/components/ui/index.jsx
 // Zajednički UI komponente
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import clsx from 'clsx';
@@ -38,13 +38,21 @@ export function Badge({ color = 'gray', children }) {
 }
 
 // ── Meter bar (CPU/RAM/Disk) ──────────────────────────────────────────────────
+// CHARTS_V1: gradijent u boji stanja + blagi sjaj; granice iste kao ranije
+const METER_COLORS = {
+  ok:   ['#059669', '#34d399'],
+  warn: ['#d97706', '#fbbf24'],
+  bad:  ['#dc2626', '#f87171'],
+};
 export function MeterBar({ value, className }) {
-  const color = value >= 90 ? 'bg-red-500'
-              : value >= 75 ? 'bg-yellow-500'
-              : 'bg-green-500';
+  const [c1, c2] = METER_COLORS[value >= 90 ? 'bad' : value >= 75 ? 'warn' : 'ok'];
   return (
     <div className={clsx('meter-bar', className)}>
-      <div className={clsx('meter-fill', color)} style={{ width: `${Math.min(100, value || 0)}%` }} />
+      <div className="meter-fill" style={{
+        width: `${Math.min(100, value || 0)}%`,
+        background: `linear-gradient(90deg, ${c1}, ${c2})`,
+        boxShadow: `0 0 6px ${c2}55`,
+      }} />
     </div>
   );
 }
@@ -356,4 +364,144 @@ export async function exportToXlsx(filename, columns, rows, sheetName = 'List1')
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// ── Select ────────────────────────────────────────────────────────────────────
+// SELECT_V1 (8.12.2026): zamena za <select> -- otvorenu listu nativnog selecta
+// crta OS i ne moze se stilizovati, pa lista ovde koristi .dropdown-down/-up.
+// Isti API kao <select>: className, value, onChange(e => e.target.value), disabled,
+// deca <option value disabled> i <optgroup label>. Vrednosti su stringovi (kao kod
+// nativnog). Lista je u portalu (fixed) da je ne secu modali sa skrolom; kad
+// dole nema mesta, otvara se nagore. Tastatura: strelice, Enter/razmak, Esc, Tab.
+function collectOptions(children, group = null, out = []) {
+  React.Children.forEach(children, ch => {
+    if (!React.isValidElement(ch)) return;
+    if (ch.type === React.Fragment) return collectOptions(ch.props.children, group, out);
+    if (ch.type === 'optgroup') {
+      out.push({ header: true, label: ch.props.label });
+      return collectOptions(ch.props.children, ch.props.label, out);
+    }
+    if (ch.type === 'option') {
+      const v = ch.props.value !== undefined ? String(ch.props.value)
+        : React.Children.toArray(ch.props.children).join('');
+      out.push({ value: v, label: ch.props.children, disabled: !!ch.props.disabled, group });
+    }
+  });
+  return out;
+}
+
+export function Select({ value, onChange, disabled, className, children, title, ...rest }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const [hi, setHi] = useState(-1);
+  const btnRef = useRef(null), listRef = useRef(null);
+  const items = collectOptions(children);
+  const opts = items.filter(o => !o.header);
+  const cur = String(value ?? '');
+  const selected = opts.find(o => o.value === cur);
+
+  const place = useCallback(() => {
+    const r = btnRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const want = Math.min(260, items.length * 36 + 8);
+    const below = window.innerHeight - r.bottom - 8, above = r.top - 8;
+    const up = below < want && above > below;
+    setPos({ left: r.left, width: r.width, up,
+      top: up ? undefined : r.bottom + 4, bottom: up ? window.innerHeight - r.top + 4 : undefined,
+      maxH: Math.max(120, Math.min(260, up ? above : below)) });
+  }, [items.length]);
+
+  const openList = () => {
+    if (disabled) return;
+    place(); setOpen(true);
+    setHi(Math.max(0, opts.findIndex(o => o.value === cur)));
+  };
+  const close = () => { setOpen(false); setHi(-1); };
+  const choose = (o) => {
+    if (!o || o.disabled) return;
+    close(); btnRef.current?.focus();
+    if (o.value !== cur) onChange?.({ target: { value: o.value }, currentTarget: { value: o.value } });
+  };
+
+  useLayoutEffect(() => { if (open) place(); }, [open, place]);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = e => { if (!btnRef.current?.contains(e.target) && !listRef.current?.contains(e.target)) close(); };
+    const onMove = () => place();
+    document.addEventListener('mousedown', onDoc);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [open, place]);
+  useEffect(() => {
+    if (open && hi >= 0) listRef.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, hi]);
+
+  const step = (d) => {
+    if (!opts.length) return;
+    let i = hi;
+    for (let n = 0; n < opts.length; n++) {
+      i = (i + d + opts.length) % opts.length;
+      if (!opts[i].disabled) break;
+    }
+    setHi(i);
+  };
+  const onKey = (e) => {
+    if (disabled) return;
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); openList(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(opts[hi]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Tab') close();
+  };
+
+  let oi = -1;
+  return (
+    <>
+      <button type="button" ref={btnRef} title={title} disabled={disabled}
+        aria-haspopup="listbox" aria-expanded={open}
+        className={clsx(className, 'flex items-center gap-2 text-left', disabled && 'opacity-60 cursor-not-allowed')}
+        onClick={() => (open ? close() : openList())} onKeyDown={onKey} {...rest}>
+        <span className={clsx('flex-1 truncate', !selected && 'text-gray-500')}>{selected ? selected.label : '—'}</span>
+        <ChevronDown size={14} className={clsx('flex-shrink-0 text-gray-500 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && pos && createPortal(
+        <div ref={listRef} role="listbox"
+          className={clsx(pos.up ? 'dropdown-up' : 'dropdown-down', 'fixed z-[60]')}
+          style={{ left: pos.left, top: pos.top, bottom: pos.bottom, minWidth: pos.width, maxWidth: Math.max(pos.width, 420) }}>
+          <div className="overflow-y-auto rounded-lg py-1" style={{ maxHeight: pos.maxH }}>
+            {items.map((o, k) => {
+              if (o.header) return (
+                <div key={'h' + k} className="px-3 pt-2 pb-1 text-[11px] font-medium text-gray-500 uppercase tracking-wider">{o.label}</div>
+              );
+              oi++;
+              const i = oi, isSel = o.value === cur;
+              return (
+                <div key={o.value + k} data-i={i} role="option" aria-selected={isSel} aria-disabled={o.disabled}
+                  onMouseEnter={() => !o.disabled && setHi(i)}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => choose(o)}
+                  className={clsx('flex items-center gap-2 px-3 py-1.5 text-sm',
+                    o.group && 'pl-5',
+                    o.disabled ? 'text-gray-600 cursor-not-allowed'
+                      : isSel ? 'text-brand-200 bg-brand-900/50 cursor-pointer'
+                      : i === hi ? 'text-gray-100 bg-gray-700/60 cursor-pointer' : 'text-gray-300 cursor-pointer')}>
+                  <span className="flex-1 truncate">{o.label}</span>
+                  {isSel && <span className="text-xs text-brand-500">✓</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>,
+        document.body)}
+    </>
+  );
 }

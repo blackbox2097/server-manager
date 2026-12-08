@@ -7,7 +7,7 @@ import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import {
   StatusBadge, Modal, ConfirmDialog,
-  Alert, Spinner, Empty, formatNetSpeed, exportToXlsx,
+  Alert, Spinner, Empty, formatNetSpeed, exportToXlsx, Select
 } from '../../components/ui';
 import { getNetworkDeviceColumns, DEVICE_TYPES } from '../../utils/networkDeviceColumns';
 import { openWebProxy } from '../../utils/openWebProxy';
@@ -78,9 +78,9 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       <F label="Opis"><input className="input" value={form.description} onChange={e => set('description', e.target.value)} /></F>
       <div className="grid grid-cols-2 gap-3">
         <F label="Tip uređaja">
-          <select className="input" value={form.deviceType} onChange={e => set('deviceType', e.target.value)}>
+          <Select className="input" value={form.deviceType} onChange={e => set('deviceType', e.target.value)}>
             {DEVICE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
+          </Select>
         </F>
         <F label="Proizvođač (opciono)"><input className="input" value={form.vendor} onChange={e => set('vendor', e.target.value)} placeholder="MikroTik, Cisco, Aruba..." /></F>
       </div>
@@ -97,11 +97,11 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       {/* WEBPROXY_V1: web interfejs kroz Server Manager */}
       <div className="grid grid-cols-2 gap-3">
         <F label="Web interfejs">
-          <select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
+          <Select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
             <option value="">Automatski (HTTPS pa HTTP)</option>
             <option value="https">HTTPS</option>
             <option value="http">HTTP</option>
-          </select>
+          </Select>
         </F>
         <F label="Web port (opciono)">
           <input className="input" type="number" min={1} max={65535} value={form.webPort}
@@ -117,10 +117,10 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
         <div className="grid grid-cols-2 gap-3">
           <F label="Port"><input className="input" type="number" value={form.snmpPort} onChange={e => set('snmpPort', parseInt(e.target.value) || 161)} /></F>
           <F label="Verzija">
-            <select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
+            <Select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
               <option value="v2c">v2c</option>
               <option value="v3">v3</option>
-            </select>
+            </Select>
           </F>
         </div>
         {form.snmpVersion === 'v2c' && (
@@ -134,20 +134,20 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
             <div className="grid grid-cols-2 gap-3">
               <F label="Korisnik"><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
               <F label="Security level">
-                <select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
+                <Select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
                   <option value="noAuthNoPriv">noAuthNoPriv</option>
                   <option value="authNoPriv">authNoPriv</option>
                   <option value="authPriv">authPriv</option>
-                </select>
+                </Select>
               </F>
             </div>
             {form.v3SecurityLevel !== 'noAuthNoPriv' && (
               <div className="grid grid-cols-2 gap-3">
                 <F label="Auth protokol">
-                  <select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
+                  <Select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
                     <option value="SHA">SHA</option><option value="MD5">MD5</option>
                     <option value="SHA256">SHA256</option><option value="SHA384">SHA384</option><option value="SHA512">SHA512</option>
-                  </select>
+                  </Select>
                 </F>
                 <F label="Auth lozinka">
                   <input className="input" type="password" value={form.v3AuthPassword} onChange={e => set('v3AuthPassword', e.target.value)}
@@ -158,10 +158,10 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
             {form.v3SecurityLevel === 'authPriv' && (
               <div className="grid grid-cols-2 gap-3">
                 <F label="Priv protokol">
-                  <select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
+                  <Select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
                     <option value="AES">AES128</option><option value="AES192">AES192</option>
                     <option value="AES256">AES256</option><option value="DES">DES</option><option value="3DES">3DES</option>
-                  </select>
+                  </Select>
                 </F>
                 <F label="Priv lozinka">
                   <input className="input" type="password" value={form.v3PrivPassword} onChange={e => set('v3PrivPassword', e.target.value)}
@@ -442,7 +442,7 @@ export default function NetworkDevices() {
       <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
         <h1 className="text-xl font-semibold">Mrežni uređaji</h1>
         <div className="flex items-center gap-2">
-          <select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -451,7 +451,7 @@ export default function NetworkDevices() {
             <option value="online">Online</option>
             <option value="warning">Upozorenje</option>
             <option value="offline">Offline</option>
-          </select>
+          </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
             <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
@@ -478,7 +478,7 @@ export default function NetworkDevices() {
       ) : filteredDevices.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan uređaj ne odgovara izabranom filteru'} />
       ) : (
-        <div className="overflow-x-auto">
+        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">   {/* LISTS_CARD_V1: kao lista servera */}
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800">
@@ -492,8 +492,8 @@ export default function NetworkDevices() {
             <tbody>
               {groupedDevices.map(([locName, list]) => (
                 <React.Fragment key={locName}>
-                  <tr className="bg-gray-900/70">
-                    <td colSpan={columns.length} className="py-1.5 px-3 text-xs font-semibold text-gray-400 uppercase tracking-wider border-b border-gray-800">
+                  <tr>
+                    <td colSpan={columns.length} className="pt-3 pb-1.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider border-b border-gray-800">
                       {locName} <span className="text-gray-600 font-normal normal-case">({list.length})</span>
                     </td>
                   </tr>
@@ -537,7 +537,7 @@ export default function NetworkDevices() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div></div>
       )}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={modalTitle} size="xl">

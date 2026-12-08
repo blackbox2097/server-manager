@@ -7,7 +7,7 @@ import { useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Plus, Pencil, Trash2, X, Unlink, Maximize2, Minimize2 } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Select } from '../../components/ui';
 import Faceplate, { STATUS_LED, U_MM, RACK_WIDTH_MM } from '../../components/rack/Faceplate';
 import { loadModelList, loadModel, mapInterfaces, portStates as computePortStates, nicModel, nicMapping } from '../../components/rack/deviceModels';  // RACK_NIC_V1
 import PortStrip, { STATE_LABEL, STRIP_CLS, STRIP_HIDDEN } from '../../components/rack/PortStrip';
@@ -190,11 +190,11 @@ function RoomSelect({ rooms, value, onChange }) {
   const bySite = {};
   (rooms || []).forEach(r => { (bySite[r.site_name] ||= []).push(r); });
   return (
-    <select className="input" value={value} onChange={e => onChange(e.target.value)}>
+    <Select className="input" value={value} onChange={e => onChange(e.target.value)}>
       {Object.entries(bySite).map(([s, rs]) => (
         <optgroup key={s} label={s}>{rs.map(r => <option key={r.id} value={r.id}>{r.name}{r.floor ? ` (${r.floor})` : ''}</option>)}</optgroup>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -402,7 +402,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   }, [cands, q]);
 
   const linkSelect = (
-    <select className="input" value={f.link || ''} onChange={e => setF(p => ({ ...p, link: e.target.value }))}>
+    <Select className="input" value={f.link || ''} onChange={e => setF(p => ({ ...p, link: e.target.value }))}>
       <option value="">— nije povezan —</option>
       {[['network', 'Mrežni uređaji', cands?.network], ['server', 'Serveri', cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].map(([k, label, list]) =>
         list?.length > 0 && (
@@ -411,17 +411,17 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
               {c.name}{c.ip ? ` (${c.ip})` : ''}{c.linkedTo && c.linkedTo !== device?.id ? ' — već u racku' : ''}</option>)}
           </optgroup>
         ))}
-    </select>
+    </Select>
   );
   const modelSelect = (
-    <select className="input" value={f.modelId || ''} onChange={e => setF(p => ({ ...p, modelId: e.target.value }))}>
+    <Select className="input" value={f.modelId || ''} onChange={e => setF(p => ({ ...p, modelId: e.target.value }))}>
       <option value="">— bez modela (generički uređaj) —</option>
       {byVendor.map(([v, items]) => (
         <optgroup key={v} label={v}>
           {items.map(m => <option key={m.id} value={m.id}>{m.model} ({m.heightU ? `${m.heightU}U` : 'van racka'})</option>)}
         </optgroup>
       ))}
-    </select>
+    </Select>
   );
 
   const span = p => `U${p}${height > 1 ? `–U${p + height - 1}` : ''}`;
@@ -433,14 +433,14 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
       ) : !rackable ? (
         <span className="text-sm text-gray-400">ovaj model ne ide u rack — biće van racka</span>
       ) : (<>
-        <select className="input w-64" value={f.rackId || ''} onChange={e => setF(p => ({ ...p, rackId: e.target.value, pos: null }))}>
+        <Select className="input w-64" value={f.rackId || ''} onChange={e => setF(p => ({ ...p, rackId: e.target.value, pos: null }))}>
           <option value="">van racka</option>
           {racks.map(r => <option key={r.id} value={r.id}>{r.name} ({freeIn(r.id).length ? `${freeIn(r.id).length} slobodnih mesta` : 'nema mesta'})</option>)}
-        </select>
+        </Select>
         {f.rackId && (freePos.length ? (
-          <select className="input w-32" value={f.pos || ''} onChange={e => setF(p => ({ ...p, pos: Number(e.target.value) }))}>
+          <Select className="input w-32" value={f.pos || ''} onChange={e => setF(p => ({ ...p, pos: Number(e.target.value) }))}>
             {freePos.map(p => <option key={p} value={p}>{span(p)}</option>)}
-          </select>
+          </Select>
         ) : <span className="text-sm text-yellow-400">nema mesta za {height}U</span>)}
       </>)}
     </div>
@@ -462,12 +462,12 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
         {attachChildren.length > 0 ? (
           <p className="text-sm text-gray-400">Glavna stavka za: {attachChildren.map(d => d.name).join(', ')}</p>
         ) : (<>
-          <select className="input" value={f.attachedToId || ''} onChange={e => setF(p => ({ ...p, attachedToId: e.target.value }))}>
+          <Select className="input" value={f.attachedToId || ''} onChange={e => setF(p => ({ ...p, attachedToId: e.target.value }))}>
             <option value="">— nije povezan —</option>
             {f.attachedToId && !attachCands.some(d => d.id === f.attachedToId) && (
               <option value={f.attachedToId}>{(devices || []).find(d => d.id === f.attachedToId)?.name || 'nepoznat'} (nije u ovom racku)</option>)}
             {attachCands.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
+          </Select>
           <p className="text-xs text-gray-500 mt-1">Logička veza, npr. ekstenzija → NAS. Nije kabl i ne ulazi u pečovanje.</p>
         </>)}
       </div>}
@@ -488,10 +488,10 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
             <div key={i} className="flex gap-2">
               <input className="input flex-1" value={n.name} placeholder="npr. eno1, iLO"
                 onChange={e => setF(p => ({ ...p, nics: p.nics.map((x, k) => k === i ? { ...x, name: e.target.value } : x) }))} />
-              <select className="input w-28" value={n.type}
+              <Select className="input w-28" value={n.type}
                 onChange={e => setF(p => ({ ...p, nics: p.nics.map((x, k) => k === i ? { ...x, type: e.target.value } : x) }))}>
                 {['rj45', 'sfp', 'sfp+', 'sfp28', 'qsfp+'].map(t => <option key={t} value={t}>{t.toUpperCase()}</option>)}
-              </select>
+              </Select>
               <button type="button" className="btn-ghost p-1.5 text-red-400" title="Ukloni port"
                 onClick={() => setF(p => ({ ...p, nics: p.nics.filter((_, k) => k !== i) }))}><X size={14} /></button>
             </div>
@@ -587,7 +587,7 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
   const devLink = d => <button key={d.id} className="text-blue-400 hover:underline" onClick={() => onSelect?.(d.id)}>{d.name}</button>;
   const where = rack ? `${rack.name} · U${device.rack_position}${device.height_u > 1 ? `–U${device.rack_position + device.height_u - 1}` : ''}` : 'van racka';
   return (
-    <div className="card space-y-3">
+    <div className="card card-solid space-y-3">   {/* pluta preko rackova -> puna pozadina */}
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
           <p className="font-medium truncate">{device.name}</p>

@@ -6,7 +6,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Plus, Pencil, Trash2, DoorOpen, MapPin } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Select } from '../../components/ui';
 
 export const errMsg = (e, d) => e?.response?.data?.detail
   ? (typeof e.response.data.detail === 'string' ? e.response.data.detail : e.response.data.detail.map(x => x.msg).join('; '))
@@ -85,9 +85,9 @@ export function RoomForm({ open, room, siteId, tenantId, onClose, onSaved }) {
           <input className="input" value={f.floor} onChange={set('floor')} placeholder="prizemlje, I sprat…" /></div>
         {room?.id && sites.length > 1 && (
           <div><label className="label">Lokacija</label>
-            <select className="input" value={f.siteId} onChange={set('siteId')}>
+            <Select className="input" value={f.siteId} onChange={set('siteId')}>
               {sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </Select>
             {f.siteId !== room.site_id && <p className="text-xs text-yellow-400 mt-1">Prostorija prelazi u drugu lokaciju zajedno sa svim rackovima i uređajima.</p>}
           </div>
         )}

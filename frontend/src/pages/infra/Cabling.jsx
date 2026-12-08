@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Cable, Pencil, Unlink, ArrowRight } from 'lucide-react';
 import api from '../../services/api';
-import { Alert, Spinner } from '../../components/ui';
+import { Alert, Spinner, Select } from '../../components/ui';
 import { CABLE_COLORS, cableHex } from '../../components/rack/Faceplate';
 import { loadModel, MODULE_TYPES, nicModel } from '../../components/rack/deviceModels';  // RACK_NIC_V1
 import PortStrip, { STATE_LABEL, STRIP_CLS } from '../../components/rack/PortStrip';
@@ -125,11 +125,11 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
           {MODULE_TYPES.has(port.type) && (
             <div className="grid grid-cols-[90px_1fr] items-center gap-2">
               <label className="text-sm text-gray-500">Modul</label>
-              <select className="input py-1 text-sm" disabled={!canManage || busy} value={info?.module || ''}
+              <Select className="input py-1 text-sm" disabled={!canManage || busy} value={info?.module || ''}
                 onChange={e => saveInfo({ module: e.target.value || null })}>
                 <option value="">— nije uneto —</option>
                 {Object.entries(MODULE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
+              </Select>
             </div>
           )}
           <div className="grid grid-cols-[90px_1fr] items-center gap-2">
@@ -347,22 +347,22 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div><label className="label">Prostorija drugog kraja</label>
-                <select className="input" value={roomId} onChange={e => setRoomId(e.target.value)}>
+                <Select className="input" value={roomId} onChange={e => setRoomId(e.target.value)}>
                   {rooms.length ? Object.entries(rooms.reduce((g, r) => ((g[r.site_name] ||= []).push(r), g), {})).map(([site, rs]) => (
                     <optgroup key={site} label={site}>
                       {rs.map(r => <option key={r.id} value={r.id}>{r.name}{r.id === room.id ? ' (ova prostorija)' : ''}</option>)}
                     </optgroup>
                   )) : <option value={room.id}>{room.name}</option>}
-                </select></div>
+                </Select></div>
               <div><label className="label">Uređaj</label>
-                <select className="input" value={devId} disabled={!roomData} onChange={e => { setDevId(e.target.value); setPort(null); setSide('front'); }}>
+                <Select className="input" value={devId} disabled={!roomData} onChange={e => { setDevId(e.target.value); setPort(null); setSide('front'); }}>
                   <option value="">{roomData ? '— izaberi —' : 'učitavam…'}</option>
                   {groups.map(([g, ds]) => (
                     <optgroup key={g} label={g}>
                       {ds.map(d => <option key={d.id} value={d.id}>{d.name}{d.rack_position ? ` (U${d.rack_position})` : ''}</option>)}
                     </optgroup>
                   ))}
-                </select></div>
+                </Select></div>
             </div>
             {roomData && !groups.length && <p className="text-sm text-gray-500">U ovoj lokaciji nema uređaja sa portovima (uređaj mora imati model).</p>}
             {devModel && (
@@ -387,15 +387,15 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
 
         <div className="grid grid-cols-4 gap-3">
           <div><label className="label">Tip kabla</label>
-            <select className="input" value={f.cableType || ''} onChange={e => setF(p => ({ ...p, cableType: e.target.value }))}>
+            <Select className="input" value={f.cableType || ''} onChange={e => setF(p => ({ ...p, cableType: e.target.value }))}>
               <option value="">—</option>
               {CABLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </select></div>
+            </Select></div>
           <div><label className="label">Boja</label>
-            <select className="input" value={f.color || ''} onChange={e => setF(p => ({ ...p, color: e.target.value }))}>
+            <Select className="input" value={f.color || ''} onChange={e => setF(p => ({ ...p, color: e.target.value }))}>
               <option value="">—</option>
               {CABLE_COLORS.map(([n]) => <option key={n} value={n}>{n}</option>)}
-            </select></div>
+            </Select></div>
           <div><label className="label">Dužina (m)</label>
             <input className="input" inputMode="decimal" value={f.lengthM ?? ''} onChange={e => setF(p => ({ ...p, lengthM: e.target.value }))} /></div>
           <div><label className="label">Oznaka kabla</label>

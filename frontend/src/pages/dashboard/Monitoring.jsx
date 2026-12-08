@@ -1,6 +1,6 @@
 // src/pages/dashboard/Monitoring.jsx
 import React, { useState, useEffect } from 'react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import AreaHistory, { CHART_COLORS } from '../../components/charts/AreaHistory';   // CHARTS_V1
 import { RefreshCw } from 'lucide-react';
 import api from '../../services/api';
 import ws from '../../services/ws';
@@ -8,7 +8,15 @@ import useAuthStore from '../../store/authStore';
 import { StatusBadge, MeterBar, Spinner, formatUptime, formatNetSpeed } from '../../components/ui';
 import ProcessListModal from '../../components/ProcessListModal';
 
-const COLORS = { cpu: '#6366f1', ram: '#10b981', disk: '#f59e0b' };
+const METRIC_SERIES = [
+  { key: 'cpu',  label: 'CPU',  color: CHART_COLORS[0] },
+  { key: 'ram',  label: 'RAM',  color: CHART_COLORS[1] },
+  { key: 'disk', label: 'Disk', color: CHART_COLORS[2] },
+];
+const NET_SERIES = [
+  { key: 'rx', label: 'Download', color: CHART_COLORS[3] },
+  { key: 'tx', label: 'Upload',   color: CHART_COLORS[4], fill: false },
+];
 
 export default function Monitoring() {
   const { activeTenant, accessToken } = useAuthStore();
@@ -173,47 +181,22 @@ export default function Monitoring() {
                 </div>
               </div>
 
-              {/* Grafik CPU/RAM/Disk */}
+              {/* Grafik CPU/RAM/Disk -- CHARTS_V1 */}
               {history.length > 1 && (
                 <div className="card">
-                  <p className="text-xs font-medium text-gray-500 mb-3">Istorija metrika — {selServer.name}</p>
-                  <ResponsiveContainer width="100%" height={200}>
-                    <LineChart data={history}>
-                      <XAxis dataKey="t" tick={{ fontSize: 10, fill: '#6b7280' }} interval="preserveStartEnd" />
-                      <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: '#6b7280' }} />
-                      <Tooltip
-                        formatter={(v, name) => [`${v}%`, name.toUpperCase()]}
-                        contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: 8, fontSize: 12 }}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      {Object.entries(COLORS).map(([key, color]) => (
-                        <Line key={key} type="monotone" dataKey={key} stroke={color} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <p className="text-xs font-medium text-gray-500 mb-2">Istorija metrika — {selServer.name}</p>
+                  <AreaHistory data={history} series={METRIC_SERIES} height={200}
+                    yDomain={[0, 100]} yTicks={[0, 25, 50, 75, 100]} yFormat={v => `${v}%`} valueFormat={v => `${v}%`} />
                 </div>
               )}
 
-              {/* Grafik mrezni saobracaj */}
+              {/* Grafik mrezni saobracaj -- CHARTS_V1 */}
               {history.length > 1 && (
                 <div className="card">
-                  <p className="text-xs font-medium text-gray-500 mb-3">Mrezni saobracaj (KB/s) — {selServer.name}</p>
-                  <ResponsiveContainer width="100%" height={160}>
-                    <LineChart data={history}>
-                      <XAxis dataKey="t" tick={{ fontSize: 10, fill: '#6b7280' }} interval="preserveStartEnd" />
-                      <YAxis tick={{ fontSize: 10, fill: '#6b7280' }} />
-                      <Tooltip
-                        formatter={(v, name) => [`${v} KB/s`, name === 'rx' ? 'Download' : 'Upload']}
-                        contentStyle={{ background: '#111827', border: '1px solid #374151', borderRadius: 8, fontSize: 12 }}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: 12 }}
-                        formatter={v => v === 'rx' ? 'Download' : 'Upload'}
-                      />
-                      <Line type="monotone" dataKey="rx" stroke="#22c55e" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                      <Line type="monotone" dataKey="tx" stroke="#3b82f6" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <p className="text-xs font-medium text-gray-500 mb-2">Mrežni saobraćaj — {selServer.name}</p>
+                  <AreaHistory data={history} series={NET_SERIES} height={170}
+                    yFormat={v => v < 1024 ? `${Math.round(v)} KB/s` : `${(v / 1024).toFixed(1)} MB/s`}
+                    valueFormat={v => formatNetSpeed(v)} />
                 </div>
               )}
             </>
