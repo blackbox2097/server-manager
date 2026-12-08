@@ -712,8 +712,8 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS alert_ups_warning    BOOLEAN NOT NU
 ALTER TABLE operator_tenants ADD COLUMN IF NOT EXISTS perm_ups_manage BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- ── NAS (NAS_V1, 7.12.2026) ─────────────────────────────────────────────────
--- Sopstvena kategorija (kao UPS). Izvori su adapteri: 'truenas' (REST API);
--- kasnije 'synology', 'qnap'. Trenutno stanje pool-ova, diskova i alarma
+-- Sopstvena kategorija (kao UPS). Izvori su adapteri: 'truenas' (REST API),
+-- 'synology' i 'qnap' (SNMP). Trenutno stanje pool-ova, diskova i alarma
 -- izvora cuva se kao JSONB (zamenjuje se svakim poll-om); istorija u
 -- nas_metrics / nas_pool_metrics sa rollup-om od pocetka.
 CREATE TABLE IF NOT EXISTS nas_devices (
@@ -756,7 +756,7 @@ CREATE TABLE IF NOT EXISTS nas_devices (
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_by            UUID        REFERENCES users(id) ON DELETE SET NULL,
-    CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology')),
+    CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology', 'qnap')),
     CONSTRAINT nas_devices_scheme_check CHECK (scheme IN ('http', 'https')),
     CONSTRAINT nas_devices_status_check CHECK (status IN ('online', 'warning', 'offline', 'unknown')),
     CONSTRAINT nas_devices_poll_interval_check CHECK (poll_interval_sec >= 15),
@@ -835,7 +835,7 @@ ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS v3_priv_password_enc TEXT;
 ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS pool_problem_keys    JSONB;
 ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS info                 JSONB;
 ALTER TABLE nas_devices DROP CONSTRAINT IF EXISTS nas_devices_source_check;
-ALTER TABLE nas_devices ADD CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology'));
+ALTER TABLE nas_devices ADD CONSTRAINT nas_devices_source_check CHECK (source IN ('truenas', 'synology', 'qnap'));
 ALTER TABLE nas_devices DROP CONSTRAINT IF EXISTS nas_devices_snmp_version_check;
 ALTER TABLE nas_devices ADD CONSTRAINT nas_devices_snmp_version_check CHECK (snmp_version IN ('v2c', 'v3'));
 GRANT SELECT, INSERT, UPDATE, DELETE ON nas_devices, nas_metrics, nas_pool_metrics,

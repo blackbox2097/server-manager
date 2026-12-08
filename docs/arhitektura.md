@@ -11,7 +11,7 @@ Stanje: verzija 1.0.0, decembar 2026.
 ## 1. Pregled
 
 Server Manager je interna web aplikacija za nadzor i upravljanje serverima (Linux, Windows,
-Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP), UPS-ovima (NUT, ViewPower, SNMP) i NAS-ovima (TrueNAS API, Synology SNMP).
+Hyper-V, Proxmox, ESXi, Docker hostovi), mrežnim uređajima (SNMP), UPS-ovima (NUT, ViewPower, SNMP) i NAS-ovima (TrueNAS API, Synology i QNAP SNMP).
 Namenjena je radu u intranetu ili preko VPN-a, za 50–200 servera raspoređenih po tenantima
 (klijentima).
 
@@ -73,7 +73,7 @@ FastAPI + asyncpg. Kod je podeljen na:
 | Nadzor servera | `monitor.py` (poller, VM/kontejner sync), `conn_dispatch.py` (izbor SSH/WinRM/API), `ssh.py`, `winrm.py`, `proxmox.py`, `esxi.py` |
 | Mrežni uređaji | `snmp.py` (poller, interfejsi, upozorenja po portu) |
 | UPS | `ups_poller.py` (opšta logika) + adapteri `nut.py`, `viewpower.py`, `ups_snmp.py` |
-| NAS | `nas_poller.py` (opšta logika, pragovi, statusi) + adapteri `truenas.py`, `synology.py` |
+| NAS | `nas_poller.py` (opšta logika, pragovi, statusi) + adapteri `truenas.py`, `synology.py`, `qnap.py` |
 | Čuvanje metrika | `retention.py` (raw → rollup) |
 | Obaveštenja | `notify.py` (SMTP, digest), `automation.py` (pravila na događaje) |
 | Izvršavanje skripti | `executor.py`, `exec_registry.py` (otkazivanje, tvrdi timeout), `terminal.py` |
@@ -223,6 +223,17 @@ kao `snmp.py`).
   `evaluate()` tada preskače ZFS pravila. Storage pool nema `capacity_pct` (uvek ~100 %), hot
   spare „Not Initialized“ je ok, sistem/napajanje/ventilatori idu kao `warnings`. Identitet izvora
   (temperatura sistema, DSM ažuriranje, serijski broj) čuva se u `nas_devices.info` (JSONB).
+- `qnap.py` (`NAS_QNAP_V1`) čita isto SNMP-om: skalari QTS-MIB `system` (`55062.1.12.x` — model,
+  firmver, ažuriranje, temperature, napajanje, uptime) **samo GET-om**, jer ih QNAP agent preskače
+  u walk-u; tabele kućišta, ventilatora, napajanja, diskova, RAID grupa i volumena iz NAS-MIB
+  `storageSystemEx` (`24681.1.4.1.1.1`); serijski brojevi diskova iz QTS-MIB `diskTable`
+  (`55062.1.10.2`, spajanje po indeksu uz isti `diskID`). Tabelu pool-ova QTS 5.2 ne vraća, pa se
+  prikazuju RAID grupe (bez `capacity_pct`). `volumeCapacity/FreeSize` QTS vraća u KiB iako MIB kaže
+  bajtove (`_vol_unit` proverava prema veličini RAID-a). Stanja su tekst i klasifikuju se po
+  ključnim rečima; CPU ≥ 80 °C ide u `warnings`. UCD load QNAP ne izlaže. Stari QTS
+  (`NAS_QNAP_LEGACY_V1`, 4.2.x) nema QTS-MIB ni `storageSystemEx`: tada se čita NAS-MIB
+  `systemInfoEx` (`24681.1.3` — skalari, diskovi `.11`, volumeni `.17` u KiB, ventilatori `.15`),
+  verzija iz `sysDescr`. GET koji agent odbije za ceo zahtev ponavlja se po jednom OID-u.
 - `nas_devices.pool_problem_keys` (`NAS_POOLKEYS_V1`) pamti trenutne probleme sa pool-om: **svaki
   nov** problem okida jedan hitan mejl (`notify_nas_pool`) i audit `nas.pool_problem`; kad se svi
   otklone — jedan mejl i `nas.pool_ok`. `pool_alarm` je zbirna oznaka (bedž, dashboard). Prelaz

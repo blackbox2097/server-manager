@@ -3,7 +3,7 @@
 # obrascu ups_poller.py: scheduler tik, per-uredjaj poll_interval_sec,
 # debounce SAMO za offline, upis stanja i metrika, audit + notify.
 #
-# Izvori su adapteri (truenas.py; kasnije synology, qnap) sa ugovorom
+# Izvori su adapteri (truenas.py, synology.py, qnap.py) sa ugovorom
 #     async def fetch(nas: dict) -> dict
 # koji vraca {"identity", "metrics", "pools", "disks", "alerts"} (vidi
 # truenas.py), a na gresku dize izuzetak -> offline.
@@ -47,8 +47,8 @@ _hyst: dict[str, set] = {}
 
 
 def _adapters() -> dict:
-    from app.services import truenas, synology
-    return {"truenas": truenas.fetch, "synology": synology.fetch}
+    from app.services import truenas, synology, qnap
+    return {"truenas": truenas.fetch, "synology": synology.fetch, "qnap": qnap.fetch}   # NAS_QNAP_V1
 
 
 def _threshold(nas: dict, col: str, default: int) -> int:
@@ -117,7 +117,7 @@ def evaluate(nas: dict, r: dict, active: set) -> tuple[str, list[str], list[str]
         if not a.get("dismissed") and not a.get("one_shot"):
             warns.append(f"{a['level']}: {a['text']}")
 
-    warns.extend(r.get("warnings") or [])   # NAS_SYNO_V1: sistem/napajanje/ventilatori
+    warns.extend(r.get("warnings") or [])   # NAS_SYNO_V1/NAS_QNAP_V1: sistem/napajanje/ventilatori/CPU
 
     status = "warning" if (pool_problems or warns) else "online"
     return status, pool_problems, warns, new_active

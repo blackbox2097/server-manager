@@ -11,7 +11,7 @@ from app.services.bgtasks import create_bg_task
 
 router = APIRouter(prefix="/api/tenants", tags=["nas"])
 
-SOURCES = ("truenas", "synology")   # NAS_SYNO_V1
+SOURCES = ("truenas", "synology", "qnap")   # NAS_SYNO_V1, NAS_QNAP_V1
 
 
 def _n(v): return None if v == "" else v
@@ -186,6 +186,9 @@ async def test_nas_connection(tid: str, body: NasTestIn, user=Depends(get_curren
         if body.source == "synology":
             from app.services.synology import fetch as syno_fetch
             r = await syno_fetch(nas)
+        elif body.source == "qnap":   # NAS_QNAP_V1
+            from app.services.qnap import fetch as qnap_fetch
+            r = await qnap_fetch(nas)
         else:
             from app.services.truenas import fetch as tn_fetch
             r = await tn_fetch(nas, api_key=key)

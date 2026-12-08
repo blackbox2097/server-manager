@@ -10,8 +10,9 @@ greške, temperaturu) i alarme koje javlja sam NAS. Za dodavanje i izmenu potreb
 |---|---|
 | **TrueNAS Core (REST API)** | REST API (`/api/v2.0`) sa API ključem; SSH na NAS-u ne mora biti uključen |
 | **Synology (SNMP)** | SNMP v2c ili v3 (Synology MIB); nalog na NAS-u nije potreban |
+| **QNAP (SNMP)** | SNMP v2c ili v3 (QNAP MIB, QTS 5); nalog na NAS-u nije potreban |
 
-TrueNAS SCALE od verzije 25.04 gasi REST API, pa za njega dolazi poseban izvor. QNAP je planiran.
+TrueNAS SCALE od verzije 25.04 gasi REST API, pa za njega dolazi poseban izvor.
 
 ## Dodavanje NAS-a
 
@@ -50,6 +51,26 @@ Razlike u prikazu u odnosu na TrueNAS:
 - uz sistem se vide model, serijski broj, temperatura sistema i oznaka **Dostupno ažuriranje**
   kada DSM ima novu verziju (samo prikaz, ne upozorenje).
 
+### QNAP
+
+Na QNAP-u uključi SNMP: Control Panel → **Network & File Services → SNMP** → Enable SNMP service,
+verzija v1/v2 sa community-jem (ili SNMPv3). U formi izaberi **QNAP (SNMP)**, unesi adresu (port 161)
+i community, odnosno v3 korisnika i lozinke.
+
+Razlike u prikazu:
+- vide se **volumeni i RAID grupe**; popunjenost se proverava samo za volumene (RAID grupa je cela
+  dodeljena volumenima);
+- uz disk se vide SMART stanje, temperatura, serijski broj i uloga **global spare**; diskovi u
+  ekstenziji (QNAP TR/TL) imaju ispred naziva model kućišta;
+- uz sistem se vide model, serijski broj, verzija firmvera, temperature CPU-a i sistema i oznaka
+  **Dostupno ažuriranje** kada QTS ima novi firmver (samo prikaz);
+- QNAP preko SNMP-a ne daje load, pa ta kolona ostaje prazna.
+
+Stariji QTS (4.2 i slični) ima manji skup podataka: vide se volumeni (koji su tu ujedno i RAID,
+npr. „Mirror Disk Volume“), diskovi sa SMART stanjem i temperaturom, temperature CPU-a i sistema,
+verzija i uptime. Nema serijskih brojeva, stanja napajanja ni oznake ažuriranja. Degradiran volumen
+je i ovde hitan problem.
+
 ## Lista
 
 Kolone: Naziv, Izvor (adresa i verzija), Status (uz razlog i oznaku **Pool** kad postoji problem sa
@@ -68,12 +89,14 @@ iskorišćenog prostora koji TrueNAS prikazuje po dataset-ovima.
 | Status | Značenje |
 |---|---|
 | **Online** | NAS odgovara i sve je u redu |
-| **Upozorenje** | Problem sa pool-om, greške na disku ili pri scrub-u, popunjenost ili temperatura preko praga, ili aktivan alarm sa NAS-a nivoa WARNING ili višeg. Kod Synology-ja i: volumen u popravci/sinhronizaciji, disk sa health Warning/Critical, loši sektori, sistem/napajanje/ventilator u kvaru. Razlog se vidi uz status |
+| **Upozorenje** | Problem sa pool-om, greške na disku ili pri scrub-u, popunjenost ili temperatura preko praga, ili aktivan alarm sa NAS-a nivoa WARNING ili višeg. Kod Synology-ja i: volumen u popravci/sinhronizaciji, disk sa health Warning/Critical, loši sektori, sistem/napajanje/ventilator u kvaru. Kod QNAP-a i: RAID u obnovi/sinhronizaciji, disk sa SMART Warning, ventilator ili napajanje u kvaru, CPU 80 °C ili više. Razlog se vidi uz status |
 | **Offline** | API ne odgovara (NAS ugašen, pogrešna adresa ili ključ) |
 
 **Problem sa pool-om** je pool koji nije ONLINE (npr. DEGRADED) ili disk u pool-u koji nije ONLINE
 (FAULTED, REMOVED…). Kod Synology-ja: volumen ili storage pool Degraded/Crashed, i disk Crashed,
-„System Partition Failed“ ili health **Failing**. Označen je i posebnim crvenim bedžom **Pool**.
+„System Partition Failed“ ili health **Failing**. Kod QNAP-a: RAID Degraded/Failed/Not active,
+volumen u grešci (Error, Unmounted, Read only) i disk sa SMART **Abnormal** ili **Error**. Označen je
+i posebnim crvenim bedžom **Pool**.
 
 Temperatura ima histerezu od 2 °C, a popunjenost od 1 %: upozorenje se skida tek kada vrednost
 padne malo ispod praga, da mejlovi ne bi stizali naizmenično.

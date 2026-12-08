@@ -17,8 +17,9 @@ export const NAS_STATUS = {
   offline: { cls: 'badge-red',    label: 'Offline' },
   unknown: { cls: 'badge-gray',   label: 'Nepoznato' },
 };
-export const NAS_SOURCE_LABEL = { truenas: 'TrueNAS Core', synology: 'Synology' };
-const SOURCE_PORT = { truenas: 443, synology: 161 };   // NAS_SYNO_V1
+export const NAS_SOURCE_LABEL = { truenas: 'TrueNAS Core', synology: 'Synology', qnap: 'QNAP' };
+const SOURCE_PORT = { truenas: 443, synology: 161, qnap: 161 };   // NAS_SYNO_V1, NAS_QNAP_V1
+const SNMP_SOURCES = new Set(['synology', 'qnap']);
 
 export function NasStatusBadge({ status }) {
   const { cls, label } = NAS_STATUS[status] || NAS_STATUS.unknown;
@@ -78,7 +79,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
   const [testRes, setTestRes] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const isSyno = form.source === 'synology';
+  const isSyno = SNMP_SOURCES.has(form.source);   // NAS_QNAP_V1: SNMP izvori (Synology, QNAP)
   // promena izvora menja port samo ako je ostao podrazumevani
   const setSource = src => { setTestRes(null); setForm(f => ({ ...f, source: src,
     port: f.port === SOURCE_PORT[f.source] ? SOURCE_PORT[src] : f.port })); };
@@ -174,6 +175,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
             <select className="input" value={form.source} onChange={e => setSource(e.target.value)}>
               <option value="truenas">TrueNAS Core (REST API)</option>
               <option value="synology">Synology (SNMP)</option>
+              <option value="qnap">QNAP (SNMP)</option>
             </select>
           </F>
           {isSyno ? (
@@ -192,7 +194,7 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
                 </select>
               </F>
               {form.snmpVersion === 'v2c' && (
-                <F label="Community string" hint="DSM: Control Panel → Terminal & SNMP → SNMP">
+                <F label="Community string" hint={form.source === 'qnap' ? 'QTS: Control Panel → Network & File Services → SNMP' : 'DSM: Control Panel → Terminal & SNMP → SNMP'}>
                   <input className="input" type="password" value={form.community} onChange={e => set('community', e.target.value)}
                     placeholder={isEdit && nas.has_community ? '(prazno = zadrži postojeći)' : 'public'} autoComplete="new-password" />
                 </F>
@@ -298,7 +300,8 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 function NasDetails({ n, defaults }) {
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
   const info = n.info || {};
-  const isSyno = n.source === 'synology';   // SYNO_UI_V1: storage pool bez popunjenosti, bez kolone scrub
+  const isSyno = SNMP_SOURCES.has(n.source);   // SYNO_UI_V1 (+ QNAP): storage pool / RAID bez popunjenosti, bez kolone scrub
+  const isPoolRow = p => p.kind === 'pool' || p.kind === 'RAID';
   const tempThr = n.warn_disk_temp_c ?? defaults.warnDiskTempC;
   const TH = ({ children, r }) => <th className={`py-1.5 px-2 font-medium text-gray-500 ${r ? 'text-right' : 'text-left'}`}>{children}</th>;
   return (
@@ -306,11 +309,12 @@ function NasDetails({ n, defaults }) {
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-gray-400">
         {n.version && <span>Verzija: <span className="text-gray-200">{n.version}</span></span>}
         {n.hostname && <span>Hostname: <span className="text-gray-200">{n.hostname}</span></span>}
-        {n.model && <span>{n.source === 'synology' ? 'Model' : 'Ploča'}: <span className="text-gray-200">{n.model}</span></span>}
+        {n.model && <span>{isSyno ? 'Model' : 'Ploča'}: <span className="text-gray-200">{n.model}</span></span>}
         {n.cpu_model && <span>CPU: <span className="text-gray-200">{n.cpu_model}{n.cores ? ` (${n.cores} jezgra)` : ''}</span></span>}
         {n.physmem && <span>RAM: <span className="text-gray-200">{fmtBytes(n.physmem)}</span></span>}
         {n.uptime_sec && <span>Uptime: <span className="text-gray-200">{formatUptime(n.uptime_sec)}</span></span>}
         {info.serial && <span>Serijski: <span className="text-gray-200 font-mono">{info.serial}</span></span>}
+        {info.cpu_temp != null && <span>Temp. CPU: <span className="text-gray-200">{info.cpu_temp} °C</span></span>}
         {info.sys_temp != null && <span>Temp. sistema: <span className="text-gray-200">{info.sys_temp} °C</span></span>}
         {info.update_available && <span className="badge-blue">Dostupno ažuriranje</span>}
       </div>
@@ -319,18 +323,18 @@ function NasDetails({ n, defaults }) {
       <div>
         <p className="text-gray-400 font-medium mb-1">Pool-ovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH>{!isSyno && <TH>Poslednji scrub</TH>}</tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : n.source === 'qnap' ? 'Volumen / RAID' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH>{!isSyno && <TH>Poslednji scrub</TH>}</tr></thead>
           <tbody>
             {pools.map(p => (
               <tr key={p.name} className="border-b border-gray-800/30">
-                <td className="py-1.5 px-2 text-gray-200">{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
+                <td className="py-1.5 px-2 text-gray-200">{p.kind === 'RAID' && <span className="text-gray-500">RAID </span>}{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
                 <td className="py-1.5 px-2"><span className={healthBadge(p)}>{p.status || '?'}</span></td>
                 <td className="py-1.5 px-2 text-gray-400">{p.layout || '—'}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.size)}</td>
-                <td className="py-1.5 px-2 text-right text-gray-300">{isSyno && p.kind === 'pool' ? '—' : fmtBytes(p.allocated)}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{isSyno && isPoolRow(p) ? '—' : fmtBytes(p.allocated)}</td>
                 <td className="py-1.5 px-2 w-40">{p.capacity_pct != null ? (
                   <div className="flex items-center gap-2"><div className="w-24"><MeterBar value={p.capacity_pct} /></div>{Math.round(p.capacity_pct)}%</div>)
-                  : isSyno && p.kind === 'pool' ? <span className="text-gray-500">dodeljen volumenima</span> : '—'}</td>
+                  : isSyno && isPoolRow(p) ? <span className="text-gray-500">dodeljen volumenima</span> : '—'}</td>
                 {!isSyno && <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : '—'}
                   {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>}
               </tr>
@@ -342,7 +346,7 @@ function NasDetails({ n, defaults }) {
       <div>
         <p className="text-gray-400 font-medium mb-1">Diskovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>{n.source === 'synology' ? 'Uloga' : 'Pool'}</TH><TH>Stanje</TH><TH r>{n.source === 'synology' ? 'Greške' : 'Greške R/W/C'}</TH><TH r>Temp.</TH></tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>{isSyno ? 'Uloga' : 'Pool'}</TH><TH>Stanje</TH><TH r>{isSyno ? 'Greške' : 'Greške R/W/C'}</TH><TH r>Temp.</TH></tr></thead>
           <tbody>
             {disks.map(d => (
               <tr key={d.name} className="border-b border-gray-800/30">
@@ -462,7 +466,7 @@ export default function NasDevices() {
       </div>
 
       {items.length === 0 ? (
-        <Empty icon={HardDrive} title="Nema NAS uređaja" subtitle="Dodaj TrueNAS Core (API ključ) ili Synology (SNMP)"
+        <Empty icon={HardDrive} title="Nema NAS uređaja" subtitle="Dodaj TrueNAS Core (API ključ), Synology ili QNAP (SNMP)"
           action={canManage && <button className="btn btn-primary" onClick={openAdd}><Plus size={16} /> Dodaj NAS</button>} />
       ) : filtered.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan NAS ne odgovara izabranom filteru'} />

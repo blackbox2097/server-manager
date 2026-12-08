@@ -26,6 +26,10 @@ napraviti git tag `vX.Y.Z`.
 - Drugi izvor: **Synology** preko SNMP-a (v2c/v3): volumeni i storage pool-ovi, diskovi (stanje,
   health, loši sektori, temperatura, uloga), temperatura sistema, napajanje, ventilatori i oznaka
   dostupnog DSM ažuriranja. Izvor TrueNAS se u formi zove „TrueNAS Core (REST API)“.
+- Treći izvor: **QNAP** preko SNMP-a (v2c/v3, QTS 5): volumeni i RAID grupe, diskovi (SMART,
+  temperatura, serijski broj, global spare, ekstenzije), ventilatori, napajanja, temperature CPU-a
+  i sistema, verzija firmvera i oznaka dostupnog ažuriranja. Stariji QTS (4.2.x) se čita iz osnovnog
+  NAS-MIB-a (volumeni, diskovi, temperature, uptime).
 - NAS u racku: povezivanje NAS-a iz nadzora sa stavkom u racku (kao UPS); stavka bez sopstvene
   veze (npr. ekstenzija diskova) preuzima status lampicu glavne stavke preko „Povezano sa“.
 
