@@ -26,7 +26,14 @@ const STATUS_DOT = {
   online: 'bg-green-500', offline: 'bg-red-500', warning: 'bg-yellow-500',
   on_battery: 'bg-orange-500', low_battery: 'bg-red-500',
 };
-const KIND_LABEL = { network: 'Mrežni uređaj', server: 'Server', ups: 'UPS' };
+const KIND_LABEL = { network: 'Mrežni uređaj', server: 'Server', ups: 'UPS', nas: 'NAS' };
+
+// RACK_NAS_V1: status lampica -- sopstvena veza sa monitoringom, a stavka bez nje
+// (npr. ekstenzija diskova) preuzima stanje glavne stavke preko "Povezano sa"
+const withLamp = devs => devs.map(d => {
+  const p = !d.linked_kind && d.attached_to_id ? devs.find(x => x.id === d.attached_to_id) : null;
+  return { ...d, lamp_status: d.linked_kind ? d.linked_status : (p?.linked_kind ? p.linked_status : null) };
+});
 
 // ── geometrija racka (U <-> red na ekranu, red 0 = vrh) ─────────────────────
 const uOfRow = (rack, row) => (rack.units_from_top ? row + 1 : rack.height_u - row);
@@ -140,7 +147,7 @@ function RackColumn({ rack, devices, models, canManage, selectedId, onSelect, on
                 style={{ top: t * ROW_H, height: d.height_u * ROW_H, opacity: dragRef.current?.id === d.id && preview ? 0.4 : 1 }}>
                 {m ? <Faceplate model={m} showNumbers={rowH >= 60} portState={states[d.id]}
                        modules={modules[d.id]} cables={marks[d.id]} highlight={highlights.get(d.id)}
-                       statusColor={STATUS_LED[d.linked_status]}
+                       statusColor={STATUS_LED[d.lamp_status]}
                        selected={sel ? selPort : null} onPortClick={p => onPortClick(d.id, p.pkey)} />
                    : <div className="w-full h-full bg-gray-700 border border-gray-600 flex items-center px-3 text-xs text-gray-200">{d.name}</div>}
               </div>
@@ -167,7 +174,7 @@ function RackColumn({ rack, devices, models, canManage, selectedId, onSelect, on
               <button key={d.id} onClick={() => onSelect(d.id)}
                 className={`absolute left-0 right-0 flex items-center gap-1.5 text-left text-xs truncate ${selectedId === d.id ? 'text-brand-200' : 'text-gray-300 hover:text-gray-100'}`}
                 style={{ top: t * ROW_H, height: d.height_u * ROW_H, paddingLeft: 8 + attachLinks.length * 5 + (attachLinks.length ? 6 : 0) }}>
-                {d.linked_kind && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${STATUS_DOT[d.linked_status] || 'bg-gray-600'}`} />}
+                {d.lamp_status && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${STATUS_DOT[d.lamp_status] || 'bg-gray-600'}`} />}
                 <span className="truncate">{d.name}</span>
               </button>
             );
@@ -249,7 +256,7 @@ function WideModal({ open, onClose, title, children, footer }) {
   );
 }
 
-const CAND_GROUPS = [['network', 'Mrežni uređaji'], ['server', 'Serveri'], ['ups', 'UPS']];
+const CAND_GROUPS = [['network', 'Mrežni uređaji'], ['server', 'Serveri'], ['ups', 'UPS'], ['nas', 'NAS']];
 const PASSIVE_TYPES = ['patch_panel', 'fiber_panel', 'cable_manager', 'shelf', 'blank', 'pdu', 'ups', 'server', 'nas', 'pc', 'nvr'];
 const PASSIVE_GROUPS = [
   ['Patch paneli', ['patch_panel']], ['Optički paneli', ['fiber_panel']],
@@ -283,14 +290,15 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
     if (!open) return;
     setErr(''); setQ(''); setKind('passive');
     const link = device?.network_device_id ? `network:${device.network_device_id}`
-      : device?.server_id ? `server:${device.server_id}` : device?.ups_id ? `ups:${device.ups_id}` : '';
+      : device?.server_id ? `server:${device.server_id}` : device?.ups_id ? `ups:${device.ups_id}`
+      : device?.nas_id ? `nas:${device.nas_id}` : '';
     setF({ name: device?.name || '', modelId: device?.model_id || '', heightU: device?.height_u || 1,
            serialNumber: device?.serial_number || '', notes: device?.notes || '', link, roomId: room.id,
            nics: (device?.nics_manual || []).map(n => ({ name: n.name, type: n.type })),
            attachedToId: device?.attached_to_id || '',   // RACK_ATTACH_V1
            rackId: preset?.rackId ?? (device ? (device.rack_id || '') : (racks[0]?.id || '')),
            pos: preset?.position ?? device?.rack_position ?? null });
-    api.get(`/tenants/${tenantId}/infra/link-candidates`).then(r => setCands(r.data)).catch(() => setCands({ network: [], servers: [], ups: [] }));
+    api.get(`/tenants/${tenantId}/infra/link-candidates`).then(r => setCands(r.data)).catch(() => setCands({ network: [], servers: [], ups: [], nas: [] }));
   }, [open, device, tenantId]);
 
   // predpregled ploca za pasivnu opremu
@@ -312,7 +320,8 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   const pickLink = (kindKey, c) => setF(p => ({
     ...p, link: `${kindKey}:${c.id}`, autoName: false,
     name: c.name,
-    modelId: c.suggestedModel || (kindKey === 'ups' ? 'generic/ups-2u' : kindKey === 'server' ? (p.modelId || 'generic/server-1u') : p.modelId),
+    modelId: c.suggestedModel || (kindKey === 'ups' ? 'generic/ups-2u' : kindKey === 'server' ? (p.modelId || 'generic/server-1u')
+      : kindKey === 'nas' ? (p.modelId || 'generic/nas-rack-1u') : p.modelId),
   }));
 
   const save = async () => {
@@ -323,6 +332,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
       heightU: f.modelId ? null : Number(f.heightU) || 1,
       serialNumber: f.serialNumber, notes: f.notes,
       networkDeviceId: lk === 'network' ? id : null, serverId: lk === 'server' ? id : null, upsId: lk === 'ups' ? id : null,
+      nasId: lk === 'nas' ? id : null,   // RACK_NAS_V1
       nics: nicsAllowed ? (f.nics || []).filter(n => n.name.trim()).map(n => ({ name: n.name.trim(), type: n.type })) : undefined,
       attachedToId: f.attachedToId || null,   // RACK_ATTACH_V1
     };
@@ -386,7 +396,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   const candRows = useMemo(() => {
     const ql = q.trim().toLowerCase();
     const rows = [];
-    [['network', 'Mrežni uređaj', cands?.network], ['server', 'Server', cands?.servers], ['ups', 'UPS', cands?.ups]].forEach(([k, label, list]) =>
+    [['network', 'Mrežni uređaj', cands?.network], ['server', 'Server', cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].forEach(([k, label, list]) =>
       (list || []).forEach(c => { if (!ql || `${c.name} ${c.ip || ''}`.toLowerCase().includes(ql)) rows.push({ k, label, c }); }));
     return rows;
   }, [cands, q]);
@@ -394,7 +404,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   const linkSelect = (
     <select className="input" value={f.link || ''} onChange={e => setF(p => ({ ...p, link: e.target.value }))}>
       <option value="">— nije povezan —</option>
-      {[['network', 'Mrežni uređaji', cands?.network], ['server', 'Serveri', cands?.servers], ['ups', 'UPS', cands?.ups]].map(([k, label, list]) =>
+      {[['network', 'Mrežni uređaji', cands?.network], ['server', 'Serveri', cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].map(([k, label, list]) =>
         list?.length > 0 && (
           <optgroup key={k} label={label}>
             {list.map(c => <option key={c.id} value={`${k}:${c.id}`} disabled={!!c.linkedTo && c.linkedTo !== device?.id}>
@@ -589,7 +599,7 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
         <div className="bg-gray-950 rounded-lg p-2">
           <Faceplate model={model} portState={states} portInfo={mapping?.info}
             modules={modules} cables={marks} highlight={highlight}
-            statusColor={STATUS_LED[device.linked_status]}
+            statusColor={STATUS_LED[device.lamp_status]}
             selected={selPort} onPortClick={p => onPortClick(p.pkey)} />
         </div>
       )}
@@ -612,7 +622,8 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
             <span className="text-gray-500">({device.linked_status})</span>
           </p>
         ) : <p className="text-gray-500 text-xs">Nije povezan sa monitoringom.</p>}
-        {attParent && <p className="text-xs"><span className="text-gray-500">Povezano sa:</span> {devLink(attParent)}</p>}
+        {attParent && <p className="text-xs"><span className="text-gray-500">Povezano sa:</span> {devLink(attParent)}
+          {!device.linked_kind && device.lamp_status && <span className="text-gray-500"> — stanje preuzima od nje ({device.lamp_status})</span>}</p>}
         {attChildren.length > 0 && <p className="text-xs"><span className="text-gray-500">Povezane stavke:</span>{' '}
           {attChildren.map((d, i) => <React.Fragment key={d.id}>{i > 0 && ', '}{devLink(d)}</React.Fragment>)}</p>}
         {device.serial_number && <p className="text-xs"><span className="text-gray-500">S/N:</span> <span className="font-mono">{device.serial_number}</span></p>}
@@ -777,11 +788,11 @@ function OffRackArea({ devices, models, rowH, canManage, selectedId, onSelect, d
               className={`${canManage && rackable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
               style={{ width: Math.max(70, wmm * mm) }}>
               <p className={`flex items-center gap-1.5 text-xs mb-1 truncate ${selectedId === d.id ? 'text-brand-200' : 'text-gray-300'}`}>
-                {d.linked_kind && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${STATUS_DOT[d.linked_status] || 'bg-gray-600'}`} />}
+                {d.lamp_status && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${STATUS_DOT[d.lamp_status] || 'bg-gray-600'}`} />}
                 <span className="truncate">{d.name}</span>
               </p>
               <div className={`rounded-sm ${selectedId === d.id ? 'ring-2 ring-brand-500' : ''}`}>
-                {m ? <Faceplate model={m} showNumbers={false} maxHeight="none" statusColor={STATUS_LED[d.linked_status]} />
+                {m ? <Faceplate model={m} showNumbers={false} maxHeight="none" statusColor={STATUS_LED[d.lamp_status]} />
                    : <div className="bg-gray-700 border border-gray-600 flex items-center px-2 text-xs text-gray-200" style={{ height: d.height_u * rowH }}>{d.name}</div>}
               </div>
             </div>
@@ -846,7 +857,7 @@ export default function RoomView() {
     if (!tenantId) return;
     try {
       const d = (await api.get(`/tenants/${tenantId}/infra/rooms/${roomId}`)).data;
-      setData(d);
+      setData({ ...d, devices: withLamp(d.devices) });   // RACK_NAS_V1
       loadCabling();
       const ids = [...new Set(d.devices.map(x => x.model_id).filter(Boolean))];
       const loaded = await Promise.all(ids.map(id => loadModel(id).catch(() => null)));

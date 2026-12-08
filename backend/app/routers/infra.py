@@ -77,6 +77,7 @@ class DeviceIn(_Name):
     networkDeviceId: str | None = None
     serverId: str | None = None
     upsId: str | None = None
+    nasId: str | None = None            # RACK_NAS_V1
     rackId: str | None = None           # samo pri kreiranju (posle: /place)
     rackPosition: int | None = None
     nics: list["NicIn"] | None = None   # RACK_NIC_V1: rucni portovi (None = ne menjaj)
@@ -196,7 +197,8 @@ async def _check_site(tid: str, site_id: str):
 
 async def _check_links(tid: str, body: DeviceIn):
     links = [(body.networkDeviceId, "network_devices", "Mrezni uredjaj"),
-             (body.serverId, "servers", "Server"), (body.upsId, "ups_devices", "UPS")]
+             (body.serverId, "servers", "Server"), (body.upsId, "ups_devices", "UPS"),
+             (body.nasId, "nas_devices", "NAS")]   # RACK_NAS_V1
     given = [l for l in links if _n(l[0])]
     if len(given) > 1:
         raise HTTPException(400, "Uredjaj moze biti povezan sa najvise jednom stavkom iz monitoringa")
@@ -422,20 +424,22 @@ async def get_room(tid: str, rid: str, user=Depends(get_current_user)):
     devices = await fetch(
         """SELECT d.id, d.name, d.model_id, d.height_u, d.rack_id, d.rack_position,
                   d.serial_number, d.notes,
-                  d.network_device_id, d.server_id, d.ups_id, d.attached_to_id,
+                  d.network_device_id, d.server_id, d.ups_id, d.nas_id, d.attached_to_id,
                   (SELECT COALESCE(json_agg(json_build_object('name', n.name, 'type', n.type)
                                             ORDER BY n.sort, n.name), '[]'::json)
                    FROM infra_device_nics n WHERE n.device_id = d.id) AS nics_manual,
-                  COALESCE(nd.name, s.name, u.name)       AS linked_name,
-                  COALESCE(nd.status, s.status, u.status) AS linked_status,
-                  COALESCE(host(nd.ip_address), host(s.ip_address), u.host) AS linked_ip,
+                  COALESCE(nd.name, s.name, u.name, na.name)         AS linked_name,
+                  COALESCE(nd.status, s.status, u.status, na.status) AS linked_status,
+                  COALESCE(host(nd.ip_address), host(s.ip_address), u.host, na.host) AS linked_ip,
                   CASE WHEN d.network_device_id IS NOT NULL THEN 'network'
                        WHEN d.server_id IS NOT NULL THEN 'server'
-                       WHEN d.ups_id IS NOT NULL THEN 'ups' END AS linked_kind
+                       WHEN d.ups_id IS NOT NULL THEN 'ups'
+                       WHEN d.nas_id IS NOT NULL THEN 'nas' END AS linked_kind
            FROM infra_devices d
            LEFT JOIN network_devices nd ON nd.id = d.network_device_id
            LEFT JOIN servers s          ON s.id  = d.server_id
            LEFT JOIN ups_devices u      ON u.id  = d.ups_id
+           LEFT JOIN nas_devices na     ON na.id = d.nas_id      -- RACK_NAS_V1
            WHERE d.room_id=$1 ORDER BY d.name""", rid)
     return {"room": dict(room), "racks": [dict(r) for r in racks], "devices": [dict(d) for d in devices]}
 
@@ -555,11 +559,11 @@ async def create_device(tid: str, req: Request, body: DeviceIn, user=Depends(get
                 row = await conn.fetchrow(
                     """INSERT INTO infra_devices
                          (tenant_id, room_id, rack_id, rack_position, height_u, model_id, name,
-                          serial_number, notes, network_device_id, server_id, ups_id, attached_to_id)
-                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, name""",
+                          serial_number, notes, network_device_id, server_id, ups_id, attached_to_id, nas_id)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, name""",
                     tid, body.roomId, rack_id, body.rackPosition if rack_id else None,
                     max(height, 1), model_id, body.name, _n(body.serialNumber), _n(body.notes),
-                    _n(body.networkDeviceId), _n(body.serverId), _n(body.upsId), attach)
+                    _n(body.networkDeviceId), _n(body.serverId), _n(body.upsId), attach, _n(body.nasId))
             except asyncpg.UniqueViolationError as e:
                 raise HTTPException(409, _unique_msg(e))
             if body.nics:
@@ -603,11 +607,11 @@ async def update_device(tid: str, did: str, req: Request, body: DeviceIn, user=D
                 await conn.execute(
                     """UPDATE infra_devices SET room_id=$1, rack_id=$2, rack_position=$3, height_u=$4,
                          model_id=$5, name=$6, serial_number=$7, notes=$8,
-                         network_device_id=$9, server_id=$10, ups_id=$11, attached_to_id=$13, updated_at=NOW()
+                         network_device_id=$9, server_id=$10, ups_id=$11, attached_to_id=$13, nas_id=$14, updated_at=NOW()
                        WHERE id=$12""",
                     body.roomId, rack_id, pos, max(height, 1), model_id, body.name,
                     _n(body.serialNumber), _n(body.notes),
-                    _n(body.networkDeviceId), _n(body.serverId), _n(body.upsId), did, attach)
+                    _n(body.networkDeviceId), _n(body.serverId), _n(body.upsId), did, attach, _n(body.nasId))
             except asyncpg.UniqueViolationError as e:
                 raise HTTPException(409, _unique_msg(e))
             if body.nics is not None:
@@ -660,10 +664,10 @@ async def link_candidates(tid: str, user=Depends(get_current_user)):
     predlog modela (prepoznavanje iz biblioteke) i oznaku vec povezanih."""
     await check_tenant_perm(tid, user)
     linked = await fetch(
-        """SELECT network_device_id, server_id, ups_id, id FROM infra_devices WHERE tenant_id=$1""", tid)
+        """SELECT network_device_id, server_id, ups_id, nas_id, id FROM infra_devices WHERE tenant_id=$1""", tid)
     used = {}
     for r in linked:
-        for k in ("network_device_id", "server_id", "ups_id"):
+        for k in ("network_device_id", "server_id", "ups_id", "nas_id"):
             if r[k]:
                 used[str(r[k])] = str(r["id"])
     net = await fetch(
@@ -673,6 +677,8 @@ async def link_candidates(tid: str, user=Depends(get_current_user)):
         "SELECT id, name, ip_address, status FROM servers WHERE tenant_id=$1 AND active=true ORDER BY name", tid)
     ups = await fetch(
         "SELECT id, name, host, status, manufacturer, model FROM ups_devices WHERE tenant_id=$1 AND active=true ORDER BY name", tid)
+    nas = await fetch(   # RACK_NAS_V1
+        "SELECT id, name, host, status, source, model FROM nas_devices WHERE tenant_id=$1 AND active=true ORDER BY name", tid)
 
     def net_row(r):
         m = dm.match_model(r["sys_descr"], r["sys_object_id"])
@@ -686,6 +692,8 @@ async def link_candidates(tid: str, user=Depends(get_current_user)):
         "ups": [{"id": str(r["id"]), "name": r["name"], "ip": r["host"], "status": r["status"],
                  "model": " ".join(x for x in (r["manufacturer"], r["model"]) if x) or None,
                  "linkedTo": used.get(str(r["id"]))} for r in ups],
+        "nas": [{"id": str(r["id"]), "name": r["name"], "ip": r["host"], "status": r["status"],
+                 "model": r["model"], "linkedTo": used.get(str(r["id"]))} for r in nas],
     }
 
 

@@ -26,6 +26,8 @@ napraviti git tag `vX.Y.Z`.
 - Drugi izvor: **Synology** preko SNMP-a (v2c/v3): volumeni i storage pool-ovi, diskovi (stanje,
   health, loši sektori, temperatura, uloga), temperatura sistema, napajanje, ventilatori i oznaka
   dostupnog DSM ažuriranja. Izvor TrueNAS se u formi zove „TrueNAS Core (REST API)“.
+- NAS u racku: povezivanje NAS-a iz nadzora sa stavkom u racku (kao UPS); stavka bez sopstvene
+  veze (npr. ekstenzija diskova) preuzima status lampicu glavne stavke preko „Povezano sa“.
 
 ## [1.0.0] — 2026-12-04
 

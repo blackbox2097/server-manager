@@ -30,7 +30,7 @@ U prikazu prostorije, **Dodaj u rack** nudi tri izvora:
 
 | Izvor | Šta je |
 |---|---|
-| **Iz monitoringa** | Server ili mrežni uređaj koji se već nadzire; lista je grupisana na servere i mrežne uređaje, sa pretragom po nazivu i IP adresi |
+| **Iz monitoringa** | Server, mrežni uređaj, UPS ili NAS koji se već nadzire; lista je grupisana po vrsti, sa pretragom po nazivu i IP adresi |
 | **Pasivna oprema** | Patch paneli, optički paneli, police, slepe ploče, organizatori, napajanje |
 | **Drugi model** | Bilo koji model iz biblioteke (serveri i storage, računari, video nadzor…) koji se ne nadzire |
 
@@ -38,6 +38,8 @@ Polja uređaja: model, naziv, serijski broj, napomena, i opcije:
 - **Povezan sa monitoringom** — veza sa uređajem iz nadzora; port u racku tada pokazuje stanje sa
   SNMP-a (aktivan/neaktivan, brzina)
 - **Povezano sa** — logička veza, npr. ekstenzija diskova → NAS. Nije kabl i ne ulazi u pečovanje.
+  Stavka koja nije sama povezana sa monitoringom preuzima status lampicu glavne stavke (ekstenzija
+  svetli istom bojom kao NAS).
 - **Mrežni portovi (ručno)** — za servere, NAS i ostalo bez portova u modelu (npr. `eno1`,
   `iLO`). Za servere iz nadzora portovi se dodaju i automatski, iz mrežnih kartica servera.
 

@@ -878,7 +878,7 @@ CREATE INDEX IF NOT EXISTS idx_infra_racks_room ON infra_racks (room_id);
 -- rack_position = NAJNIZI broj U koji uredjaj zauzima (nezavisno od smera
 -- numeracije racka). Preklapanje se proverava u aplikaciji (u transakciji,
 -- uz zakljucan red racka).
--- Veza sa monitoringom: najvise jedna od tri (mreza / server / UPS); brisanje
+-- Veza sa monitoringom: najvise jedna (mreza / server / UPS / NAS); brisanje
 -- monitorisanog uredjaja NE brise dokumentaciju (SET NULL).
 CREATE TABLE IF NOT EXISTS infra_devices (
     id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -894,18 +894,25 @@ CREATE TABLE IF NOT EXISTS infra_devices (
     network_device_id  UUID        REFERENCES network_devices(id) ON DELETE SET NULL,
     server_id          UUID        REFERENCES servers(id) ON DELETE SET NULL,
     ups_id             UUID        REFERENCES ups_devices(id) ON DELETE SET NULL,
+    nas_id             UUID        REFERENCES nas_devices(id) ON DELETE SET NULL,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT infra_devices_place_check CHECK ((rack_id IS NULL) = (rack_position IS NULL)),
     CONSTRAINT infra_devices_pos_check CHECK (rack_position IS NULL OR rack_position >= 1),
     CONSTRAINT infra_devices_height_check CHECK (height_u BETWEEN 1 AND 60),
-    CONSTRAINT infra_devices_link_check CHECK (num_nonnulls(network_device_id, server_id, ups_id) <= 1)
+    CONSTRAINT infra_devices_link_check CHECK (num_nonnulls(network_device_id, server_id, ups_id, nas_id) <= 1)
 );
 CREATE INDEX IF NOT EXISTS idx_infra_devices_room ON infra_devices (room_id);
 CREATE INDEX IF NOT EXISTS idx_infra_devices_rack ON infra_devices (rack_id);
 CREATE UNIQUE INDEX IF NOT EXISTS infra_devices_netdev_unique ON infra_devices (network_device_id) WHERE network_device_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS infra_devices_server_unique ON infra_devices (server_id) WHERE server_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS infra_devices_ups_unique    ON infra_devices (ups_id) WHERE ups_id IS NOT NULL;
+-- RACK_NAS_V1 (8.12.2026): veza sa NAS-om iz monitoringa (za postojece baze)
+ALTER TABLE infra_devices ADD COLUMN IF NOT EXISTS nas_id UUID REFERENCES nas_devices(id) ON DELETE SET NULL;
+ALTER TABLE infra_devices DROP CONSTRAINT IF EXISTS infra_devices_link_check;
+ALTER TABLE infra_devices ADD CONSTRAINT infra_devices_link_check
+    CHECK (num_nonnulls(network_device_id, server_id, ups_id, nas_id) <= 1);
+CREATE UNIQUE INDEX IF NOT EXISTS infra_devices_nas_unique    ON infra_devices (nas_id) WHERE nas_id IS NOT NULL;
 
 -- Kad rack nestane (ON DELETE SET NULL) pozicija gubi smisao -- brise se i ona,
 -- inace bi infra_devices_place_check oborio brisanje racka.

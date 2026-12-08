@@ -93,6 +93,14 @@ Greške diska (R/W/C) se broje dok se na NAS-u ne obrišu (`zpool clear`), pa up
 
 Koja se obaveštenja šalju, podešava se po tenantu na stranici **Alarmi** (grupa „NAS“).
 
+## NAS u racku
+
+NAS iz nadzora može da se postavi u rack (**Infrastruktura → Lokacije i rackovi → Dodaj u rack →
+Iz monitoringa**, grupa „NAS“) ili da se postojeća stavka u racku poveže sa njim (**Izmeni →
+Povezan sa monitoringom**). Status lampica na ploči tada prati stanje NAS-a. Ekstenzija diskova
+(npr. Synology RX) dodaje se kao zasebna stavka sa modelom ekstenzije i povezuje se sa NAS-om
+preko polja **Povezano sa**; njena lampica prati stanje NAS-a.
+
 ## Česte situacije
 
 **Synology je Offline sa „No SNMP response“.** SNMP nije uključen na DSM-u, community nije tačan
