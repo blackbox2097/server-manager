@@ -218,10 +218,10 @@ async def nas_history(tid: str, nid: str, hours: int = 24, user=Depends(get_curr
            WHERE nas_id=$1 AND bucket_start > NOW() - make_interval(hours => $2)
            ORDER BY 2""", nid, hours)
     temps = await fetch(
-        """SELECT collected_at AS t, max_disk_temp AS temp, load1 FROM nas_metrics
+        """SELECT collected_at AS t, max_disk_temp AS temp, load1, cpu_temp, sys_temp FROM nas_metrics
            WHERE nas_id=$1 AND collected_at > NOW() - make_interval(hours => $2)
            UNION ALL
-           SELECT bucket_start, temp_max, load_avg FROM nas_metrics_rollup
+           SELECT bucket_start, temp_max, load_avg, cpu_temp_max, sys_temp_max FROM nas_metrics_rollup
            WHERE nas_id=$1 AND bucket_start > NOW() - make_interval(hours => $2)
            ORDER BY 1""", nid, hours)
     return {"pools": [dict(r) for r in pools], "system": [dict(r) for r in temps]}

@@ -15,6 +15,11 @@ napraviti git tag `vX.Y.Z`.
 - Trake za procente u gradijentu boje stanja; sve kartice se ka dnu stapaju sa pozadinom i blago
   izranjaju pri otvaranju stranice.
 - Liste mrežnih uređaja, UPS-a i NAS-a izgledaju kao lista servera (u kartici).
+- Prstenovi za CPU/RAM/Disk izabranog servera (Monitoring) i za bateriju i opterećenje UPS-a.
+  Na Monitoring-u su prstenovi u kvadratnim karticama, a OS / uptime / mreža / procesi desno od njih.
+- Ispravka: nijanse `brand-300`/`400` nisu postojale u Tailwind konfiguraciji, pa ~38 linkova i
+  oznaka nije imalo predviđenu indigo boju.
+
 - Aktivna stavka sidebara sa gradijentom sleva nadesno; padajući meniji se stapaju sa sadržajem
   ispod i izranjaju pri otvaranju — uključujući sve izbore u formama i filterima (sopstvena
   komponenta umesto nativnog `<select>`).
@@ -44,6 +49,8 @@ napraviti git tag `vX.Y.Z`.
   podatak koji izvor ne daje prikazuje se kao „—“.
 - NAS u racku: povezivanje NAS-a iz nadzora sa stavkom u racku (kao UPS); stavka bez sopstvene
   veze (npr. ekstenzija diskova) preuzima status lampicu glavne stavke preko „Povezano sa“.
+- Istorija u detaljima NAS-a: popunjenost volumena/pool-ova, temperature (najtopliji disk, CPU,
+  sistem) i load, za 24 h / 7 d / 30 d / 90 d. Temperature CPU-a i sistema se od sada čuvaju.
 
 ## [1.0.0] — 2026-12-04
 

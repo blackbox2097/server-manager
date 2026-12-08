@@ -246,9 +246,12 @@ kao `snmp.py`).
 - `nas_devices.seen_alerts` pamti ID-jeve alarma izvora: nov WARNING+ alarm → audit `nas.alert` i
   red u digestu (`notify_nas_event`, sopstveni `resource_id` po događaju). Prvi poll samo pamti.
 - Trenutno stanje pool-ova, diskova i alarma je JSONB u `nas_devices` (zamenjuje se svakim
-  poll-om); istorija je u `nas_metrics` (load, najviša temperatura) i `nas_pool_metrics`
-  (popunjenost po pool-u), sa rollup-om od početka.
-- Novi izvor (QNAP, TrueNAS SCALE preko WebSocket JSON-RPC) je novi adapter u `_adapters()`, nova
+  poll-om); istorija je u `nas_metrics` (load, najviša temperatura diska, od `NAS_HIST_V1` i
+  `cpu_temp`/`sys_temp`) i `nas_pool_metrics` (popunjenost po pool-u, samo za redove sa
+  `capacity_pct`), sa rollup-om od početka (`cpu_temp_max`/`sys_temp_max` u rollup-u).
+  `/nas/{id}/history?hours=` vraća raw i rollup zajedno; UI pivotira pool-ove po vremenu
+  (zaokruženo na 5 s) i svodi na najviše 300 tačaka (vrh po odsečku).
+- Novi izvor (TrueNAS SCALE preko WebSocket JSON-RPC) je novi adapter u `_adapters()`, nova
   vrednost u `nas_devices_source_check` i opcija u formi.
 
 ## 7. Obaveštenja

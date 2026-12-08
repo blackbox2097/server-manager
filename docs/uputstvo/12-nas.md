@@ -122,6 +122,18 @@ Greške diska (R/W/C) se broje dok se na NAS-u ne obrišu (`zpool clear`), pa up
 
 Koja se obaveštenja šalju, podešava se po tenantu na stranici **Alarmi** (grupa „NAS“).
 
+## Istorija
+
+U otvorenom redu NAS-a, ispod tabela, nalazi se sekcija **Istorija** sa izborom perioda
+(**24 h / 7 d / 30 d / 90 d**):
+- **Popunjenost** — po jedna linija za svaki volumen ili pool koji ima popunjenost;
+- **Temperatura** — najtopliji disk, a gde izvor daje i CPU i sistem (Synology, QNAP);
+- **Load** — samo kad ga izvor daje (TrueNAS, Synology).
+
+Za duže periode prikazuje se vrh u svakom vremenskom odsečku (najveća popunjenost, najviša
+temperatura), da se kratki skokovi ne izgube. Koliko unazad istorija ide zavisi od podešavanja
+čuvanja podataka za taj NAS (podrazumevano 72 h detaljno, pa zbirno 90 dana).
+
 ## NAS u racku
 
 NAS iz nadzora može da se postavi u rack (**Infrastruktura → Lokacije i rackovi → Dodaj u rack →

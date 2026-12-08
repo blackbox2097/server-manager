@@ -299,9 +299,10 @@ async def _poll_and_save(nas: dict):
         json.dumps(pool_problems), json.dumps(ident),
     )
     await execute(
-        """INSERT INTO nas_metrics (nas_id, status, load1, load5, load15, max_disk_temp)
-           VALUES ($1,$2,$3,$4,$5,$6)""",
+        """INSERT INTO nas_metrics (nas_id, status, load1, load5, load15, max_disk_temp, cpu_temp, sys_temp)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)""",   # NAS_HIST_V1: + cpu_temp, sys_temp
         uid, display, m.get("load1"), m.get("load5"), m.get("load15"), max_temp,
+        ident.get("cpu_temp"), ident.get("sys_temp"),
     )
     for p in r.get("pools") or []:
         if p.get("capacity_pct") is None:

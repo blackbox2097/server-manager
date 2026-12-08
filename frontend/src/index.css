@@ -49,6 +49,13 @@
     box-shadow: inset 3px 0 0 #818cf8;   /* indigo-400 */
   }
 
+  /* ROW_ACTIVE_V1: izabrani red u listi (npr. server na Monitoring-u) -- isto kao
+     .nav-active, ali prigusenije jer je povrsina veca */
+  .row-active {
+    background: linear-gradient(to right, rgb(79 70 229 / 0.35), rgb(79 70 229 / 0) 85%);
+    box-shadow: inset 3px 0 0 rgb(129 140 248 / 0.75);
+  }
+
   /* NAV_MENU_V1: padajuci meni -- deo uz dugme se stapa sa sadrzajem ispod,
      daleki kraj je pun; okvir bledi isto; zamucenje ispod cuva citljivost.
      .dropdown-down: otvara se nadole (stapa se gore); .dropdown-up: nagore (stapa se dole).

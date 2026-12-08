@@ -1,6 +1,7 @@
 // src/pages/dashboard/Monitoring.jsx
 import React, { useState, useEffect } from 'react';
 import AreaHistory, { CHART_COLORS } from '../../components/charts/AreaHistory';   // CHARTS_V1
+import RingGauge from '../../components/charts/RingGauge';   // RINGS_V1
 import { RefreshCw } from 'lucide-react';
 import api from '../../services/api';
 import ws from '../../services/ws';
@@ -102,7 +103,7 @@ export default function Monitoring() {
           <div className="divide-y divide-gray-800/50">
             {servers.map(s => (
               <div key={s.id}
-                className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors ${selected === s.id ? 'bg-brand-900/30' : 'hover:bg-gray-800/40'}`}
+                className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors ${selected === s.id ? 'row-active' : 'hover:bg-gray-800/40'}`}
                 onClick={() => setSelected(s.id)}>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-gray-200 truncate">{s.name}</div>
@@ -120,17 +121,39 @@ export default function Monitoring() {
         <div className="lg:col-span-2 space-y-4">
           {selServer && (
             <>
-              {/* Stat kartice */}
-              <div className="grid grid-cols-3 gap-3">
+              {/* Stat kartice: kvadrati sa prstenovima + info desno -- MON_COMPACT_V1 */}
+              <div className="grid grid-cols-3 sm:grid-cols-[repeat(3,8.5rem)_minmax(0,1fr)] gap-3">
                 {[['CPU', selServer.cpu_percent], ['RAM', selServer.ram_percent], ['Disk', selServer.disk_percent]].map(([l, v]) => (
-                  <div key={l} className="card">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-gray-500">{l}</span>
-                      <span className="text-lg font-semibold text-gray-100">{Math.round(v || 0)}%</span>
-                    </div>
-                    <MeterBar value={v} />
+                  <div key={l} className="card !p-2 aspect-square flex items-center justify-center">
+                    <RingGauge value={v} label={l} size={84} stroke={8} />
                   </div>
                 ))}
+                <div className="card col-span-3 sm:col-span-1 flex flex-col justify-center gap-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500 flex-shrink-0">OS</span>
+                    <span className="text-gray-300 truncate text-right" title={selServer.os_name || ''}>{selServer.os_name || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">Uptime</span>
+                    <span className="text-gray-300">{formatUptime(selServer.uptime_seconds)}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500 flex-shrink-0">Mreža (down / up)</span>
+                    <span className="text-gray-300 text-right">
+                      {formatNetSpeed(selServer.net_rx_kbps)} / {formatNetSpeed(selServer.net_tx_kbps)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">Aktivni procesi</span>
+                    <button
+                      className="text-brand-400 hover:text-brand-300 hover:underline font-medium disabled:cursor-not-allowed disabled:no-underline disabled:text-gray-300"
+                      onClick={() => setProcModalServer(selServer)}
+                      disabled={selServer.process_count == null}
+                      title={selServer.process_count == null ? 'Nema podataka' : 'Prikaži procese'}>
+                      {selServer.process_count ?? '—'}
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Detaljan pregled diskova po drajvu — samo ako ih ima vise od jednog */}
@@ -143,7 +166,7 @@ export default function Monitoring() {
                       .sort((a, b) => b.percent - a.percent)
                       .map(d => (
                         <div key={d.name}>
-                          <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center justify-between gap-3">
                             <span className="text-xs text-gray-400 font-mono">{d.name}</span>
                             <span className="text-xs font-medium text-gray-300">{Math.round(d.percent)}%</span>
                           </div>
@@ -153,33 +176,6 @@ export default function Monitoring() {
                   </div>
                 </div>
               )}
-
-              <div className="card">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs text-gray-500">OS</span>
-                  <span className="text-xs text-gray-300">{selServer.os_name || '—'}</span>
-                </div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs text-gray-500">Uptime</span>
-                  <span className="text-xs text-gray-300">{formatUptime(selServer.uptime_seconds)}</span>
-                </div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs text-gray-500">Mreza (down / up)</span>
-                  <span className="text-xs text-gray-300">
-                    {formatNetSpeed(selServer.net_rx_kbps)} / {formatNetSpeed(selServer.net_tx_kbps)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">Aktivni procesi</span>
-                  <button
-                    className="text-xs text-brand-400 hover:text-brand-300 hover:underline font-medium disabled:cursor-not-allowed disabled:no-underline disabled:text-gray-300"
-                    onClick={() => setProcModalServer(selServer)}
-                    disabled={selServer.process_count == null}
-                    title={selServer.process_count == null ? 'Nema podataka' : 'Prikazi procese'}>
-                    {selServer.process_count ?? '—'}
-                  </button>
-                </div>
-              </div>
 
               {/* Grafik CPU/RAM/Disk -- CHARTS_V1 */}
               {history.length > 1 && (

@@ -10,6 +10,7 @@ import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, formatUptime, Select } from '../../components/ui';
+import AreaHistory, { CHART_COLORS } from '../../components/charts/AreaHistory';   // NAS_HIST_V1
 
 export const NAS_STATUS = {
   online:  { cls: 'badge-green',  label: 'Online' },
@@ -297,7 +298,122 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
   );
 }, () => true);
 
-function NasDetails({ n, defaults }) {
+// ── NAS_HIST_V1: istorija (popunjenost, temperature, load) ───────────────────
+const HIST_RANGES = [[24, '24 h'], [24 * 7, '7 d'], [24 * 30, '30 d'], [24 * 90, '90 d']];
+const MAX_POINTS = 300;
+
+// redovi [{t, ...}] -> najvise MAX_POINTS tacaka; po vremenskom odsecku se uzima
+// maksimum (bitan je vrh: najveca popunjenost, najtoplije, najveci load)
+function binRows(rows, keys, hours) {
+  if (!rows.length) return [];
+  const t0 = rows[0].t, t1 = rows[rows.length - 1].t;
+  const step = Math.max((t1 - t0) / MAX_POINTS, 1);
+  const bins = new Map();
+  for (const r of rows) {
+    const b = Math.floor((r.t - t0) / step);
+    const cur = bins.get(b) || { t: r.t };
+    for (const k of keys) if (r[k] != null) cur[k] = Math.max(cur[k] ?? -Infinity, r[k]);
+    bins.set(b, cur);
+  }
+  const fmt = hours <= 24
+    ? { hour: '2-digit', minute: '2-digit' }
+    : hours <= 24 * 7 ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+    : { day: '2-digit', month: '2-digit' };
+  return [...bins.values()].map(r => ({ ...r, label: new Date(r.t).toLocaleString('sr-RS', fmt) }));
+}
+
+function NasHistory({ tenantId, nasId }) {
+  const [hours, setHours] = useState(24);
+  const [data, setData] = useState(null);
+  const [loaded, setLoaded] = useState(null);   // za koji period su podaci u `data`
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    // NAS_HIST_KEEP_V1: stari grafikoni ostaju dok stizu novi -- da se visina sekcije ne
+    // skupi (spinner umesto grafikona) i ne pomeri skrol stranice nagore
+    const load = () => api.get(`/tenants/${tenantId}/nas/${nasId}/history`, { params: { hours } })
+      .then(r => { if (alive) { setData(r.data); setLoaded(hours); setErr(false); } })
+      .catch(() => alive && setErr(true));
+    load();
+    const t = setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; clearInterval(t); };
+  }, [tenantId, nasId, hours]);
+
+  const charts = React.useMemo(() => {
+    if (!data) return null;
+    const ms = t => new Date(t).getTime(), nb = v => (v == null ? null : Number(v));
+    // popunjenost: pivot po vremenu (pool-ovi istog polla upisani su u par ms -> zaokruzi na 5 s)
+    const poolNames = [...new Set(data.pools.map(p => p.pool_name))];
+    const byT = new Map();
+    for (const p of data.pools) {
+      const t = Math.round(ms(p.t) / 5000) * 5000;
+      const row = byT.get(t) || { t };
+      row['p' + poolNames.indexOf(p.pool_name)] = nb(p.cap);
+      byT.set(t, row);
+    }
+    const poolKeys = poolNames.map((_, i) => 'p' + i);
+    const sys = data.system.map(r => ({ t: ms(r.t), temp: nb(r.temp), cpu: nb(r.cpu_temp), sys: nb(r.sys_temp), load: nb(r.load1) }));
+    const has = k => sys.some(r => r[k] != null);
+    return {
+      pools: binRows([...byT.values()].sort((a, b) => a.t - b.t), poolKeys, loaded),
+      poolSeries: poolNames.map((name, i) => ({ key: 'p' + i, label: name, color: CHART_COLORS[i % CHART_COLORS.length] })),
+      temps: binRows(sys, ['temp', 'cpu', 'sys'], loaded),
+      tempSeries: [
+        has('temp') && { key: 'temp', label: 'Najtopliji disk', color: CHART_COLORS[2] },
+        has('cpu') && { key: 'cpu', label: 'CPU', color: CHART_COLORS[0], fillOpacity: 0.2 },
+        has('sys') && { key: 'sys', label: 'Sistem', color: CHART_COLORS[1], fillOpacity: 0.15 },
+      ].filter(Boolean),
+      load: has('load') ? binRows(sys, ['load'], loaded) : null,
+    };
+  }, [data, loaded]);   // format oznaka prati period ucitanih podataka, ne izabranog
+
+  const pct = v => `${Math.round(v)}%`, deg = v => `${Math.round(v)} °C`;
+  const busy = data && loaded !== hours;
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-gray-400 font-medium">Istorija</p>
+        <div className="flex gap-1 items-center">
+          {busy && <Spinner size={12} className="text-gray-500 mr-1" />}
+          {HIST_RANGES.map(([h, l]) => (
+            <button key={h} type="button" onClick={() => setHours(h)}
+              className={`px-2.5 py-1 rounded-md text-xs transition-colors ${hours === h ? 'bg-brand-600/80 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'}`}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {err ? <div className="text-red-400">Greška pri učitavanju istorije</div>
+        : !charts ? <div className="h-[200px] flex items-center justify-center"><Spinner size={14} /></div>
+        : (
+        <div className={`grid gap-4 xl:grid-cols-2 transition-opacity ${busy ? 'opacity-60' : ''}`}>
+          <div>
+            <p className="text-gray-500 mb-1">Popunjenost</p>
+            {charts.pools.length > 1 && charts.poolSeries.length
+              ? <AreaHistory data={charts.pools} xKey="label" series={charts.poolSeries} height={180}
+                  yDomain={[0, 100]} yTicks={[0, 25, 50, 75, 100]} yFormat={pct} valueFormat={pct} />
+              : <div className="text-gray-600 py-6">Nema podataka za izabrani period</div>}
+          </div>
+          <div>
+            <p className="text-gray-500 mb-1">Temperatura</p>
+            {charts.temps.length > 1 && charts.tempSeries.length
+              ? <AreaHistory data={charts.temps} xKey="label" series={charts.tempSeries} height={180}
+                  yDomain={[0, 'auto']} yFormat={v => `${Math.round(v)}°`} valueFormat={deg} />
+              : <div className="text-gray-600 py-6">Nema podataka za izabrani period</div>}
+          </div>
+          {charts.load && charts.load.length > 1 && (
+            <div>
+              <p className="text-gray-500 mb-1">Load</p>
+              <AreaHistory data={charts.load} xKey="label" height={150} legend={false}
+                series={[{ key: 'load', label: 'Load (1 min)', color: CHART_COLORS[3] }]}
+                yDomain={[0, 'auto']} yFormat={v => Number(v).toFixed(1)} valueFormat={v => Number(v).toFixed(2)} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NasDetails({ n, defaults, tenantId }) {
   // NAS_CONTRACT_V1: prikaz ne zavisi od izvora -- ista polja i kolone za sve,
   // a ono sto izvor ne daje prikazuje se kao "—"
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
@@ -388,6 +504,8 @@ function NasDetails({ n, defaults }) {
           <p className="text-gray-600 mt-1">Alarmi koje ukloniš (dismiss) na samom NAS-u se ovde ne prikazuju.</p>
         </div>
       )}
+
+      {tenantId && <NasHistory tenantId={tenantId} nasId={n.id} />}
     </div>
   );
 }
@@ -557,7 +675,7 @@ export default function NasDevices() {
                     {isOpen && (
                       <tr className="border-b border-gray-800/50 bg-gray-900/40">
                         <td></td>
-                        <td colSpan={COLS - 1} className="py-3 px-3"><NasDetails n={n} defaults={defaults} /></td>
+                        <td colSpan={COLS - 1} className="py-3 px-3"><NasDetails n={n} defaults={defaults} tenantId={tenantId} /></td>
                       </tr>
                     )}
                   </React.Fragment>

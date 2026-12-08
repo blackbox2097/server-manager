@@ -10,6 +10,7 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
+import RingGauge from '../../components/charts/RingGauge';   // RINGS_V1
 import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, Select } from '../../components/ui';
 
 export const UPS_STATUS = {
@@ -373,7 +374,7 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
   );
 }, () => true);
 
-function UpsDetails({ tenantId, upsId }) {
+function UpsDetails({ tenantId, upsId, u }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -384,8 +385,16 @@ function UpsDetails({ tenantId, upsId }) {
   let vars = {};
   try { vars = data.raw_vars_json ? JSON.parse(data.raw_vars_json) : {}; } catch {}
   const keys = Object.keys(vars).sort();
+  const bat = num(u?.battery_charge), load = num(u?.load_percent);
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      {(bat !== null || load !== null) && (   /* RINGS_V1: baterija (niska = crveno) i opterecenje */
+        <div className="flex gap-8">
+          <RingGauge value={bat} label="Baterija" inverse
+            sub={u?.battery_runtime_sec ? `autonomija ${fmtRuntime(u.battery_runtime_sec)}` : null} />
+          <RingGauge value={load} label="Opterećenje" />
+        </div>
+      )}
       {data.last_error && <div className="text-xs text-yellow-400">Poslednja poruka: {data.last_error}</div>}
       {keys.length === 0 ? (
         <div className="text-xs text-gray-500 py-2">Nema podataka — UPS još nije uspešno poll-ovan</div>
@@ -616,7 +625,7 @@ export default function UpsDevices() {
                       <tr className="border-b border-gray-800/50 bg-gray-900/40">
                         <td></td>
                         <td colSpan={COLS - 1} className="py-3 px-3">
-                          <UpsDetails tenantId={tenantId} upsId={u.id} />
+                          <UpsDetails tenantId={tenantId} upsId={u.id} u={u} />
                         </td>
                       </tr>
                     )}

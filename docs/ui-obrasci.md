@@ -36,6 +36,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `meter-bar`, `meter-fill` | Trake za procente (kroz `<MeterBar>`) |
 | `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“) |
 | `nav-active` | Aktivna stavka sidebara: indigo sleva nadesno do providnog, tanka svetla traka levo |
+| `row-active` | Izabrani red u listi (npr. server na Monitoring-u): isto kao `nav-active`, ali prigušenije jer je površina veća |
 | `dropdown-down`, `dropdown-up` | Padajući meni (otvara se nadole / nagore): deo uz dugme se stapa sa sadržajem ispod, daleki kraj je pun, zamućenje ispod, stavke izranjaju jedna za drugom. Stavke idu u unutrašnji `<div>` (tu je i skrol), da okvir ne skroluje sa sadržajem |
 
 ## 3. Komponente (`components/ui/index.jsx`)
@@ -64,6 +65,7 @@ Ostale deljene komponente:
 | `RestoreGate` | Zaključava ceo UI dok traje restore baze |
 | `rack/Faceplate`, `rack/PortStrip` | Crtanje prednje ploče uređaja iz JSON modela |
 | `charts/AreaHistory` | **Svaki grafikon istorije** (recharts): površina sa gradijentom, linija sa blagim sjajem, isprekidana horizontalna mreža, tooltip sa svim serijama. `series: [{ key, label, color, fill, fillOpacity }]`, boje iz `CHART_COLORS` (indigo, cijan, fuksija, zelena, plava — dekorativne; stanje nose trake). `fill: false` = samo linija. Nov grafikon ide kroz ovu komponentu, ne direktno kroz recharts |
+| `charts/RingGauge` | Prsten za jednu „glavnu“ vrednost u % (detalji servera na Monitoring-u, UPS baterija i opterećenje): gradijent u boji stanja (iste granice kao `MeterBar`), broj u sredini. `inverse` za vrednosti gde je nisko loše (baterija: ≤ 40 žuto, ≤ 20 crveno). U redovima tabela ostaje `MeterBar` |
 | `Select` | **Umesto `<select>` svuda** (forme i filteri): isti API (`className`, `value`, `onChange` sa `e.target.value`, `disabled`, deca `<option>`/`<optgroup>`), ali lista je u stilu `dropdown-down`/`dropdown-up` — nativnu listu crta OS i ne može se stilizovati. Lista je u portalu (ne seče je modal), okreće se nagore kad dole nema mesta; tastatura: strelice, Enter, Esc. Vrednosti su stringovi, kao kod nativnog |
 | `layout/Layout` | Sidebar, izbor tenanta, korisnički meni |
 

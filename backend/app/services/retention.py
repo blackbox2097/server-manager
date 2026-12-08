@@ -167,12 +167,13 @@ async def _rollup_ups(ups: dict) -> int:
 _NAS_ROLLUP_SQL = f"""
     INSERT INTO nas_metrics_rollup AS r
         (nas_id, bucket_start, bucket_minutes, sample_count,
-         load_avg, load_max, temp_avg, temp_max, warning_samples)
+         load_avg, load_max, temp_avg, temp_max, cpu_temp_max, sys_temp_max, warning_samples)
     SELECT
         $1::uuid,
         to_timestamp(floor(extract(epoch FROM collected_at) / $3) * $3),
         $2, COUNT(*),
         AVG(load1), MAX(load1), AVG(max_disk_temp), MAX(max_disk_temp),
+        MAX(cpu_temp), MAX(sys_temp),                     -- NAS_HIST_V1
         COUNT(*) FILTER (WHERE status = 'warning')
     FROM nas_metrics
     WHERE nas_id = $1::uuid AND collected_at < $4
@@ -181,6 +182,8 @@ _NAS_ROLLUP_SQL = f"""
         {_wavg('load_avg')}, {_wavg('temp_avg')},
         load_max = GREATEST(r.load_max, EXCLUDED.load_max),
         temp_max = GREATEST(r.temp_max, EXCLUDED.temp_max),
+        cpu_temp_max = GREATEST(r.cpu_temp_max, EXCLUDED.cpu_temp_max),
+        sys_temp_max = GREATEST(r.sys_temp_max, EXCLUDED.sys_temp_max),
         warning_samples = r.warning_samples + EXCLUDED.warning_samples,
         sample_count = r.sample_count + EXCLUDED.sample_count
 """

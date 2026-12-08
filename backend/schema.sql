@@ -773,7 +773,9 @@ CREATE TABLE IF NOT EXISTS nas_metrics (
     load1          NUMERIC(7,2),
     load5          NUMERIC(7,2),
     load15         NUMERIC(7,2),
-    max_disk_temp  NUMERIC(5,1)
+    max_disk_temp  NUMERIC(5,1),
+    cpu_temp       NUMERIC(5,1),
+    sys_temp       NUMERIC(5,1)
 );
 CREATE INDEX IF NOT EXISTS idx_nas_metrics_nas_time ON nas_metrics (nas_id, collected_at DESC);
 
@@ -796,6 +798,7 @@ CREATE TABLE IF NOT EXISTS nas_metrics_rollup (
     sample_count    INTEGER     NOT NULL,
     load_avg NUMERIC(7,2), load_max NUMERIC(7,2),
     temp_avg NUMERIC(5,1), temp_max NUMERIC(5,1),
+    cpu_temp_max NUMERIC(5,1), sys_temp_max NUMERIC(5,1),
     warning_samples INTEGER     NOT NULL DEFAULT 0,
     CONSTRAINT nas_rollup_unique UNIQUE (nas_id, bucket_start, bucket_minutes)
 );
@@ -810,6 +813,11 @@ CREATE TABLE IF NOT EXISTS nas_pool_metrics_rollup (
     cap_avg NUMERIC(5,1), cap_max NUMERIC(5,1), alloc_max BIGINT, size_max BIGINT,
     CONSTRAINT nas_pool_rollup_unique UNIQUE (nas_id, pool_name, bucket_start, bucket_minutes)
 );
+-- NAS_HIST_V1 (8.12.2026): temperature CPU-a i sistema kroz vreme (za postojece baze)
+ALTER TABLE nas_metrics        ADD COLUMN IF NOT EXISTS cpu_temp     NUMERIC(5,1);
+ALTER TABLE nas_metrics        ADD COLUMN IF NOT EXISTS sys_temp     NUMERIC(5,1);
+ALTER TABLE nas_metrics_rollup ADD COLUMN IF NOT EXISTS cpu_temp_max NUMERIC(5,1);
+ALTER TABLE nas_metrics_rollup ADD COLUMN IF NOT EXISTS sys_temp_max NUMERIC(5,1);
 
 -- Alarmi za NAS -- odvojen set prekidaca. Pool problem/oporavak ide mejlom
 -- ODMAH (jednom po promeni), dogadjaji izvora (WARNING+) u digestu.
