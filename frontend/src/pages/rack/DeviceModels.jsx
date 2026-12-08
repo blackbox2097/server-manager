@@ -13,7 +13,7 @@ import Faceplate from '../../components/rack/Faceplate';
 import { loadModelList, loadModel, mapInterfaces } from '../../components/rack/deviceModels';
 
 const TYPE_LABEL = {
-  switch: 'Svič', router: 'Ruter', firewall: 'Firewall', ap: 'AP / link', patch_panel: 'Patch panel',
+  switch: 'Switch', router: 'Router', firewall: 'Firewall', ap: 'AP / link', patch_panel: 'Patch panel',
   fiber_panel: 'Optički panel', ups: 'UPS', server: 'Server', nas: 'NAS', pdu: 'PDU', pc: 'Računar', nvr: 'NVR',
   shelf: 'Polica', blank: 'Slepa ploča', cable_manager: 'Organizator kablova', other: 'Ostalo',
 };
@@ -220,7 +220,7 @@ export default function DeviceModels() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <div className="flex items-center gap-4">
           <h1 className="text-xl font-semibold">Modeli uređaja</h1>
           {isSuperadmin && (
@@ -232,13 +232,13 @@ export default function DeviceModels() {
         </div>
         {tab === 'library' && (
           <div className="flex items-center gap-2">
-            <Select className="input py-1.5 text-sm w-44" value={type} onChange={e => setType(e.target.value)}>
+            <Select className="input py-1.5 text-sm w-44 glass" value={type} onChange={e => setType(e.target.value)}>
               <option value="">Svi tipovi</option>
               {types.map(t => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}
             </Select>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-              <input className="input pl-8 py-1.5 text-sm w-56" placeholder="Pretraga…" value={q} onChange={e => setQ(e.target.value)} />
+              <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder="Pretraga…" value={q} onChange={e => setQ(e.target.value)} />
             </div>
           </div>
         )}

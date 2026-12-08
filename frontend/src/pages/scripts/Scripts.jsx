@@ -105,20 +105,20 @@ export default function Scripts() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex items-center justify-between sticky top-0 z-10 py-2 page-bar">
         <div>
           <h1 className="text-lg font-semibold text-gray-100">Biblioteka skripti</h1>
           <p className="text-sm text-gray-500">{(q || osFilter) ? `${filteredScripts.length} od ${scripts.length}` : scripts.length} skripti</p>
         </div>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={osFilter} onChange={e => setOsFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0 glass" value={osFilter} onChange={e => setOsFilter(e.target.value)}>
             <option value="">Svi OS</option>
             <option value="linux">Linux</option>
             <option value="windows">Windows</option>
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
               title="Naziv, opis, autor ili sadržaj skripte"
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
@@ -138,7 +138,7 @@ export default function Scripts() {
         <div className="text-center text-sm text-gray-500 py-8">Nijedna skripta ne odgovara pretrazi.</div>
       ) : (
         <div className="card p-0 overflow-hidden">
-          <Table columns={[
+          <Table resizeKey="scripts" columns={[
             { key: 'name', label: 'Naziv', render: s => (
               <div>
                 <div className="font-medium text-gray-200">{s.name}</div>

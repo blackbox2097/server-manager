@@ -11,8 +11,8 @@ import { ChevronRight, ChevronDown, Router, Edit, Trash2, Plug, MailX, Globe } f
 import { StatusBadge, Badge, Spinner, formatUptimeFull } from '../components/ui';
 
 export const DEVICE_TYPES = [
-  { value: 'router',  label: 'Ruter' },
-  { value: 'switch',  label: 'Svic' },
+  { value: 'router',  label: 'Router' },
+  { value: 'switch',  label: 'Switch' },
   { value: 'ap',      label: 'Access Point' },
   { value: 'other',   label: 'Ostalo' },
 ];
@@ -39,18 +39,7 @@ export function getNetworkDeviceColumns({
         <div className="text-xs text-gray-500">{d.ip_address}</div>
       </div>
     )},
-    { key: 'device_type', label: 'Tip', sortValue: d => deviceTypeLabel(d.device_type), render: d => (
-      <Badge color="blue">{deviceTypeLabel(d.device_type)}</Badge>
-    )},
-    { key: 'vendor', label: 'Uređaj', sortable: false, render: d => (
-      d.vendor || d.model ? (
-        <div>
-          {d.vendor && <span>{d.vendor}</span>}
-          {d.model && <div className="text-xs text-gray-500">{d.model}</div>}
-        </div>
-      ) : '—'
-    )},
-    // NW_WARN_V1: razlog upozorenja ispod statusa + oznaka utisanog mejla
+    // NET_COLS_V1: status odmah posle naziva, kao kod servera. NW_WARN_V1: razlog upozorenja ispod statusa + oznaka utisanog mejla
     { key: 'status', label: 'Status', sortKey: 'status', render: d => (
       <div>
         <div className="flex items-center gap-1.5">
@@ -63,6 +52,17 @@ export function getNetworkDeviceColumns({
           <div className="text-[11px] text-yellow-500/80 mt-0.5 max-w-[16rem] truncate" title={d.last_error}>{d.last_error}</div>
         )}
       </div>
+    )},
+    { key: 'device_type', label: 'Tip', sortValue: d => deviceTypeLabel(d.device_type), render: d => (
+      <span className="whitespace-nowrap"><Badge color="blue">{deviceTypeLabel(d.device_type)}</Badge></span>
+    )},
+    { key: 'vendor', label: 'Uređaj', sortable: false, render: d => (
+      d.vendor || d.model ? (
+        <div>
+          {d.vendor && <span>{d.vendor}</span>}
+          {d.model && <div className="text-xs text-gray-500">{d.model}</div>}
+        </div>
+      ) : '—'
     )},
     { key: 'uptime', label: 'Uptime', sortValue: d => d.sys_uptime_ticks, render: d => (
       <span className="text-xs text-gray-500">{formatUptimeFull(d.sys_uptime_ticks != null ? d.sys_uptime_ticks / 100 : null)}</span>

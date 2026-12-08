@@ -535,7 +535,7 @@ export default function Logs() {
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 bg-gray-950 py-2 space-y-4 border-b border-gray-800/50">
+      <div className="sticky top-0 z-10 py-2 space-y-4 page-bar">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lg font-semibold text-gray-100 flex items-center gap-2">
@@ -543,7 +543,7 @@ export default function Logs() {
           </h1>
           <p className="text-sm text-gray-500">Aktivnosti u {activeTenant?.name} — poslednjih 30 dana</p>
         </div>
-        <button className="btn-secondary" onClick={handleExport} disabled={exporting}>
+        <button className="btn-secondary glass" onClick={handleExport} disabled={exporting}>
           {exporting ? <Spinner size={14} /> : <><Download size={14} /> Izvezi CSV</>}
         </button>
       </div>

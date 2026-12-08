@@ -9,8 +9,9 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, formatUptime, Select } from '../../components/ui';
-import AreaHistory, { CHART_COLORS } from '../../components/charts/AreaHistory';   // NAS_HIST_V1
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, formatUptime, Select, useClosing, ExpandPanel,
+  useColumnWidths, ResizeTh, ColumnsResetButton, COL_SPACER } from '../../components/ui';
+import AreaHistory, { CHART_COLORS, RangePicker } from '../../components/charts/AreaHistory';   // NAS_HIST_V1
 
 export const NAS_STATUS = {
   online:  { cls: 'badge-green',  label: 'Online' },
@@ -26,7 +27,7 @@ export function NasStatusBadge({ status }) {
   const { cls, label } = NAS_STATUS[status] || NAS_STATUS.unknown;
   return (
     <span className={cls}>
-      <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
+      <span className={`w-1.5 h-1.5 rounded-full bg-current inline-block mr-1 badge-dot ${status === 'offline' ? 'badge-dot-blink' : ''}`} />
       {label}
     </span>
   );
@@ -303,23 +304,20 @@ const HIST_RANGES = [[24, '24 h'], [24 * 7, '7 d'], [24 * 30, '30 d'], [24 * 90,
 const MAX_POINTS = 300;
 
 // redovi [{t, ...}] -> najvise MAX_POINTS tacaka; po vremenskom odsecku se uzima
-// maksimum (bitan je vrh: najveca popunjenost, najtoplije, najveci load)
-function binRows(rows, keys, hours) {
+// maksimum (bitan je vrh: najveca popunjenost, najtoplije, najveci load).
+// TIME_AXIS_V1: odsecci se racunaju preko CELOG izabranog perioda (range), ne
+// samo preko postojecih tacaka; osa X je vremenska (AreaHistory range)
+function binRows(rows, keys, [a, b]) {
   if (!rows.length) return [];
-  const t0 = rows[0].t, t1 = rows[rows.length - 1].t;
-  const step = Math.max((t1 - t0) / MAX_POINTS, 1);
+  const step = Math.max((b - a) / MAX_POINTS, 1);
   const bins = new Map();
   for (const r of rows) {
-    const b = Math.floor((r.t - t0) / step);
-    const cur = bins.get(b) || { t: r.t };
+    const i = Math.floor((r.t - a) / step);
+    const cur = bins.get(i) || { t: r.t };
     for (const k of keys) if (r[k] != null) cur[k] = Math.max(cur[k] ?? -Infinity, r[k]);
-    bins.set(b, cur);
+    bins.set(i, cur);
   }
-  const fmt = hours <= 24
-    ? { hour: '2-digit', minute: '2-digit' }
-    : hours <= 24 * 7 ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
-    : { day: '2-digit', month: '2-digit' };
-  return [...bins.values()].map(r => ({ ...r, label: new Date(r.t).toLocaleString('sr-RS', fmt) }));
+  return [...bins.values()];
 }
 
 function NasHistory({ tenantId, nasId }) {
@@ -332,7 +330,7 @@ function NasHistory({ tenantId, nasId }) {
     // NAS_HIST_KEEP_V1: stari grafikoni ostaju dok stizu novi -- da se visina sekcije ne
     // skupi (spinner umesto grafikona) i ne pomeri skrol stranice nagore
     const load = () => api.get(`/tenants/${tenantId}/nas/${nasId}/history`, { params: { hours } })
-      .then(r => { if (alive) { setData(r.data); setLoaded(hours); setErr(false); } })
+      .then(r => { if (alive) { setData(r.data); setLoaded({ hours, at: Date.now() }); setErr(false); } })
       .catch(() => alive && setErr(true));
     load();
     const t = setInterval(load, 5 * 60 * 1000);
@@ -340,7 +338,8 @@ function NasHistory({ tenantId, nasId }) {
   }, [tenantId, nasId, hours]);
 
   const charts = React.useMemo(() => {
-    if (!data) return null;
+    if (!data || !loaded) return null;
+    const range = [loaded.at - loaded.hours * 3600000, loaded.at];
     const ms = t => new Date(t).getTime(), nb = v => (v == null ? null : Number(v));
     // popunjenost: pivot po vremenu (pool-ovi istog polla upisani su u par ms -> zaokruzi na 5 s)
     const poolNames = [...new Set(data.pools.map(p => p.pool_name))];
@@ -355,31 +354,26 @@ function NasHistory({ tenantId, nasId }) {
     const sys = data.system.map(r => ({ t: ms(r.t), temp: nb(r.temp), cpu: nb(r.cpu_temp), sys: nb(r.sys_temp), load: nb(r.load1) }));
     const has = k => sys.some(r => r[k] != null);
     return {
-      pools: binRows([...byT.values()].sort((a, b) => a.t - b.t), poolKeys, loaded),
+      range,
+      pools: binRows([...byT.values()].sort((a, b) => a.t - b.t), poolKeys, range),
       poolSeries: poolNames.map((name, i) => ({ key: 'p' + i, label: name, color: CHART_COLORS[i % CHART_COLORS.length] })),
-      temps: binRows(sys, ['temp', 'cpu', 'sys'], loaded),
+      temps: binRows(sys, ['temp', 'cpu', 'sys'], range),
       tempSeries: [
         has('temp') && { key: 'temp', label: 'Najtopliji disk', color: CHART_COLORS[2] },
         has('cpu') && { key: 'cpu', label: 'CPU', color: CHART_COLORS[0], fillOpacity: 0.2 },
         has('sys') && { key: 'sys', label: 'Sistem', color: CHART_COLORS[1], fillOpacity: 0.15 },
       ].filter(Boolean),
-      load: has('load') ? binRows(sys, ['load'], loaded) : null,
+      load: has('load') ? binRows(sys, ['load'], range) : null,
     };
-  }, [data, loaded]);   // format oznaka prati period ucitanih podataka, ne izabranog
+  }, [data, loaded]);   // osa prati period ucitanih podataka, ne izabranog
 
   const pct = v => `${Math.round(v)}%`, deg = v => `${Math.round(v)} °C`;
-  const busy = data && loaded !== hours;
+  const busy = data && loaded?.hours !== hours;
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
         <p className="text-gray-400 font-medium">Istorija</p>
-        <div className="flex gap-1 items-center">
-          {busy && <Spinner size={12} className="text-gray-500 mr-1" />}
-          {HIST_RANGES.map(([h, l]) => (
-            <button key={h} type="button" onClick={() => setHours(h)}
-              className={`px-2.5 py-1 rounded-md text-xs transition-colors ${hours === h ? 'bg-brand-600/80 text-white' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200'}`}>{l}</button>
-          ))}
-        </div>
+        <RangePicker value={hours} options={HIST_RANGES} onChange={setHours} busy={busy} />
       </div>
       {err ? <div className="text-red-400">Greška pri učitavanju istorije</div>
         : !charts ? <div className="h-[200px] flex items-center justify-center"><Spinner size={14} /></div>
@@ -388,21 +382,21 @@ function NasHistory({ tenantId, nasId }) {
           <div>
             <p className="text-gray-500 mb-1">Popunjenost</p>
             {charts.pools.length > 1 && charts.poolSeries.length
-              ? <AreaHistory data={charts.pools} xKey="label" series={charts.poolSeries} height={180}
+              ? <AreaHistory data={charts.pools} range={charts.range} series={charts.poolSeries} height={180}
                   yDomain={[0, 100]} yTicks={[0, 25, 50, 75, 100]} yFormat={pct} valueFormat={pct} />
               : <div className="text-gray-600 py-6">Nema podataka za izabrani period</div>}
           </div>
           <div>
             <p className="text-gray-500 mb-1">Temperatura</p>
             {charts.temps.length > 1 && charts.tempSeries.length
-              ? <AreaHistory data={charts.temps} xKey="label" series={charts.tempSeries} height={180}
+              ? <AreaHistory data={charts.temps} range={charts.range} series={charts.tempSeries} height={180}
                   yDomain={[0, 'auto']} yFormat={v => `${Math.round(v)}°`} valueFormat={deg} />
               : <div className="text-gray-600 py-6">Nema podataka za izabrani period</div>}
           </div>
           {charts.load && charts.load.length > 1 && (
             <div>
               <p className="text-gray-500 mb-1">Load</p>
-              <AreaHistory data={charts.load} xKey="label" height={150} legend={false}
+              <AreaHistory data={charts.load} range={charts.range} height={150} legend={false}
                 series={[{ key: 'load', label: 'Load (1 min)', color: CHART_COLORS[3] }]}
                 yDomain={[0, 'auto']} yFormat={v => Number(v).toFixed(1)} valueFormat={v => Number(v).toFixed(2)} />
             </div>
@@ -413,7 +407,12 @@ function NasHistory({ tenantId, nasId }) {
   );
 }
 
-function NasDetails({ n, defaults, tenantId }) {
+// COLRESIZE_V2/V3: podrazumevane sirine; ostatak uzima prazna kolona ispred akcija
+const NAS_COL_ORDER = ['expand', 'name', 'source', 'status', 'pools', 'disks', 'load', COL_SPACER, 'actions'];
+const NAS_COL_WIDTHS = { expand: 28, name: 300, source: 180, status: 260, pools: 300, disks: 170, load: 130, actions: 100 };
+
+// EXPAND_V3: memo -- ponovo se crta samo kad se promeni bas ovaj NAS
+const NasDetails = memo(function NasDetails({ n, defaults, tenantId }) {
   // NAS_CONTRACT_V1: prikaz ne zavisi od izvora -- ista polja i kolone za sve,
   // a ono sto izvor ne daje prikazuje se kao "—"
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
@@ -508,7 +507,7 @@ function NasDetails({ n, defaults, tenantId }) {
       {tenantId && <NasHistory tenantId={tenantId} nasId={n.id} />}
     </div>
   );
-}
+});
 
 export default function NasDevices() {
   const { activeTenant, hasPerm } = useAuthStore();
@@ -524,6 +523,7 @@ export default function NasDevices() {
   const [delConfirm, setDelConfirm] = useState(null);
   const [testing, setTesting] = useState(null);
   const [expanded, setExpanded] = useState(null);
+  const [closing, closeRow] = useClosing();   // EXPAND_V2
   const nasRef = React.useRef(null);
 
   const fetchItems = useCallback(async () => {
@@ -565,16 +565,17 @@ export default function NasDevices() {
     .filter(n => !statusFilter || n.status === statusFilter),
   [items, q, statusFilter]);
 
+  // COLRESIZE_V2/V3: rucno podesavanje kolona
+  const colw = useColumnWidths('nas', NAS_COL_WIDTHS, { filler: COL_SPACER, fixed: ['expand', 'actions'], deps: [filtered, expanded, closing] });
   if (loading) return <Spinner />;
-  const TH = ({ children }) => <th className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{children}</th>;
-  const COLS = 8;
+  const COLS = 9;   // + prazna kolona (COLRESIZE_V3)
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <h1 className="text-xl font-semibold">NAS</h1>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-40 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-40 flex-shrink-0 glass" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -584,8 +585,9 @@ export default function NasDevices() {
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
+          <ColumnsResetButton colw={colw} />
           {canManage && <button className="btn btn-primary flex-shrink-0 whitespace-nowrap" onClick={openAdd}><Plus size={16} /> Dodaj NAS</button>}
         </div>
       </div>
@@ -596,37 +598,41 @@ export default function NasDevices() {
       ) : filtered.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan NAS ne odgovara izabranom filteru'} />
       ) : (
-        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">   {/* LISTS_CARD_V1 */}
-          <table className="w-full text-sm table-fixed min-w-[1300px]">
+        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto" ref={colw.rootRef}>   {/* LISTS_CARD_V1 */}
+          <table className="w-full text-sm table-fixed" style={{ minWidth: colw.tableMinWidth }}>
             <colgroup>
-              <col style={{ width: 28 }} /><col style={{ width: 300 }} /><col style={{ width: 180 }} /><col style={{ width: 260 }} />
-              <col /><col style={{ width: 170 }} /><col style={{ width: 130 }} /><col style={{ width: 100 }} />
+              {NAS_COL_ORDER.map(k => <col key={k} style={{ width: colw.width(k) }} />)}
             </colgroup>
             <thead>
               <tr className="border-b border-gray-800">
-                <TH></TH><TH>Naziv</TH><TH>Izvor</TH><TH>Status</TH><TH>Pool-ovi</TH><TH>Diskovi</TH><TH>Load / uptime</TH><TH></TH>
+                <ResizeTh colw={colw} k="expand" /><ResizeTh colw={colw} k="name">Naziv</ResizeTh><ResizeTh colw={colw} k="source">Izvor</ResizeTh><ResizeTh colw={colw} k="status">Status</ResizeTh>
+                <ResizeTh colw={colw} k="pools">Pool-ovi</ResizeTh><ResizeTh colw={colw} k="disks">Diskovi</ResizeTh><ResizeTh colw={colw} k="load">Load / uptime</ResizeTh><th /><ResizeTh colw={colw} k="actions" />
               </tr>
             </thead>
             <tbody>
               {filtered.map(n => {
                 const isOpen = expanded === n.id;
+                const isClosing = closing.has(n.id);
+                const toggleRow = () => isOpen
+                  ? (!isClosing && closeRow(n.id, () => setExpanded(e => (e === n.id ? null : e))))
+                  : setExpanded(n.id);
                 const pools = (n.pools || []).filter(p => !p.boot);
                 const disks = n.disks || [];
                 const badDisks = disks.filter(d => diskBad(d) || diskErrors(d)).length;
                 return (
                   <React.Fragment key={n.id}>
-                    <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors" onClick={() => setExpanded(isOpen ? null : n.id)}>
-                      <td className="py-2.5 pl-3 text-gray-500 w-6">{isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                    <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors" onClick={toggleRow}>
+                      <td className="py-2.5 pl-3 text-gray-500 w-6">{isOpen && !isClosing ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
                       <td className="py-2.5 px-3">
-                        <div className="text-gray-200 font-medium truncate" title={n.name}>{n.name}</div>
+                        <div className="text-gray-200 font-medium truncate" title={n.name}><span data-cw="name" className="inline-block w-max">{n.name}</span></div>
                         {(n.location || n.description) && <div className="text-xs text-gray-500 truncate">{[n.location, n.description].filter(Boolean).join(' · ')}</div>}
                       </td>
-                      <td className="py-2.5 px-3 text-gray-400 text-xs">
+                      <td className="py-2.5 px-3 text-gray-400 text-xs"><div data-cw="source" className="w-max">
                         <div className="truncate" title={n.host}>{n.host}</div>
                         <div className="text-gray-600 truncate" title={[n.model, n.version].filter(Boolean).join(' · ')}>{NAS_SOURCE_LABEL[n.source] || n.source}{n.version ? ` · ${n.version.replace(/^TrueNAS-/, '')}` : ''}</div>
-                      </td>
+                      </div></td>
                       <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        <div data-cw="status" className="flex items-center gap-1.5 w-max">
                           <NasStatusBadge status={n.status} />
                           {n.pool_alarm && <span className="badge-red"><AlertTriangle size={11} className="inline mr-0.5" />Pool</span>}
                         </div>
@@ -643,7 +649,7 @@ export default function NasDevices() {
                                 </div>
                                 {p.capacity_pct != null && (
                                   <div className="flex items-center gap-2 mt-0.5">
-                                    <div className="w-28"><MeterBar value={p.capacity_pct} /></div>
+                                    <div className="flex-1 min-w-[7rem]"><MeterBar value={p.capacity_pct} /></div>   {/* COLRESIZE_V4: siri se sa kolonom */}
                                     <span className="text-gray-400">{Math.round(p.capacity_pct)}%</span>
                                   </div>
                                 )}
@@ -652,14 +658,15 @@ export default function NasDevices() {
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-xs">
+                      <td className="py-2.5 px-3 text-xs"><div data-cw="disks" className="w-max">
                         <div className="text-gray-300">{disks.length} diskova{n.max_disk_temp != null ? ` · max ${Math.round(n.max_disk_temp)} °C` : ''}</div>
                         {badDisks > 0 && <div className="text-red-400">{badDisks} sa problemom</div>}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs text-gray-400">
+                      </div></td>
+                      <td className="py-2.5 px-3 text-xs text-gray-400"><div data-cw="load" className="w-max">
                         <div>{n.load1 != null ? Number(n.load1).toFixed(2) : '—'}{n.cores ? <span className="text-gray-600"> / {n.cores} jezgra</span> : ''}</div>
                         <div className="text-gray-600">{n.uptime_sec ? formatUptime(n.uptime_sec) : ''}</div>
-                      </td>
+                      </div></td>
+                      <td />
                       <td className="py-2.5 px-3" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center gap-1 justify-end">
                           <button className="btn-ghost p-1.5" title="Osveži odmah" onClick={() => handleRefresh(n)} disabled={testing === n.id}>
@@ -675,7 +682,7 @@ export default function NasDevices() {
                     {isOpen && (
                       <tr className="border-b border-gray-800/50 bg-gray-900/40">
                         <td></td>
-                        <td colSpan={COLS - 1} className="py-3 px-3"><NasDetails n={n} defaults={defaults} tenantId={tenantId} /></td>
+                        <td colSpan={COLS - 1} className="px-3"><ExpandPanel closing={isClosing} className="py-3"><NasDetails n={n} defaults={defaults} tenantId={tenantId} /></ExpandPanel></td>
                       </tr>
                     )}
                   </React.Fragment>

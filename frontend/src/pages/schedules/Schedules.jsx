@@ -308,12 +308,12 @@ export default function Schedules() {
             ))}
           </div>
           {mode === 'list' && <>
-          <Select className="input py-1.5 text-sm w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-32 glass" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="">Svi statusi</option><option value="active">Aktivni</option><option value="paused">Pauzirani</option>
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           </>}
           {allowed.length > 0 && <button className="btn-primary" onClick={() => setModal('add')}><Plus size={16} /> Novo zakazivanje</button>}
@@ -337,6 +337,7 @@ export default function Schedules() {
       ) : (
         <div className="card p-0 overflow-hidden">
           <Table
+            resizeKey="schedules"
             defaultSort={{ key: 'name' }}
             columns={[
               { key: 'name', label: 'Naziv', render: s => (

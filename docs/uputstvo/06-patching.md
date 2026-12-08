@@ -13,7 +13,7 @@ patchinga).
 
 ## Lista servera
 
-Kolone: Server, Stanje, Automatika (koja politika važi za server), Poslednja provera, Poslednje
+Kolone: Server, Stanje, Zakazano (koja politika važi za server), Poslednja provera, Poslednje
 ažuriranje. Katanac označava server na kome primenu odobrava superadmin.
 
 | Stanje | Značenje |

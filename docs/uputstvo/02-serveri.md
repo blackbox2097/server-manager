@@ -98,8 +98,13 @@ dodati, ali istorija se ne vraća.
 ## Monitoring
 
 Stranica **Monitoring** prikazuje trenutne metrike servera tenanta (osvežavaju se same) i, za
-izabrani server, grafikone poslednjih 60 merenja: CPU, RAM i disk u procentima, i mrežu (preuzimanje
-i slanje).
+izabrani server, grafikone: CPU, RAM i disk u procentima, i mrežu (preuzimanje i slanje).
+
+Svaki grafikon u gornjem desnom uglu ima izbor perioda **30 min / 24 h / 72 h**. Vremenska osa uvek
+pokriva ceo izabrani period; ako server nema toliko istorije (npr. tek je dodat), kriva počinje
+tek od prvog merenja, a levo ostaje prazno. Za duže periode prikazuje se prosek po vremenskom
+odsečku (najviše ~300 tačaka). Grafikoni se osvežavaju sami (30 min svakog minuta, duži periodi
+na 5 minuta) i odmah posle ručnog osvežavanja servera.
 
 ## Terminal
 

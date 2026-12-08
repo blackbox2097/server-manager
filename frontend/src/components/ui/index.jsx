@@ -3,7 +3,7 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown, Columns3 } from 'lucide-react';
 import clsx from 'clsx';
 
 // ── Spinner ───────────────────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ export function StatusBadge({ status }) {
   const { cls, label } = map[status] || map.unknown;
   return (
     <span className={cls}>
-      <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
+      <span className={clsx('w-1.5 h-1.5 rounded-full bg-current inline-block mr-1 badge-dot', status === 'offline' && 'badge-dot-blink')} />
       {label}
     </span>
   );
@@ -39,13 +39,15 @@ export function Badge({ color = 'gray', children }) {
 
 // ── Meter bar (CPU/RAM/Disk) ──────────────────────────────────────────────────
 // CHARTS_V1: gradijent u boji stanja + blagi sjaj; granice iste kao ranije
+// GREEN_V1: zelena i zuta iste kao u ostatku aplikacije (green-600/400, yellow-600/400)
 const METER_COLORS = {
-  ok:   ['#059669', '#34d399'],
-  warn: ['#d97706', '#fbbf24'],
+  ok:   ['#16a34a', '#4ade80'],
+  warn: ['#ca8a04', '#facc15'],
   bad:  ['#dc2626', '#f87171'],
 };
-export function MeterBar({ value, className }) {
-  const [c1, c2] = METER_COLORS[value >= 90 ? 'bad' : value >= 75 ? 'warn' : 'ok'];
+// status (opciono): 'ok' | 'warn' | 'bad' -- za vrednosti sa drugacijim pragovima (baterija)
+export function MeterBar({ value, className, status }) {
+  const [c1, c2] = METER_COLORS[status || (value >= 90 ? 'bad' : value >= 75 ? 'warn' : 'ok')];
   return (
     <div className={clsx('meter-bar', className)}>
       <div className="meter-fill" style={{
@@ -196,7 +198,21 @@ export function Empty({ icon: Icon, title, subtitle, action }) {
 }
 
 // ── Table ─────────────────────────────────────────────────────────────────────
-export function Table({ columns, rows, onRowClick, defaultSort }) {
+// COLRESIZE_V2/V3: resizeKey (opciono) ukljucuje rucno podesavanje kolona.
+// V3: ostatak prostora uzima prazna kolona (COL_SPACER) ispred zavrsnih kolona bez
+// naziva (akcije) -- svaka ivica pomera tacno svoju kolonu. Kolone bez naziva su
+// fiksne po sadrzaju; col.stretch = sadrzaj se siri sa kolonom (V4); resizeWrap = kolone ciji se sadrzaj prelama (dugacak opis):
+// granicu odredjuje samo naslov, podrazumevano 280px.
+export function Table({ columns: cols, rows, onRowClick, defaultSort, resizeKey, resizeWrap = [] }) {
+  const rz = !!resizeKey;
+  const columns = rz ? withSpacer(cols) : cols;
+  const fixedKeys = cols.filter(c => !c.label || c.resizable === false).map(c => c.key);
+  const defaults = Object.fromEntries(cols.map(c => [c.key,
+    typeof c.width === 'number' ? c.width
+      : resizeWrap.includes(c.key) ? 280
+      : c.stretch ? 200   // COLRESIZE_V4b: trake CPU/RAM/Disk (bilo 140)
+      : c.key === 'name' ? 260 : undefined]).filter(([, w]) => w));
+  const colw = useColumnWidths(resizeKey || '_', defaults, { filler: COL_SPACER, fixed: fixedKeys, deps: [rows, cols.length] });
   const [sortKey, setSortKey] = useState(defaultSort?.key ?? null);
   const [sortDir, setSortDir] = useState(defaultSort?.dir ?? 'asc');
 
@@ -215,7 +231,7 @@ export function Table({ columns, rows, onRowClick, defaultSort }) {
 
   const sortedRows = (() => {
     if (!sortKey) return rows;
-    const col = columns.find(c => (c.sortKey || c.key) === sortKey);
+    const col = cols.find(c => (c.sortKey || c.key) === sortKey);
     if (!col) return rows;
     const sorted = [...rows].sort((a, b) => {
       const av = getValue(col, a);
@@ -230,20 +246,32 @@ export function Table({ columns, rows, onRowClick, defaultSort }) {
   })();
 
   return (
-    <div className="overflow-x-auto">
-      <table className={clsx('w-full text-sm', columns.some(c => c.width) && 'table-fixed')}>
+    <div className="overflow-x-auto" ref={rz ? colw.rootRef : undefined}>
+      <table className={clsx('w-full text-sm', (rz || columns.some(c => c.width)) && 'table-fixed')}
+             style={rz ? { minWidth: colw.tableMinWidth } : undefined}>
         <thead>
           <tr className="border-b border-gray-800">
-            {columns.map(col => {
+            {columns.map((col, ci) => {
               const key = col.sortKey || col.key;
               const isActive = sortKey === key;
+              const w = rz ? colw.width(col.key) : col.width;
               return (
+                col.key === COL_SPACER ? (
+                  <th key={col.key} className="relative">
+                    {ci === columns.length - 1 && <ColumnsResetIcon colw={colw} />}
+                  </th>
+                ) :
                 <th key={col.key}
-                    style={col.width ? { width: col.width } : undefined}
+                    style={w ? { width: w } : undefined}
                     onClick={() => handleSort(col)}
                     className={clsx('text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider',
+                      rz && 'relative',
                       col.sortable !== false && 'cursor-pointer select-none hover:text-gray-300 transition-colors')}>
-                  <span className="inline-flex items-center gap-1">
+                  {rz && colw.resizable(col.key) && (
+                    <ColumnResizer onStart={e => colw.startResize(col.key, e)} onAutoFit={() => colw.autoFit(col.key)} />
+                  )}
+                  {rz && ci === columns.length - 1 && <ColumnsResetIcon colw={colw} />}
+                  <span data-cw={rz ? col.key : undefined} className="inline-flex items-center gap-1 w-max">
                     {col.label}
                     {col.sortable !== false && (
                       isActive
@@ -263,8 +291,13 @@ export function Table({ columns, rows, onRowClick, defaultSort }) {
                   onRowClick && 'cursor-pointer hover:bg-gray-800/50')}
                 onClick={() => onRowClick?.(row)}>
               {columns.map(col => (
+                col.key === COL_SPACER ? <td key={col.key} /> :
                 <td key={col.key} className="py-2.5 px-3 text-gray-300">
-                  {col.render ? col.render(row) : row[col.key]}
+                  {rz && col.stretch
+                    ? <div data-cw-fill={col.key}>{col.render ? col.render(row) : row[col.key]}</div>
+                    : rz && !resizeWrap.includes(col.key)
+                    ? <div data-cw={col.key} className={!col.label ? 'w-max ml-auto' : 'w-max'}>{col.render ? col.render(row) : row[col.key]}</div>
+                    : (col.render ? col.render(row) : row[col.key])}
                 </td>
               ))}
             </tr>
@@ -301,7 +334,8 @@ export function formatUptimeFull(seconds) {
 
 export function formatNetSpeed(kbps) {
   if (kbps == null) return '—';
-  if (kbps < 1) return '0 KB/s';
+  if (kbps === 0) return '0 KB/s';
+  if (kbps < 1) return `${kbps.toFixed(2)} KB/s`;   // NET_AXIS_V1: ranije "0 KB/s" za sve ispod 1
   if (kbps < 1024) return `${kbps.toFixed(1)} KB/s`;
   return `${(kbps / 1024).toFixed(1)} MB/s`;
 }
@@ -503,5 +537,188 @@ export function Select({ value, onChange, disabled, className, children, title, 
         </div>,
         document.body)}
     </>
+  );
+}
+
+// ── useClosing ────────────────────────────────────────────────────────────────
+// EXPAND_V2: animirano zatvaranje otvorenog reda. close(id, done): id ide u
+// `closing` (ExpandPanel dobija closing i smotava se), posle animacije se poziva done()
+// koji ga stvarno zatvara. Uz "smanji pokrete" se zatvara odmah.
+export const COLLAPSE_MS = 280;
+export function useClosing() {
+  const [closing, setClosing] = useState(() => new Set());
+  const close = useCallback((id, done) => {
+    const ms = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : COLLAPSE_MS;
+    setClosing(s => new Set(s).add(id));
+    setTimeout(() => {
+      setClosing(s => { const n = new Set(s); n.delete(id); return n; });
+      done();
+    }, ms);
+  }, []);
+  return [closing, close];
+}
+
+// ── useColumnWidths / ColumnResizer ───────────────────────────────────────────
+// COLRESIZE_V1 (8.12.2026): rucno podesavanje sirine kolona.
+// - donja granica kolone = najsiri sadrzaj u njoj (meri se iz celija: sadrzaj
+//   celije je u <div data-cw="kljuc" className="w-max">, zaglavlje isto) + padding
+// - filler: kolona bez sirine koja uzima ostatak (nema rucku)
+// - fixed: kolone fiksne sirine bez rucke (npr. strelica)
+// - sirine se pamte u pregledacu (localStorage 'sm-colw:<kljuc>')
+// - dupli klik na rucku: kolona na najmanju sirinu u koju sadrzaj staje
+const CELL_PAD = 24;   // px-3 levo + desno
+// COLRESIZE_V3: prazna kolona koja uzima ostatak sirine (filler: COL_SPACER);
+// stoji ispred zavrsnih kolona bez naziva (akcije), da one ostanu uz desnu ivicu
+export const COL_SPACER = '_rest';
+export function withSpacer(cols) {
+  let i = cols.length;
+  while (i > 0 && !cols[i - 1].label) i--;
+  return [...cols.slice(0, i), { key: COL_SPACER, label: '', sortable: false }, ...cols.slice(i)];
+}
+export function useColumnWidths(storageKey, defaults = {}, { filler, fixed = [], deps = [] } = {}) {
+  const lsKey = 'sm-colw:' + storageKey;
+  const [user, setUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(lsKey) || '{}'); } catch { return {}; }
+  });
+  const [mins, setMins] = useState({});
+  const minsRef = useRef({});
+  const rootRef = useRef(null);
+
+  // meri posle svakog crtanja kad se promene podaci (deps) -- najsiri sadrzaj po koloni
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const m = {};
+    // COLRESIZE_V4: data-cw-fill = sadrzaj koji se siri sa kolonom (trake CPU/RAM/Disk) --
+    // za merenje se privremeno postavi na max-content (pre iscrtavanja, bez treptaja)
+    const fills = root.querySelectorAll('[data-cw-fill]');
+    fills.forEach(el => { el.style.width = 'max-content'; });
+    const add = (k, el) => {
+      const w = Math.ceil(el.getBoundingClientRect().width) + CELL_PAD + 2;
+      if (!m[k] || w > m[k]) m[k] = w;
+    };
+    root.querySelectorAll('[data-cw]').forEach(el => add(el.getAttribute('data-cw'), el));
+    fills.forEach(el => add(el.getAttribute('data-cw-fill'), el));
+    fills.forEach(el => { el.style.width = ''; });
+    minsRef.current = m;
+    setMins(prev => (JSON.stringify(prev) === JSON.stringify(m) ? prev : m));
+  }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = (u) => { try { localStorage.setItem(lsKey, JSON.stringify(u)); } catch {} };
+  const width = (k) => {
+    if (k === filler) return undefined;
+    if (fixed.includes(k)) return defaults[k] ?? mins[k];   // COLRESIZE_V2: fiksna bez default-a = po sadrzaju
+    const w = Math.max(user[k] ?? defaults[k] ?? 0, mins[k] ?? 0);
+    return w || undefined;
+  };
+  const tableMinWidth = Object.keys({ ...defaults, ...mins }).reduce(
+    (sum, k) => sum + (k === filler ? (mins[k] ?? 120) : (width(k) ?? 0)), 0) || undefined;
+
+  const startResize = (k, e) => {
+    e.preventDefault(); e.stopPropagation();
+    const th = e.currentTarget.closest('th');
+    const startX = e.clientX, startW = th ? th.getBoundingClientRect().width : (width(k) ?? 100);
+    const move = ev => {
+      const w = Math.max(minsRef.current[k] ?? 40, Math.round(startW + ev.clientX - startX));
+      setUser(u => (u[k] === w ? u : { ...u, [k]: w }));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.style.cursor = ''; document.body.style.userSelect = '';
+      setUser(u => { save(u); return u; });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none';
+  };
+  const autoFit = (k) => setUser(u => { const n = { ...u, [k]: minsRef.current[k] ?? u[k] }; save(n); return n; });
+  const reset = () => { try { localStorage.removeItem(lsKey); } catch {} setUser({}); };
+  const resizable = (k) => k !== filler && !fixed.includes(k);
+  return { rootRef, width, tableMinWidth, startResize, autoFit, reset, resizable, customized: Object.keys(user).length > 0 };
+}
+
+// rucka na desnoj ivici zaglavlja (th mora biti `relative`)
+export function ColumnResizer({ onStart, onAutoFit }) {
+  return (
+    <span role="separator" aria-orientation="vertical" title="Prevuci za širinu · dupli klik: najmanja širina"
+      onPointerDown={onStart} onDoubleClick={e => { e.stopPropagation(); onAutoFit(); }} onClick={e => e.stopPropagation()}
+      className="absolute right-0 top-0 h-full w-2.5 cursor-col-resize group select-none touch-none">
+      <span className="absolute right-1 top-1/4 h-1/2 w-px bg-gray-700 group-hover:bg-brand-400 group-active:bg-brand-400 transition-colors" />
+    </span>
+  );
+}
+
+// ── ExpandPanel ───────────────────────────────────────────────────────────────
+// EXPAND_V3 (8.12.2026): sadrzaj otvorenog reda (mrezni uredjaji, UPS, NAS) --
+// zamena za .expand-in/.expand-out (one su animirale grid-rows dok se sadrzaj
+// usred animacije ucitavao/crtao -> gubljenje frejmova).
+// - visina se meri (ResizeObserver) i glatko prelazi na izmerenu: kad stignu
+//   podaci (interfejsi, grafikoni), sadrzaj se prvo iscrta, pa tek onda raste visina
+// - pri zatvaranju (closing) sadrzaj se zamrzne (isti React element -> bez
+//   ponovnog crtanja) dok se ne smota
+// - contain: promene unutra ne preracunavaju raspored ostatka stranice
+export function ExpandPanel({ closing = false, className, children }) {
+  const innerRef = useRef(null);
+  const frozen = useRef(children);
+  if (!closing) frozen.current = children;
+  const [h, setH] = useState(0);
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    setH(el.offsetHeight);
+    const ro = new ResizeObserver(() => setH(el.offsetHeight));
+    ro.observe(el);
+    // prvi frejm sa visinom 0, pa prelaz na izmerenu
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); };
+  }, []);
+  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const open = shown && !closing;
+  return (
+    <div style={{
+      height: open ? h : 0,
+      opacity: open ? 1 : 0,
+      overflow: 'hidden',
+      contain: 'layout paint',
+      transition: reduce ? 'none'
+        : `height ${closing ? COLLAPSE_MS : 350}ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity ${closing ? COLLAPSE_MS : 300}ms ease`,
+    }}>
+      <div ref={innerRef} className={className}>{closing ? frozen.current : children}</div>
+    </div>
+  );
+}
+
+// COLRESIZE_V2: zaglavlje kolone sa ruckom -- za tabele koje ne koriste <Table>
+// (UPS, NAS); colw = useColumnWidths(...), k = kljuc kolone
+export function ResizeTh({ colw, k, className, children }) {
+  return (
+    <th className={clsx('relative text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider', className)}>
+      {children ? <span data-cw={k} className="inline-block w-max">{children}</span> : null}
+      {colw.resizable(k) && <ColumnResizer onStart={e => colw.startResize(k, e)} onAutoFit={() => colw.autoFit(k)} />}
+    </th>
+  );
+}
+
+// dugme "vrati sirine" za traku iznad liste (prikazuje se samo kad je nesto pomereno)
+export function ColumnsResetButton({ colw }) {
+  if (!colw.customized) return null;
+  return (
+    <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title="Vrati podrazumevane širine kolona">
+      <Columns3 size={16} />
+    </button>
+  );
+}
+
+// mala ikonica "vrati sirine" u zaglavlju poslednje kolone (generička <Table>)
+function ColumnsResetIcon({ colw }) {
+  if (!colw.customized) return null;
+  return (
+    <button type="button" title="Vrati podrazumevane širine kolona"
+      onClick={e => { e.stopPropagation(); colw.reset(); }}
+      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-800 normal-case">
+      <Columns3 size={13} />
+    </button>
   );
 }

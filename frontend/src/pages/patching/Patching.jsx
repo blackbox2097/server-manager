@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { Modal, Alert, Spinner, Empty, ConfirmDialog } from '../../components/ui';
+import { Modal, Alert, Spinner, Empty, ConfirmDialog, useColumnWidths, ResizeTh, ColumnsResetButton, COL_SPACER } from '../../components/ui';
 import { RunsTab, ServerPolicyTab, ACTION_LABEL, relTime } from './PatchSchedule';
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
@@ -151,7 +151,7 @@ function PackageTable({ run, selected, setSelected, canEdit }) {
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input className="input pl-8 py-1.5 text-sm" placeholder="Pretraga paketa..." value={q} onChange={e => setQ(e.target.value)} />
+          <input className="input pl-8 py-1.5 text-sm glass" placeholder="Pretraga paketa..." value={q} onChange={e => setQ(e.target.value)} />
         </div>
         <label className="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer whitespace-nowrap">
           <input type="checkbox" checked={secOnly} onChange={e => setSecOnly(e.target.checked)} /> Samo bezbednosna
@@ -404,6 +404,10 @@ function ServerPanel({ server, eff, tenantId, onClose, canManage, isSuperadmin, 
   );
 }
 
+// COLRESIZE_V3: podrazumevane sirine glavne liste; 'sched' se prelama (granica = naslov)
+const PATCH_COL_ORDER = ['name', 'state', 'reboot', 'sched', 'checked', 'patched', COL_SPACER, 'actions'];
+const PATCH_COL_WIDTHS = { name: 260, state: 180, reboot: 130, sched: 220, checked: 150, patched: 170, actions: 70 };
+
 export default function Patching() {
   const { activeTenant, hasPerm, user } = useAuthStore();
   const tenantId = activeTenant?.id;
@@ -463,11 +467,13 @@ export default function Patching() {
   const openServer = servers.find(s => s.id === openId);
 
   if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
+  // COLRESIZE_V3: rucno podesavanje kolona (ostatak uzima prazna kolona ispred akcija)
+  const colw = useColumnWidths('patching', PATCH_COL_WIDTHS, { filler: COL_SPACER, fixed: ['actions'], deps: [filtered, eff] });
   if (loading) return <Spinner />;
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <div>
           <h1 className="text-xl font-semibold">Patching</h1>
           <p className="text-sm text-gray-500">
@@ -477,8 +483,9 @@ export default function Patching() {
         <div className="flex items-center gap-2">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..." value={q} onChange={e => setQ(e.target.value)} />
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..." value={q} onChange={e => setQ(e.target.value)} />
           </div>
+          <ColumnsResetButton colw={colw} />
           {canManage && servers.length > 0 && (
             <button className="btn btn-primary whitespace-nowrap" onClick={checkAll} disabled={checkingAll}>
               {checkingAll ? <Spinner size={14} /> : <RefreshCw size={15} />} Proveri sve
@@ -511,31 +518,32 @@ export default function Patching() {
       {servers.length === 0 ? (
         <Empty icon={PackageCheck} title="Nema servera za patching" subtitle="Patching radi za Linux (Debian/Ubuntu, RHEL, Alpine), Windows i Hyper-V servere" />
       ) : (
-        <div className="card p-0 overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto" ref={colw.rootRef}>
+          <table className="w-full text-sm table-fixed" style={{ minWidth: colw.tableMinWidth }}>
+            <colgroup>{PATCH_COL_ORDER.map(k => <col key={k} style={{ width: colw.width(k) }} />)}</colgroup>
             <thead>
-              <tr className="border-b border-gray-800 text-left text-xs text-gray-500 uppercase tracking-wider">
-                <th className="py-2.5 px-3">Server</th><th className="py-2.5 px-3">Stanje</th><th className="py-2.5 px-3">Restart</th>
-                <th className="py-2.5 px-3">Automatika</th>
-                <th className="py-2.5 px-3">Poslednja provera</th><th className="py-2.5 px-3">Poslednje ažuriranje</th><th className="py-2.5 px-3"></th>
+              <tr className="border-b border-gray-800">
+                <ResizeTh colw={colw} k="name">Server</ResizeTh><ResizeTh colw={colw} k="state">Stanje</ResizeTh><ResizeTh colw={colw} k="reboot">Restart</ResizeTh>
+                <ResizeTh colw={colw} k="sched">Zakazano</ResizeTh>
+                <ResizeTh colw={colw} k="checked">Poslednja provera</ResizeTh><ResizeTh colw={colw} k="patched">Poslednje ažuriranje</ResizeTh><th /><ResizeTh colw={colw} k="actions" />
               </tr>
             </thead>
             <tbody>
               {filtered.map(s => (
                 <tr key={s.id} className="border-b border-gray-800/50 hover:bg-gray-800/50 cursor-pointer" onClick={() => setOpenId(s.id)}>
                   <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-1.5 text-gray-200">{s.name}
+                    <div data-cw="name" className="flex items-center gap-1.5 text-gray-200 w-max">{s.name}
                       {s.patch_require_approval && <Lock size={11} className="text-purple-400" title="Primenu odobrava superadmin" />}
                     </div>
                     <div className="text-xs text-gray-500">{s.ip_address} · {s.os_family ? OS_LABEL[s.os_family] : (s.os_name || s.os_type)}</div>
                   </td>
-                  <td className="py-2.5 px-3"><StatusCell s={s} /></td>
-                  <td className="py-2.5 px-3">{
+                  <td className="py-2.5 px-3"><div data-cw="state" className="w-max"><StatusCell s={s} /></div></td>
+                  <td className="py-2.5 px-3"><div data-cw="reboot" className="w-max">{
                     s.reboot_status === 'rebooting' ? <span className="flex items-center gap-1 text-blue-300 text-xs"><Loader2 size={12} className="animate-spin" />restartuje se</span>
                     : s.reboot_status === 'pending_approval' ? <span className="flex items-center gap-1 text-purple-300 text-xs"><Clock size={12} />čeka odobrenje</span>
                     : s.reboot_required ? <span className="flex items-center gap-1 text-yellow-400 text-xs"><RotateCcw size={12} />treba</span>
                     : s.reboot_status === 'failed' ? <span className="text-red-400 text-xs">neuspeo</span>
-                    : <span className="text-gray-600 text-xs">—</span>}</td>
+                    : <span className="text-gray-600 text-xs">—</span>}</div></td>
                   <td className="py-2.5 px-3 text-xs">{(() => {
                     const e = eff[s.id];
                     if (!e) return <span className="text-gray-600">—</span>;
@@ -551,8 +559,9 @@ export default function Patching() {
                       </div>
                     );
                   })()}</td>
-                  <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.check_done_at)}</td>
-                  <td className="py-2.5 px-3 text-xs text-gray-400">{fmtTime(s.last_patched_at)}</td>
+                  <td className="py-2.5 px-3 text-xs text-gray-400"><div data-cw="checked" className="w-max">{fmtTime(s.check_done_at)}</div></td>
+                  <td className="py-2.5 px-3 text-xs text-gray-400"><div data-cw="patched" className="w-max">{fmtTime(s.last_patched_at)}</div></td>
+                  <td />
                   <td className="py-2.5 px-3 text-right" onClick={e => e.stopPropagation()}>
                     {canManage && (
                       <button className="btn-ghost py-1 px-2 text-xs" title="Proveri ažuriranja"
@@ -565,7 +574,7 @@ export default function Patching() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div></div>
       )}
 
       </>}

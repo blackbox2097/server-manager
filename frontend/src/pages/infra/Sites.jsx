@@ -37,12 +37,12 @@ export default function Sites() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <h1 className="text-xl font-semibold">Lokacije i rackovi</h1>
         <div className="flex items-center gap-2">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-56" placeholder="Lokacija ili prostorija…" value={q} onChange={e => setQ(e.target.value)} />
+            <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder="Lokacija ili prostorija…" value={q} onChange={e => setQ(e.target.value)} />
           </div>
           {canManage && <button className="btn-primary" onClick={() => setForm(true)}><Plus size={16} /> Nova lokacija</button>}
         </div>

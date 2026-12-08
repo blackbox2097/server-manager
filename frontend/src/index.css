@@ -49,6 +49,25 @@
     box-shadow: inset 3px 0 0 #818cf8;   /* indigo-400 */
   }
 
+  /* PAGE_BAR_V1: zalepljena traka na vrhu stranice (naslov, pretraga, filteri, dugmad) --
+     providna sa zamucenjem, sadrzaj koji prolazi ispod se vidi zamucen */
+  .page-bar {
+    background: linear-gradient(to bottom, rgb(3 7 18 / 0.45), rgb(3 7 18 / 0.2));   /* Ivan: jos providnije */
+    backdrop-filter: blur(12px) saturate(1.2);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    border-bottom: 1px solid rgb(55 65 81 / 0.35);
+  }
+
+  /* GLASS_V1: kontrole u traci iznad lista (pretraga, filteri, izvoz) -- providne,
+     sa zamucenjem kao padajuci meniji; dno malo punije (isti smer kao meni) */
+  .glass {
+    background: linear-gradient(to top, rgb(31 41 55 / 0.6), rgb(31 41 55 / 0.2));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-color: rgb(75 85 99 / 0.45);
+  }
+  .glass:hover:not(:disabled) { background: linear-gradient(to top, rgb(55 65 81 / 0.6), rgb(55 65 81 / 0.25)); }
+
   /* NET_GROUPS_V1: naslov sekcije/grupe iznad kartice sa listom (Serveri, Mrezni uredjaji) */
   .section-title {
     @apply text-sm font-semibold text-gray-300 uppercase tracking-wider;
@@ -61,9 +80,9 @@
 
   /* ROW_ACTIVE_V1: izabrani red u listi (npr. server na Monitoring-u) -- isto kao
      .nav-active, ali prigusenije jer je povrsina veca */
-  .row-active {
-    background: linear-gradient(to right, rgb(79 70 229 / 0.35), rgb(79 70 229 / 0) 85%);
-    box-shadow: inset 3px 0 0 rgb(129 140 248 / 0.75);
+  .row-active {   /* gradijent zdesna nalevo, traka desno (Ivan 8.12.2026) */
+    background: linear-gradient(to left, rgb(79 70 229 / 0.35), rgb(79 70 229 / 0) 85%);
+    box-shadow: inset -3px 0 0 rgb(129 140 248 / 0.75);
   }
 
   /* NAV_MENU_V1: padajuci meni -- deo uz dugme se stapa sa sadrzajem ispod,
@@ -138,13 +157,25 @@
   .badge {
     @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
   }
-  .badge-green  { @apply badge bg-green-900/50 text-green-400 border border-green-800/50; }
-  .badge-red    { @apply badge bg-red-900/50 text-red-400 border border-red-800/50; }
-  .badge-yellow { @apply badge bg-yellow-900/50 text-yellow-400 border border-yellow-800/50; }
+  /* NEON_BADGE_V1: bedzevi stanja -- providna pozadina, svetao obod, sjaj oko bedza i teksta */
+  /* zelena, crvena i zuta iste kao u ostatku aplikacije (text-green-400 / red-400 / yellow-400) -- GREEN_V1 */
+  .badge-green  { @apply badge border text-green-400; background: rgb(3 7 18 / 0.35); border-color: rgb(74 222 128 / 0.7);
+                  box-shadow: 0 0 10px rgb(34 197 94 / 0.35), inset 0 0 8px rgb(34 197 94 / 0.18); text-shadow: 0 0 8px rgb(34 197 94 / 0.55); }
+  .badge-red    { @apply badge border text-red-400; background: rgb(3 7 18 / 0.35); border-color: rgb(248 113 113 / 0.7);
+                  box-shadow: 0 0 10px rgb(239 68 68 / 0.4), inset 0 0 8px rgb(239 68 68 / 0.2); text-shadow: 0 0 8px rgb(239 68 68 / 0.55); }
+  .badge-yellow { @apply badge border text-yellow-400; background: rgb(3 7 18 / 0.35); border-color: rgb(250 204 21 / 0.65);
+                  box-shadow: 0 0 10px rgb(234 179 8 / 0.35), inset 0 0 8px rgb(234 179 8 / 0.18); text-shadow: 0 0 8px rgb(234 179 8 / 0.55); }
   .badge-gray   { @apply badge bg-gray-800 text-gray-400 border border-gray-700; }
-  .badge-blue   { @apply badge bg-blue-900/50 text-blue-400 border border-blue-800/50; }
-  .badge-purple { @apply badge bg-purple-900/50 text-purple-400 border border-purple-800/50; }
-  .badge-orange { @apply badge bg-orange-900/50 text-orange-400 border border-orange-800/50; }
+  /* NEON_BADGE_V2: plava (Hyper-V, Docker) i ljubicasta (Proxmox, KVM) u istom stilu kao ostali */
+  .badge-blue   { @apply badge border text-blue-400; background: rgb(3 7 18 / 0.35); border-color: rgb(96 165 250 / 0.7);
+                  box-shadow: 0 0 10px rgb(59 130 246 / 0.35), inset 0 0 8px rgb(59 130 246 / 0.18); text-shadow: 0 0 8px rgb(96 165 250 / 0.55); }
+  .badge-purple { @apply badge border text-purple-400; background: rgb(3 7 18 / 0.35); border-color: rgb(192 132 252 / 0.7);
+                  box-shadow: 0 0 10px rgb(168 85 247 / 0.35), inset 0 0 8px rgb(168 85 247 / 0.18); text-shadow: 0 0 8px rgb(192 132 252 / 0.55); }
+  .badge-orange { @apply badge border text-orange-300; background: rgb(3 7 18 / 0.35); border-color: rgb(251 146 60 / 0.7);
+                  box-shadow: 0 0 10px rgb(249 115 22 / 0.35), inset 0 0 8px rgb(249 115 22 / 0.18); text-shadow: 0 0 8px rgb(251 146 60 / 0.55); }
+  /* tacka u bedzu stanja: sjaj; kod offline sporo trepce (NEON_BADGE_V1, Ivan: jos sporije) */
+  .badge-dot { box-shadow: 0 0 6px currentColor, 0 0 2px currentColor; }
+  .badge-dot-blink { animation: badge-blink 3.2s ease-in-out infinite; }
 
   .meter-bar {
     @apply h-2 rounded-full bg-gray-800 overflow-hidden;
@@ -158,6 +189,8 @@
   from { opacity: 0; transform: translateY(14px); }
   to   { opacity: 1; transform: none; }
 }
+/* EXPAND_V1/V2 (.expand-in/.expand-out) zamenjeni komponentom ExpandPanel (EXPAND_V3) */
+
 @keyframes dropdown-in-down {
   from { opacity: 0; transform: translateY(-8px); }
   to   { opacity: 1; transform: none; }
@@ -167,5 +200,5 @@
   to   { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card, .dropdown-down, .dropdown-up, .dropdown-down > div > *, .dropdown-up > div > * { animation: none; }
+  .card, .dropdown-down, .dropdown-up, .dropdown-down > div > *, .dropdown-up > div > *, .badge-dot-blink { animation: none; }
 }

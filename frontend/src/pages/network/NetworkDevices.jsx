@@ -1,13 +1,13 @@
 // src/pages/network/NetworkDevices.jsx
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Router, ArrowDown, ArrowUp, Search, Download } from 'lucide-react';
+import { Plus, Router, ArrowDown, ArrowUp, Search, Download, Columns3 } from 'lucide-react';
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import {
   StatusBadge, Modal, ConfirmDialog,
-  Alert, Spinner, Empty, formatNetSpeed, exportToXlsx, Select
+  Alert, Spinner, Empty, formatNetSpeed, exportToXlsx, Select, useClosing, useColumnWidths, ColumnResizer, ExpandPanel, COL_SPACER, withSpacer
 } from '../../components/ui';
 import { getNetworkDeviceColumns, DEVICE_TYPES } from '../../utils/networkDeviceColumns';
 import { openWebProxy } from '../../utils/openWebProxy';
@@ -271,11 +271,35 @@ function InterfaceRow({ iface }) {
   );
 }
 
-// NET_GROUPS_V1: iste sirine u svim karticama grupa, da kolone budu poravnate; 'name' uzima ostatak
+// NET_GROUPS_V1 / NET_COLS_V3 / COLRESIZE_V1: POCETNE sirine (korisnik ih menja
+// rucicom u zaglavlju; pamte se u pregledacu). Iste u svim karticama grupa.
+// COLRESIZE_V3: ostatak uzima prazna kolona ispred akcija; 'expand' i akcije su fiksne.
 const NET_COL_WIDTHS = {
-  expand: 36, device_type: 110, vendor: 210, status: 150, uptime: 110,
-  interface_count: 90, poll_interval_sec: 80, actions: 160,
+  expand: 36, name: 260, status: 140, device_type: 140, vendor: 200, uptime: 140,
+  interface_count: 95, poll_interval_sec: 85, actions: 140,
 };
+
+// EXPAND_V3: detalji otvorenog reda -- memo, da ga ne crta ponovo svaka promena liste
+const DeviceDetails = memo(function DeviceDetails({ sysDescr, loading, ifaces }) {
+  return (
+    <>
+      {sysDescr && (
+        <div className="text-xs text-gray-500 mb-2 break-words whitespace-pre-line">
+          <span className="text-gray-600">sysDescr: </span>{sysDescr}
+        </div>
+      )}
+      {loading ? (
+        <div className="py-3"><Spinner size={14} /></div>
+      ) : !ifaces?.length ? (
+        <div className="text-xs text-gray-500 py-2">Nema interfejsa — uređaj još nije uspešno poll-ovan</div>
+      ) : (
+        <div className="rounded-lg border border-gray-800 divide-y divide-gray-800/30 overflow-hidden">
+          {ifaces.map(i => <InterfaceRow key={i.id} iface={i} />)}
+        </div>
+      )}
+    </>
+  );
+});
 
 export default function NetworkDevices() {
   const { activeTenant, hasPerm } = useAuthStore();
@@ -318,11 +342,12 @@ export default function NetworkDevices() {
     return unsub;
   }, []);
 
+  const [closing, closeRow] = useClosing();   // EXPAND_V2
   const toggleExpand = async (device) => {
     const next = new Set(expanded);
     if (next.has(device.id)) {
-      next.delete(device.id);
-      setExpanded(next);
+      if (closing.has(device.id)) return;
+      closeRow(device.id, () => setExpanded(prev => { const n = new Set(prev); n.delete(device.id); return n; }));
       return;
     }
     next.add(device.id);
@@ -434,21 +459,26 @@ export default function NetworkDevices() {
     await exportToXlsx(`mrezni-uredjaji-${activeTenant?.name || 'export'}`, cols, filteredDevices, 'Mrežni uređaji');
   };
 
-  const columns = getNetworkDeviceColumns({
-    expanded, toggleExpand,
+  // COLRESIZE_V1: sirine kolona (ponovo se meri kad se promeni sadrzaj liste ili otvori/zatvori red)
+  const colw = useColumnWidths('network-devices', NET_COL_WIDTHS, {
+    filler: COL_SPACER, fixed: ['expand', 'actions'], deps: [groupedDevices, expanded, closing],
+  });
+  const columns = withSpacer(getNetworkDeviceColumns({
+    expanded: new Set([...expanded].filter(id => !closing.has(id))),   // strelica se okrece odmah
+    toggleExpand,
     testing, handleTest,
     canManage, openEdit, setDelConfirm,
     webOpening, handleWeb: canManage ? handleWeb : undefined,
-  });
+  }));
 
   if (loading) return <Spinner />;
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <h1 className="text-xl font-semibold">Mrežni uređaji</h1>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0 glass" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -460,12 +490,17 @@ export default function NetworkDevices() {
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           {devices.length > 0 && (
-            <button className="btn btn-secondary flex-shrink-0" onClick={handleExport} title="Izvezi u CSV">
+            <button className="btn btn-secondary flex-shrink-0 glass" onClick={handleExport} title="Izvezi u CSV">
               <Download size={16} />
+            </button>
+          )}
+          {colw.customized && (
+            <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title="Vrati podrazumevane širine kolona">
+              <Columns3 size={16} />
             </button>
           )}
           {canManage && (
@@ -484,7 +519,7 @@ export default function NetworkDevices() {
       ) : filteredDevices.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan uređaj ne odgovara izabranom filteru'} />
       ) : (
-        <div className="space-y-5">   {/* NET_GROUPS_V1: svaka lokacija u svojoj kartici, kao Serveri */}
+        <div className="space-y-5" ref={colw.rootRef}>   {/* NET_GROUPS_V1: svaka lokacija u svojoj kartici, kao Serveri */}
           {groupedDevices.map(([locName, list]) => {
             const off = list.filter(d => d.status === 'offline').length;
             const warn = list.filter(d => d.status === 'warning').length;
@@ -497,13 +532,16 @@ export default function NetworkDevices() {
                   {warn > 0 && <span className="chip chip-yellow">{warn} upoz.</span>}
                 </div>
                 <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">
-                  <table className="w-full text-sm table-fixed min-w-[1100px]">
-                    <colgroup>{columns.map(col => <col key={col.key} style={NET_COL_WIDTHS[col.key] ? { width: NET_COL_WIDTHS[col.key] } : undefined} />)}</colgroup>
+                  <table className="w-full text-sm table-fixed" style={{ minWidth: colw.tableMinWidth }}>
+                    <colgroup>{columns.map(col => <col key={col.key} style={colw.width(col.key) ? { width: colw.width(col.key) } : undefined} />)}</colgroup>
                     <thead>
                       <tr className="border-b border-gray-800">
                         {columns.map(col => (
-                          <th key={col.key} className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
-                            {col.label}
+                          <th key={col.key} className="relative text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
+                            {col.key !== COL_SPACER && <span data-cw={col.key} className="inline-block w-max">{col.label}</span>}
+                            {colw.resizable(col.key) && (
+                              <ColumnResizer onStart={e => colw.startResize(col.key, e)} onAutoFit={() => colw.autoFit(col.key)} />
+                            )}
                           </th>
                         ))}
                       </tr>
@@ -516,29 +554,20 @@ export default function NetworkDevices() {
                     <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors"
                         onClick={() => toggleExpand(d)}>
                       {columns.map(col => (
+                        col.key === COL_SPACER ? <td key={col.key} /> :
                         <td key={col.key} className="py-2.5 px-3 text-gray-300">
-                          {col.render(d)}
+                          {/* COLRESIZE_V1: w-max -> sadrzaj se ne prelama, meri se kao donja granica kolone */}
+                          <div data-cw={col.key} className={col.key === 'actions' ? 'w-max ml-auto' : 'w-max'}>{col.render(d)}</div>
                         </td>
                       ))}
                     </tr>
                     {isOpen && (
                       <tr className="border-b border-gray-800/50 bg-gray-900/40">
                         <td></td>
-                        <td colSpan={columns.length - 1} className="py-2 px-3">
-                          {d.sys_descr && (
-                            <div className="text-xs text-gray-500 mb-2 break-words whitespace-pre-line">
-                              <span className="text-gray-600">sysDescr: </span>{d.sys_descr}
-                            </div>
-                          )}
-                          {ifaceLoading === d.id ? (
-                            <div className="py-3"><Spinner size={14} /></div>
-                          ) : !ifaceCache[d.id]?.length ? (
-                            <div className="text-xs text-gray-500 py-2">Nema interfejsa — uređaj još nije uspešno poll-ovan</div>
-                          ) : (
-                            <div className="rounded-lg border border-gray-800 divide-y divide-gray-800/30 overflow-hidden">
-                              {ifaceCache[d.id].map(i => <InterfaceRow key={i.id} iface={i} />)}
-                            </div>
-                          )}
+                        <td colSpan={columns.length - 1} className="px-3">
+                         <ExpandPanel closing={closing.has(d.id)} className="py-2">   {/* EXPAND_V3 */}
+                           <DeviceDetails sysDescr={d.sys_descr} loading={ifaceLoading === d.id} ifaces={ifaceCache[d.id]} />
+                         </ExpandPanel>
                         </td>
                       </tr>
                     )}

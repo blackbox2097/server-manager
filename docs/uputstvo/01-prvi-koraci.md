@@ -60,6 +60,10 @@ Sve liste imaju isti raspored:
 - Naslov i broj stavki su gore levo. Kada je uključen filter, broj glasi „X od Y“.
 - Filteri, pretraga i dugme za dodavanje su gore desno.
 - Klik na naslov kolone sortira listu; drugi klik obrće redosled.
+- Širina kolone se menja prevlačenjem desne ivice njenog naslova; dupli klik na ivicu je sužava
+  na najmanju širinu u koju sadržaj staje. Kolona ne može biti uža od najšireg sadržaja. Širine
+  se pamte u pregledaču; dugme sa ikonicom kolona (u traci iznad liste ili u zaglavlju poslednje
+  kolone) vraća podrazumevane.
 - Akcije za svaku stavku su ikonice na kraju reda; opis se vidi kada se pokazivač zadrži na
   ikonici.
 - Brisanje uvek traži potvrdu.

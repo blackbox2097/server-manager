@@ -355,7 +355,7 @@ Grupe tabela:
 | Oblast | Tabele |
 |---|---|
 | Korisnici i pristup | `tenants`, `users`, `operator_tenants`, `user_sessions`, `ldap_configs` |
-| Serveri | `servers`, `ssh_keys`, `metrics`, `metrics_rollup`, `virtual_machines`, `docker_stack_monitoring`, `server_nics` |
+| Serveri (`/monitoring/{id}/history?minutes=` = raw + rollup za period, svedeno na ~300 tačaka u SQL-u; stari `?limit=` = poslednjih N merenja) | `servers`, `ssh_keys`, `metrics`, `metrics_rollup`, `virtual_machines`, `docker_stack_monitoring`, `server_nics` |
 | Mrežni uređaji | `network_devices`, `network_device_interfaces`, `network_device_interface_metrics`, `…_rollup` |
 | UPS | `ups_devices`, `ups_metrics`, `ups_metrics_rollup` |
 | NAS | `nas_devices`, `nas_metrics`, `nas_pool_metrics`, `nas_metrics_rollup`, `nas_pool_metrics_rollup` |

@@ -162,7 +162,7 @@ export default function Site() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <div className="flex items-center gap-3 min-w-0">
           <Link to="/infra" className="btn-ghost p-1.5" title="Sve lokacije"><ArrowLeft size={16} /></Link>
           <div className="min-w-0">

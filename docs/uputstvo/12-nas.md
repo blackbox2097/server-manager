@@ -131,8 +131,10 @@ U otvorenom redu NAS-a, ispod tabela, nalazi se sekcija **Istorija** sa izborom 
 - **Load** — samo kad ga izvor daje (TrueNAS, Synology).
 
 Za duže periode prikazuje se vrh u svakom vremenskom odsečku (najveća popunjenost, najviša
-temperatura), da se kratki skokovi ne izgube. Koliko unazad istorija ide zavisi od podešavanja
-čuvanja podataka za taj NAS (podrazumevano 72 h detaljno, pa zbirno 90 dana).
+temperatura), da se kratki skokovi ne izgube. Vremenska osa uvek pokriva ceo izabrani period —
+ako NAS nema toliko istorije, kriva počinje od prvog merenja, a levo ostaje prazno. Koliko unazad
+istorija ide zavisi od podešavanja čuvanja podataka za taj NAS (podrazumevano 72 h detaljno, pa
+zbirno 365 dana).
 
 ## NAS u racku
 

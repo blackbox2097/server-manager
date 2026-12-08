@@ -18,7 +18,7 @@ Mrežni uređaji → **Dodaj uređaj**.
 
 **Osnovno**
 - **Naziv**, **IP adresa**, Opis.
-- **Tip uređaja:** Ruter, Svič, Access Point, Ostalo.
+- **Tip uređaja:** Router, Switch, Access Point, Ostalo.
 - **Proizvođač**, **Model** (opciono) — za pregled; model se koristi i u rack modulu.
 - **Lokacija** (opciono) — uređaji u listi su grupisani po lokaciji.
 

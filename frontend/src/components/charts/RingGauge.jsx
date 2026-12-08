@@ -7,8 +7,8 @@
 import React, { useId } from 'react';
 
 const STATUS = {
-  ok:   ['#34d399', '#059669'],
-  warn: ['#fbbf24', '#d97706'],
+  ok:   ['#4ade80', '#16a34a'],   // GREEN_V1: kao green-400/600 u ostatku aplikacije
+  warn: ['#facc15', '#ca8a04'],
   bad:  ['#f87171', '#dc2626'],
 };
 export function ringStatus(v, inverse) {
@@ -17,10 +17,13 @@ export function ringStatus(v, inverse) {
   return v >= 90 ? 'bad' : v >= 75 ? 'warn' : 'ok';
 }
 
-export default function RingGauge({ value, label, sub, inverse = false, size = 96, stroke = 9 }) {
+// colors: [svetla, tamna] za stanje "u redu" -- npr. boja serije u grafikonu
+// (RINGS_COLOR_V1); upozorenje i kriticno uvek ostaju zuto/crveno
+export default function RingGauge({ value, label, sub, inverse = false, size = 96, stroke = 9, colors }) {
   const id = 'rg' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const v = value == null ? null : Math.max(0, Math.min(100, Number(value)));
-  const [c1, c2] = STATUS[ringStatus(v, inverse)];
+  const st = ringStatus(v, inverse);
+  const [c1, c2] = st === 'ok' && colors ? colors : STATUS[st];
   const r = (size - stroke) / 2 - 2, c = 2 * Math.PI * r, mid = size / 2;
   return (
     <div className="flex flex-col items-center text-xs text-gray-400">

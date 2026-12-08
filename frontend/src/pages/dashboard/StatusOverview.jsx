@@ -132,11 +132,11 @@ export default function StatusOverview() {
               <p className="section-title mb-2">{group.tenantName}</p>
               {isServers ? (
                 <div className="card p-0 overflow-hidden">
-                  <Table columns={serverColumns} rows={group.items} onRowClick={handleOpen} />
+                  <Table resizeKey="status-servers" columns={serverColumns} rows={group.items} onRowClick={handleOpen} />
                 </div>
               ) : (
                 <div className="card p-0 overflow-hidden">
-                  <Table columns={networkColumns} rows={group.items} onRowClick={handleOpen} />
+                  <Table resizeKey="status-network" columns={networkColumns} rows={group.items} onRowClick={handleOpen} />
                 </div>
               )}
             </div>

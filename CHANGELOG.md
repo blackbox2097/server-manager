@@ -17,8 +17,33 @@ napraviti git tag `vX.Y.Z`.
 - Liste mrežnih uređaja, UPS-a i NAS-a izgledaju kao lista servera (u kartici). Mrežni uređaji su
   grupisani po lokaciji u zasebne kartice sa naslovom, brojem uređaja i brojem problema; naslovi
   sekcija na listi servera i pregledu statusa su usklađeni (veći i svetliji).
-- Prstenovi za CPU/RAM/Disk izabranog servera (Monitoring) i za bateriju i opterećenje UPS-a.
-  Na Monitoring-u su prstenovi u kvadratnim karticama, a OS / uptime / mreža / procesi desno od njih.
+- Prstenovi za CPU/RAM/Disk izabranog servera (Monitoring), u bojama serija iz grafikona (žuto i
+  crveno na pragovima), u kvadratnim karticama; OS / uptime / mreža / procesi desno od njih.
+- Traka na vrhu stranica i kontrole u njoj (pretraga, filteri, izvoz) providne sa zamućenjem;
+  red sa detaljima (mrežni uređaji, UPS, NAS) glatko se razmotava i smotava.
+- Bedževi stanja i tipa (Proxmox, Hyper-V, ESXi, Docker…) u neon stilu; tačka kod Offline sporo trepće.
+- Širina kolona u svim listama (serveri, mrežni uređaji, UPS, NAS, Patching, VM-ovi, skripte,
+  zakazivanje, automatizacija, SSH ključevi, korisnici, tenanti, pregled statusa) podešava se ručno
+  (prevlačenje ivice zaglavlja; dupli klik = najmanja širina u koju sadržaj staje); kolona ne može
+  biti uža od najšireg sadržaja; širine se pamte u pregledaču, uz dugme za vraćanje podrazumevanih.
+  Preostali prostor uzima prazna kolona ispred akcija, pa prevlačenje ivice menja tačno tu kolonu.
+  Trake (CPU/RAM/Disk kod servera, opterećenje i baterija kod UPS-a, pool-ovi kod NAS-a) šire se
+  zajedno sa kolonom; CPU/RAM/Disk su podrazumevano široke 200 px.
+- Monitoring: svaki grafikon ima izbor perioda 30 min / 24 h / 72 h (ranije fiksno poslednjih 60
+  merenja); podaci iz detaljnih merenja i rollup-a, svedeni na ~300 tačaka.
+- Ispravka: prvo merenje posle restarta servisa (i posle reboot-a servera) upisivalo je brzinu
+  mreže 0, pa je grafikon pokazivao lažan pad na nulu -- sada se upisuje „nema podatka“ i linija
+  se spaja preko te tačke. Mali saobraćaj (ispod 10 KB/s) prikazuje se sa decimalama, i na osi
+  grafikona i u listama (ranije sve „0 KB/s“).
+- Ispravka: NAS grafikoni su za svaki period izgledali isto kad istorije ima manje od izabranog
+  perioda -- vremenska osa sada uvek pokriva ceo period.
+- Zelena (Online, trake, prstenovi) i žuta na trakama usklađene sa ostatkom aplikacije; traka
+  baterije kod UPS-a ima isti gradijent kao ostale trake.
+- Razmotavanje i smotavanje reda sa detaljima (mrežni uređaji, UPS, NAS) više ne gubi frejmove:
+  visina prati stvarni sadržaj, podaci koji stignu naknadno se prvo iscrtaju pa se red glatko
+  produži, a pri zatvaranju se sadržaj ne osvežava.
+- Mrežni uređaji: status je druga kolona (kao kod servera), naziv uzima preostali prostor, ostale ujednačene;
+  tipovi „Router“ i „Switch“. Patching: kolona „Zakazano“ (ranije „Automatika“).
 - Ispravka: nijanse `brand-300`/`400` nisu postojale u Tailwind konfiguraciji, pa ~38 linkova i
   oznaka nije imalo predviđenu indigo boju.
 

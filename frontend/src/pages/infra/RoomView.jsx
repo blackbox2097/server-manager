@@ -653,7 +653,7 @@ function portSummary(model) {
 
 const TYPE_BADGE = {
   pc: 'Računar', nvr: 'NVR',   // RACK_LOGICAL_V1
-  switch: 'Svič', router: 'Ruter', firewall: 'Firewall', ap: 'AP', patch_panel: 'Patch panel', fiber_panel: 'Optički panel',
+  switch: 'Switch', router: 'Router', firewall: 'Firewall', ap: 'AP', patch_panel: 'Patch panel', fiber_panel: 'Optički panel',
   ups: 'UPS', server: 'Server', nas: 'NAS', pdu: 'PDU', shelf: 'Polica', blank: 'Slepa ploča', cable_manager: 'Organizator', other: 'Uređaj',
 };
 const LINK_BADGE = { online: 'badge-green', offline: 'badge-red', warning: 'badge-yellow', on_battery: 'badge-orange', low_battery: 'badge-red' };
@@ -991,7 +991,7 @@ export default function RoomView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <div className="flex items-center gap-3 min-w-0">
           <Link to={`/infra/sites/${room.site_id}`} className="btn-ghost p-1.5" title={room.site_name}><ArrowLeft size={16} /></Link>
           <div className="min-w-0">

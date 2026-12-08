@@ -78,21 +78,25 @@ def _eval_thresholds(srv: dict, m: dict) -> tuple[bool, str | None]:
     return bool(reasons), (", ".join(reasons) or None)
 
 
-def _net_rate(server_id: str, rx_bytes: int, tx_bytes: int) -> tuple[float, float]:
-    """Vrati (rx_kbps, tx_kbps) na osnovu razlike od prethodnog poll-a."""
+def _net_rate(server_id: str, rx_bytes: int, tx_bytes: int) -> tuple[float | None, float | None]:
+    """Vrati (rx_kbps, tx_kbps) na osnovu razlike od prethodnog poll-a.
+    NET_NULL_V1: (None, None) kad brzina ne moze da se izracuna -- prvo merenje
+    posle restarta servisa (prethodna vrednost je samo u memoriji), brojac se
+    resetovao (reboot servera) ili nema proteklog vremena. Ranije je to bila 0,
+    pa je grafikon pokazivao lazan pad na nulu; NULL = rupa koju grafikon preskace."""
     now  = time.time()
     prev = _net_prev.get(server_id)
     _net_prev[server_id] = {"rx": rx_bytes, "tx": tx_bytes, "ts": now}
 
     if not prev:
-        return 0.0, 0.0
+        return None, None
 
     elapsed = now - prev["ts"]
-    if elapsed <= 0:
-        return 0.0, 0.0
+    if elapsed <= 0 or rx_bytes < prev["rx"] or tx_bytes < prev["tx"]:
+        return None, None
 
-    rx_delta = max(0, rx_bytes - prev["rx"])
-    tx_delta = max(0, tx_bytes - prev["tx"])
+    rx_delta = rx_bytes - prev["rx"]
+    tx_delta = tx_bytes - prev["tx"]
 
     rx_kbps = round((rx_delta / 1024) / elapsed, 2)
     tx_kbps = round((tx_delta / 1024) / elapsed, 2)
@@ -589,6 +593,26 @@ async def get_history(server_id: str, limit: int = 60) -> list:
            FROM metrics WHERE server_id=$1 ORDER BY collected_at DESC LIMIT $2""",
         server_id, min(limit, 1440))
     return [dict(r) for r in reversed(rows)]
+
+
+# MON_RANGE_V1: istorija za izabrani period (minuta) -- raw + rollup, svedeno na
+# najvise ~300 tacaka (prosek po vremenskom odsecku), za grafikone na Monitoring-u
+async def get_history_range(server_id: str, minutes: int, points: int = 300) -> list:
+    step = max(minutes * 60 / points, 1)
+    rows = await fetch(
+        """WITH src AS (
+             SELECT collected_at AS t, cpu_percent AS cpu, ram_percent AS ram, disk_percent AS disk,
+                    net_rx_kbps AS rx, net_tx_kbps AS tx
+               FROM metrics WHERE server_id=$1 AND collected_at > NOW() - make_interval(mins => $2)
+             UNION ALL
+             SELECT bucket_start, cpu_avg, ram_avg, disk_avg, net_rx_kbps_avg, net_tx_kbps_avg
+               FROM metrics_rollup WHERE server_id=$1 AND bucket_start > NOW() - make_interval(mins => $2))
+           SELECT to_timestamp(floor(extract(epoch FROM t) / $3::float8) * $3::float8) AS collected_at,
+                  AVG(cpu)::float8 AS cpu_percent, AVG(ram)::float8 AS ram_percent, AVG(disk)::float8 AS disk_percent,
+                  AVG(rx)::float8 AS net_rx_kbps, AVG(tx)::float8 AS net_tx_kbps
+             FROM src GROUP BY 1 ORDER BY 1""",
+        server_id, minutes, step)
+    return [dict(r) for r in rows]
 
 
 def start():

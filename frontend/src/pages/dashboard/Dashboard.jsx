@@ -71,7 +71,7 @@ function StatCard({ icon: Icon, label, value, color = 'text-gray-100', valueColo
 }
 
 const NET_TYPE_ORDER = ['router', 'switch', 'ap', 'other'];
-const NET_TYPE_CHIP_LABELS = { router: 'Ruter', switch: 'Svič', ap: 'Access Point', other: 'Ostalo' };
+const NET_TYPE_CHIP_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: 'Ostalo' };
 
 const STAT_ACCENTS = {
   sky:    { bar: 'bg-sky-500',    icon: 'text-sky-400' },
@@ -315,7 +315,7 @@ export default function Dashboard() {
     networkGroups[networkGroupIndex.get(p.tenant_id)].items.push(p);
   }
 
-  const DEVICE_TYPE_LABELS = { router: 'Ruter', switch: 'Svič', ap: 'Access Point', other: 'Uređaj' };
+  const DEVICE_TYPE_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: 'Uređaj' };
 
   return (
     <div className="space-y-6">

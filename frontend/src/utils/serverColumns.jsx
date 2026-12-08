@@ -100,9 +100,10 @@ export function getServerColumns({
         )}
       </div>
     )},
-    { key: 'cpu',    label: 'CPU',       sortValue: s => s.cpu_percent, render: s => <MetricCell value={s.cpu_percent}  label="CPU"  /> },
-    { key: 'ram',    label: 'RAM',       sortValue: s => s.ram_percent, render: s => <MetricCell value={s.ram_percent}  label="RAM"  /> },
-    { key: 'disk',   label: 'Disk',      sortValue: s => s.disk_percent, render: s => <DiskCell value={s.disk_percent} disks={s.disks} /> },
+    // COLRESIZE_V4: stretch -- trake se sire sa kolonom
+    { key: 'cpu',    stretch: true, label: 'CPU',       sortValue: s => s.cpu_percent, render: s => <MetricCell value={s.cpu_percent}  label="CPU"  /> },
+    { key: 'ram',    stretch: true, label: 'RAM',       sortValue: s => s.ram_percent, render: s => <MetricCell value={s.ram_percent}  label="RAM"  /> },
+    { key: 'disk',   stretch: true, label: 'Disk',      sortValue: s => s.disk_percent, render: s => <DiskCell value={s.disk_percent} disks={s.disks} /> },
     { key: 'uptime', label: 'Uptime',    sortValue: s => s.uptime_seconds, render: s => <span className="text-xs text-gray-500">{formatUptime(s.uptime_seconds)}</span> },
     { key: 'net',    label: 'Mreza',     sortable: false, render: s => (
       <div className="text-xs text-gray-500 space-y-0.5">

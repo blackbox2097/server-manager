@@ -1,6 +1,6 @@
 // src/pages/dashboard/Monitoring.jsx
 import React, { useState, useEffect } from 'react';
-import AreaHistory, { CHART_COLORS } from '../../components/charts/AreaHistory';   // CHARTS_V1
+import AreaHistory, { CHART_COLORS, CHART_COLOR_PAIRS, RangePicker } from '../../components/charts/AreaHistory';   // CHARTS_V1
 import RingGauge from '../../components/charts/RingGauge';   // RINGS_V1
 import { RefreshCw } from 'lucide-react';
 import api from '../../services/api';
@@ -19,13 +19,61 @@ const NET_SERIES = [
   { key: 'tx', label: 'Upload',   color: CHART_COLORS[4], fill: false },
 ];
 
+// MON_RANGE_V1: svaki grafikon ima svoj izbor perioda (gornji desni ugao); osa X
+// uvek pokriva ceo period. 72 h = koliko se cuvaju detaljna merenja (posle toga rollup)
+const MON_RANGES = [[30, '30 min'], [24 * 60, '24 h'], [72 * 60, '72 h']];
+const toPoint = m => ({
+  t:    new Date(m.collected_at).getTime(),
+  cpu:  m.cpu_percent  == null ? null : Math.round(m.cpu_percent),
+  ram:  m.ram_percent  == null ? null : Math.round(m.ram_percent),
+  disk: m.disk_percent == null ? null : Math.round(m.disk_percent),
+  rx:   m.net_rx_kbps == null ? null : Number(m.net_rx_kbps),   // NET_NULL_V1: null = rupa (preskace se)
+  tx:   m.net_tx_kbps == null ? null : Number(m.net_tx_kbps),
+});
+// NET_AXIS_V1: oznake ose -- ispod 10 KB/s sa decimalama (ranije sve "0 KB/s" kod malog saobracaja)
+const netTick = v => v === 0 ? '0 KB/s'
+  : v < 1 ? `${v.toFixed(2)} KB/s` : v < 10 ? `${v.toFixed(1)} KB/s`
+  : v < 1024 ? `${Math.round(v)} KB/s` : `${(v / 1024).toFixed(1)} MB/s`;
+
+function ServerHistoryCard({ tenantId, serverId, title, refreshKey, children }) {
+  const [minutes, setMinutes] = useState(30);
+  const [state, setState] = useState(null);   // { minutes, at, data } -- poslednje ucitano
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.get(`/tenants/${tenantId}/monitoring/${serverId}/history`, { params: { minutes } })
+      .then(r => alive && setState({ sid: serverId, minutes, at: Date.now(), data: r.data.map(toPoint) }))
+      .catch(() => {});
+    load();
+    // 30 min: osvezavanje svakog minuta; duzi periodi: na 5 minuta
+    const t = setInterval(load, minutes <= 30 ? 60000 : 300000);
+    return () => { alive = false; clearInterval(t); };
+  }, [tenantId, serverId, minutes, refreshKey]);
+  const busy = state && state.minutes !== minutes;
+  const range = state && [state.at - state.minutes * 60000, state.at];
+  return (
+    <div className="card">
+      <div className="flex items-center justify-between mb-2 gap-2">
+        <p className="text-xs font-medium text-gray-500">{title}</p>
+        <RangePicker value={minutes} options={MON_RANGES} onChange={setMinutes} busy={busy} />
+      </div>
+      <div className={`transition-opacity ${busy ? 'opacity-60' : ''}`}>
+        {/* drugi server: stari grafikon se ne prikazuje dok ne stignu njegovi podaci */}
+        {!state || state.sid !== serverId
+          ? <div className="flex items-center justify-center" style={{ height: 200 }}><Spinner size={16} /></div>
+          : state.data.length > 1 ? children(state.data, range)
+          : <div className="text-xs text-gray-600 py-10 text-center">Nema podataka za izabrani period</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function Monitoring() {
   const { activeTenant, accessToken } = useAuthStore();
   const tenantId = activeTenant?.id;
 
   const [servers,  setServers]   = useState([]);
   const [selected, setSelected]  = useState(null);
-  const [history,  setHistory]   = useState([]);
+  const [histKey,  setHistKey]   = useState(0);   // MON_RANGE_V1: posle rucnog polla grafikoni se osveze
   const [loading,  setLoading]   = useState(true);
   const [polling,  setPolling]   = useState(null);
   const [procModalServer, setProcModalServer] = useState(null);
@@ -37,17 +85,6 @@ export default function Monitoring() {
     if (!selected && data.length) setSelected(data[0].id);
   };
 
-  const fetchHistory = async (serverId) => {
-    const { data } = await api.get(`/tenants/${tenantId}/monitoring/${serverId}/history?limit=60`);
-    setHistory(data.map(m => ({
-      t:    new Date(m.collected_at).toLocaleTimeString('sr', { hour: '2-digit', minute: '2-digit' }),
-      cpu:  Math.round(m.cpu_percent  || 0),
-      ram:  Math.round(m.ram_percent  || 0),
-      disk: Math.round(m.disk_percent || 0),
-      rx:   Number(m.net_rx_kbps) || 0,
-      tx:   Number(m.net_tx_kbps) || 0,
-    })));
-  };
 
   useEffect(() => {
     fetchLatest();
@@ -71,16 +108,13 @@ export default function Monitoring() {
     return unsub;
   }, [tenantId, accessToken]);
 
-  useEffect(() => {
-    if (selected) fetchHistory(selected);
-  }, [selected]);
 
   const handlePoll = async (serverId) => {
     setPolling(serverId);
     try {
       await api.post(`/tenants/${tenantId}/monitoring/${serverId}/poll`);
       await fetchLatest();
-      await fetchHistory(serverId);
+      setHistKey(k => k + 1);
     } finally { setPolling(null); }
   };
 
@@ -123,9 +157,10 @@ export default function Monitoring() {
             <>
               {/* Stat kartice: kvadrati sa prstenovima + info desno -- MON_COMPACT_V1 */}
               <div className="grid grid-cols-3 sm:grid-cols-[repeat(3,8.5rem)_minmax(0,1fr)] gap-3">
-                {[['CPU', selServer.cpu_percent], ['RAM', selServer.ram_percent], ['Disk', selServer.disk_percent]].map(([l, v]) => (
+                {[['CPU', selServer.cpu_percent], ['RAM', selServer.ram_percent], ['Disk', selServer.disk_percent]].map(([l, v], i) => (
                   <div key={l} className="card !p-2 aspect-square flex items-center justify-center">
-                    <RingGauge value={v} label={l} size={84} stroke={8} />
+                    {/* RINGS_COLOR_V1: boja kao serija u grafikonu, zuto/crveno na pragovima */}
+                    <RingGauge value={v} label={l} size={84} stroke={8} colors={CHART_COLOR_PAIRS[i]} />
                   </div>
                 ))}
                 <div className="card col-span-3 sm:col-span-1 flex flex-col justify-center gap-1.5 text-xs">
@@ -178,23 +213,23 @@ export default function Monitoring() {
               )}
 
               {/* Grafik CPU/RAM/Disk -- CHARTS_V1 */}
-              {history.length > 1 && (
-                <div className="card">
-                  <p className="text-xs font-medium text-gray-500 mb-2">Istorija metrika — {selServer.name}</p>
-                  <AreaHistory data={history} series={METRIC_SERIES} height={200}
+              <ServerHistoryCard tenantId={tenantId} serverId={selServer.id} refreshKey={histKey}
+                title={`Istorija metrika — ${selServer.name}`}>
+                {(data, range) => (
+                  <AreaHistory data={data} range={range} series={METRIC_SERIES} height={200}
                     yDomain={[0, 100]} yTicks={[0, 25, 50, 75, 100]} yFormat={v => `${v}%`} valueFormat={v => `${v}%`} />
-                </div>
-              )}
+                )}
+              </ServerHistoryCard>
 
               {/* Grafik mrezni saobracaj -- CHARTS_V1 */}
-              {history.length > 1 && (
-                <div className="card">
-                  <p className="text-xs font-medium text-gray-500 mb-2">Mrežni saobraćaj — {selServer.name}</p>
-                  <AreaHistory data={history} series={NET_SERIES} height={170}
-                    yFormat={v => v < 1024 ? `${Math.round(v)} KB/s` : `${(v / 1024).toFixed(1)} MB/s`}
+              <ServerHistoryCard tenantId={tenantId} serverId={selServer.id} refreshKey={histKey}
+                title={`Mrežni saobraćaj — ${selServer.name}`}>
+                {(data, range) => (
+                  <AreaHistory data={data} range={range} series={NET_SERIES} height={170}
+                    yFormat={netTick} yWidth={64}
                     valueFormat={v => formatNetSpeed(v)} />
-                </div>
-              )}
+                )}
+              </ServerHistoryCard>
             </>
           )}
         </div>

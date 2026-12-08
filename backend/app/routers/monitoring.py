@@ -5,7 +5,7 @@ from app.config import get_settings
 from app.database import fetchrow, fetch
 from app.services.auth import get_current_user, check_tenant_perm
 from app.services.ws_manager import ws_manager
-from app.services.monitor import get_latest, get_history, poll_single
+from app.services.monitor import get_latest, get_history, get_history_range, poll_single
 
 router = APIRouter(tags=["monitoring"])
 
@@ -46,10 +46,13 @@ async def monitoring(tid: str, user=Depends(get_current_user)):
 
 @router.get("/api/tenants/{tid}/monitoring/{sid}/history")
 async def history(tid: str, sid: str, limit: int = Query(60, ge=1, le=1440),
+                  minutes: int | None = Query(None, ge=5, le=90 * 24 * 60),
                   user=Depends(get_current_user)):
     await check_tenant_perm(tid, user)
     row = await fetchrow("SELECT id FROM servers WHERE id=$1 AND tenant_id=$2 AND active=true", sid, tid)
     if not row: raise HTTPException(404, "Server nije pronadjen")
+    if minutes:   # MON_RANGE_V1: period (30 min / 24 h / 72 h), raw + rollup
+        return await get_history_range(sid, minutes)
     return await get_history(sid, limit)
 
 

@@ -210,19 +210,19 @@ export default function Automation() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex items-center justify-between sticky top-0 z-10 py-2 page-bar">
         <div>
           <h1 className="text-lg font-semibold text-gray-100">Automatizacija</h1>
           <p className="text-sm text-gray-500">{(q || triggerFilter) ? `${filteredRules.length} od ${rules.length}` : rules.length} pravila u {activeTenant?.name}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-48 flex-shrink-0" value={triggerFilter} onChange={e => setTriggerFilter(e.target.value)}>
+          <Select className="input py-1.5 text-sm w-48 flex-shrink-0 glass" value={triggerFilter} onChange={e => setTriggerFilter(e.target.value)}>
             <option value="">Svi triggeri</option>
             {Object.entries(TRIGGER_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           {tab === 'rules' && canManage && (
@@ -260,6 +260,7 @@ export default function Automation() {
           ) : (
             <div className="card p-0 overflow-hidden">
               <Table
+                resizeKey="automation-rules"
                 columns={[
                   { key: 'name', label: 'Naziv', render: r => (
                     <div>
@@ -323,6 +324,7 @@ export default function Automation() {
         ) : (
           <div className="card p-0 overflow-hidden">
             <Table
+              resizeKey="automation-runs"
               columns={[
                 { key: 'rule', label: 'Pravilo', render: h => (
                   <div>

@@ -712,7 +712,7 @@ export default function Servers() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex items-center justify-between sticky top-0 z-10 py-2 page-bar">
         <div>
           <h1 className="text-lg font-semibold text-gray-100">Serveri</h1>
           <p className="text-sm text-gray-500">
@@ -720,7 +720,7 @@ export default function Servers() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-32 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-32 flex-shrink-0 glass" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -732,11 +732,11 @@ export default function Servers() {
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           {servers.length > 0 && (
-            <button className="btn-secondary flex-shrink-0" onClick={handleExport} title="Izvezi u CSV">
+            <button className="btn-secondary flex-shrink-0 glass" onClick={handleExport} title="Izvezi u CSV">
               <Download size={16} />
             </button>
           )}
@@ -765,7 +765,7 @@ export default function Servers() {
             <div>
               <p className="section-title mb-2">Hipervizori</p>
               <div className="card p-0 overflow-hidden">
-                <Table columns={hypervisorColumns} rows={filteredHypervisors} />
+                <Table resizeKey="servers-hv" columns={hypervisorColumns} rows={filteredHypervisors} />
               </div>
             </div>
           )}
@@ -773,7 +773,7 @@ export default function Servers() {
             <div>
               <p className="section-title mb-2">Docker hostovi</p>
               <div className="card p-0 overflow-hidden">
-                <Table columns={columns} rows={filteredDockerHosts} />
+                <Table resizeKey="servers-docker" columns={columns} rows={filteredDockerHosts} />
               </div>
             </div>
           )}
@@ -783,7 +783,7 @@ export default function Servers() {
                 <p className="section-title mb-2">Serveri</p>
               )}
               <div className="card p-0 overflow-hidden">
-                <Table columns={regularColumns} rows={filteredRegularServers} />
+                <Table resizeKey="servers" columns={regularColumns} rows={filteredRegularServers} />
               </div>
             </div>
           )}

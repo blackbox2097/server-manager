@@ -10,8 +10,8 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import RingGauge from '../../components/charts/RingGauge';   // RINGS_V1
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, Select } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, Select, useClosing, ExpandPanel,
+  useColumnWidths, ResizeTh, ColumnsResetButton, COL_SPACER } from '../../components/ui';
 
 export const UPS_STATUS = {
   online:      { cls: 'badge-green',  label: 'Online' },
@@ -26,7 +26,7 @@ export function UpsStatusBadge({ status }) {
   const { cls, label } = UPS_STATUS[status] || UPS_STATUS.unknown;
   return (
     <span className={cls}>
-      <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
+      <span className={`w-1.5 h-1.5 rounded-full bg-current inline-block mr-1 badge-dot ${['offline', 'low_battery'].includes(status) ? 'badge-dot-blink' : ''}`} />
       {label}
     </span>
   );
@@ -48,15 +48,10 @@ function fmtRuntime(sec) {
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}min` : `${m} min`;
 }
 
-// Isti izgled kao MeterBar (meter-bar/meter-fill), ali OBRNUTE boje:
-// kod baterije je visoka vrednost dobra, niska losa.
+// MeterBar (isti gradijent), ali OBRNUTE boje: kod baterije je visoka vrednost
+// dobra, niska losa (GREEN_V1)
 function BatteryBar({ value }) {
-  const color = value < 20 ? 'bg-red-500' : value < 50 ? 'bg-yellow-500' : 'bg-green-500';
-  return (
-    <div className="meter-bar">
-      <div className={`meter-fill ${color}`} style={{ width: `${Math.max(0, Math.min(100, value || 0))}%` }} />
-    </div>
-  );
+  return <MeterBar value={Math.max(0, value || 0)} status={value < 20 ? 'bad' : value < 50 ? 'warn' : 'ok'} />;
 }
 
 const SOURCE_DEFAULTS = {
@@ -374,7 +369,13 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
   );
 }, () => true);
 
-function UpsDetails({ tenantId, upsId, u }) {
+// COLRESIZE_V2/V3: podrazumevane sirine; ostatak uzima prazna kolona ispred akcija
+const UPS_COL_ORDER = ['expand', 'name', 'source', 'status', 'load', 'battery', 'bvolt', 'runtime', 'io', 'temp', 'model', COL_SPACER, 'actions'];
+const UPS_COL_WIDTHS = { expand: 28, name: 340, source: 150, status: 160, load: 120, battery: 120,
+  bvolt: 85, runtime: 110, io: 120, temp: 65, model: 220, actions: 100 };
+
+// EXPAND_V3: memo -- osvezavanje liste ne crta ponovo otvorene detalje
+const UpsDetails = memo(function UpsDetails({ tenantId, upsId }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -385,16 +386,8 @@ function UpsDetails({ tenantId, upsId, u }) {
   let vars = {};
   try { vars = data.raw_vars_json ? JSON.parse(data.raw_vars_json) : {}; } catch {}
   const keys = Object.keys(vars).sort();
-  const bat = num(u?.battery_charge), load = num(u?.load_percent);
   return (
-    <div className="space-y-3">
-      {(bat !== null || load !== null) && (   /* RINGS_V1: baterija (niska = crveno) i opterecenje */
-        <div className="flex gap-8">
-          <RingGauge value={bat} label="Baterija" inverse
-            sub={u?.battery_runtime_sec ? `autonomija ${fmtRuntime(u.battery_runtime_sec)}` : null} />
-          <RingGauge value={load} label="Opterećenje" />
-        </div>
-      )}
+    <div className="space-y-3">   {/* prstenovi uklonjeni (8.12.2026) -- iste vrednosti su vec u redu tabele */}
       {data.last_error && <div className="text-xs text-yellow-400">Poslednja poruka: {data.last_error}</div>}
       {keys.length === 0 ? (
         <div className="text-xs text-gray-500 py-2">Nema podataka — UPS još nije uspešno poll-ovan</div>
@@ -410,7 +403,7 @@ function UpsDetails({ tenantId, upsId, u }) {
       )}
     </div>
   );
-}
+});
 
 export default function UpsDevices() {
   const { activeTenant, hasPerm } = useAuthStore();
@@ -427,6 +420,7 @@ export default function UpsDevices() {
   const [testing, setTesting] = useState(null);
   const [openingEdit, setOpeningEdit] = useState(null);
   const [expanded, setExpanded] = useState(null);
+  const [closing, closeRow] = useClosing();   // EXPAND_V2
   const upsRef = React.useRef(null);
 
   const fetchItems = useCallback(async () => {
@@ -484,19 +478,18 @@ export default function UpsDevices() {
     .filter(u => !statusFilter || u.status === statusFilter),
   [items, q, statusFilter]);
 
+  // COLRESIZE_V2/V3: rucno podesavanje kolona
+  const colw = useColumnWidths('ups', UPS_COL_WIDTHS, { filler: COL_SPACER, fixed: ['expand', 'actions'], deps: [filtered, expanded, closing] });
   if (loading) return <Spinner />;
 
-  const TH = ({ children }) => (
-    <th className="text-left py-2.5 px-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{children}</th>
-  );
-  const COLS = 12;
+  const COLS = 13;   // + prazna kolona (COLRESIZE_V3)
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center sticky top-0 z-10 bg-gray-950 py-2 border-b border-gray-800/50">
+      <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <h1 className="text-xl font-semibold">UPS</h1>
         <div className="flex items-center gap-2">
-          <Select className="input py-1.5 text-sm w-40 flex-shrink-0" value={statusFilter} onChange={e => setSearchParams(prev => {
+          <Select className="input py-1.5 text-sm w-40 flex-shrink-0 glass" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
@@ -506,9 +499,10 @@ export default function UpsDevices() {
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
+          <ColumnsResetButton colw={colw} />
           {canManage && (
             <button className="btn btn-primary flex-shrink-0 whitespace-nowrap" onClick={openAdd}>
               <Plus size={16} /> Dodaj UPS
@@ -524,53 +518,46 @@ export default function UpsDevices() {
       ) : filtered.length === 0 ? (
         <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan UPS ne odgovara izabranom filteru'} />
       ) : (
-        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">   {/* LISTS_CARD_V1 */}
-          <table className="w-full text-sm table-fixed min-w-[1575px]">
+        <div className="card p-0 overflow-hidden"><div className="overflow-x-auto" ref={colw.rootRef}>   {/* LISTS_CARD_V1 */}
+          <table className="w-full text-sm table-fixed" style={{ minWidth: colw.tableMinWidth }}>
             <colgroup>
-              <col style={{ width: 28 }} />   {/* chevron */}
-              <col style={{ width: 340 }} />  {/* Naziv */}
-              <col style={{ width: 150 }} />  {/* Izvor */}
-              <col style={{ width: 160 }} />  {/* Status */}
-              <col style={{ width: 120 }} />  {/* Opterecenje */}
-              <col style={{ width: 120 }} />  {/* Baterija */}
-              <col style={{ width: 85 }} />   {/* Napon bat. */}
-              <col style={{ width: 110 }} />  {/* Autonomija */}
-              <col style={{ width: 120 }} />  {/* Ulaz / Izlaz */}
-              <col style={{ width: 65 }} />   {/* Temp. */}
-              <col />                         {/* Model -- ostatak prostora */}
-              <col style={{ width: 100 }} />  {/* akcije */}
+              {UPS_COL_ORDER.map(k => <col key={k} style={{ width: colw.width(k) }} />)}
             </colgroup>
             <thead>
               <tr className="border-b border-gray-800">
-                <TH></TH><TH>Naziv</TH><TH>Izvor</TH><TH>Status</TH><TH>Opterećenje</TH>
-                <TH>Baterija</TH><TH>Napon bat.</TH><TH><span title="Procena rada na bateriji pri trenutnom opterećenju">Autonomija</span></TH><TH>Ulaz / Izlaz</TH><TH>Temp.</TH><TH>Model</TH><TH></TH>
+                <ResizeTh colw={colw} k="expand" /><ResizeTh colw={colw} k="name">Naziv</ResizeTh><ResizeTh colw={colw} k="source">Izvor</ResizeTh><ResizeTh colw={colw} k="status">Status</ResizeTh><ResizeTh colw={colw} k="load">Opterećenje</ResizeTh>
+                <ResizeTh colw={colw} k="battery">Baterija</ResizeTh><ResizeTh colw={colw} k="bvolt">Napon bat.</ResizeTh><ResizeTh colw={colw} k="runtime"><span title="Procena rada na bateriji pri trenutnom opterećenju">Autonomija</span></ResizeTh><ResizeTh colw={colw} k="io">Ulaz / Izlaz</ResizeTh><ResizeTh colw={colw} k="temp">Temp.</ResizeTh><ResizeTh colw={colw} k="model">Model</ResizeTh><th /><ResizeTh colw={colw} k="actions" />
               </tr>
             </thead>
             <tbody>
               {filtered.map(u => {
                 const isOpen = expanded === u.id;
+                const isClosing = closing.has(u.id);
+                const toggleRow = () => isOpen
+                  ? (!isClosing && closeRow(u.id, () => setExpanded(e => (e === u.id ? null : e))))
+                  : setExpanded(u.id);
                 const load = num(u.load_percent);
                 return (
                   <React.Fragment key={u.id}>
                     <tr className="border-b border-gray-800/50 cursor-pointer hover:bg-gray-800/50 transition-colors"
-                        onClick={() => setExpanded(isOpen ? null : u.id)}>
+                        onClick={toggleRow}>
                       <td className="py-2.5 pl-3 text-gray-500 w-6">
-                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        {isOpen && !isClosing ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="text-gray-200 font-medium truncate" title={u.name}>{u.name}</div>
+                        <div className="text-gray-200 font-medium truncate" title={u.name}><span data-cw="name" className="inline-block w-max">{u.name}</span></div>
                         {(u.location || u.description) && (
                           <div className="text-xs text-gray-500 truncate" title={[u.location, u.description].filter(Boolean).join(' · ')}>{[u.location, u.description].filter(Boolean).join(' · ')}</div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-gray-400 text-xs">
+                      <td className="py-2.5 px-3 text-gray-400 text-xs"><div data-cw="source" className="w-max">
                         <div className="truncate" title={`${u.host}:${u.port}`}>{u.host}:{u.port}</div>
                         <div className="text-gray-600 truncate" title={u.device_name}>{u.source === 'snmp'
                           ? `SNMP · ${u.snmp_version || 'v2c'}`
                           : `${UPS_SOURCE_LABEL[u.source] || 'NUT'} · ${u.device_name}`}</div>
-                      </td>
+                      </div></td>
                       <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        <div data-cw="status" className="flex items-center gap-1.5 w-max">
                           <UpsStatusBadge status={u.status} />
                           {u.replace_battery && <span className="badge-orange">Zameni bateriju</span>}
                         </div>
@@ -580,7 +567,7 @@ export default function UpsDevices() {
                       </td>
                       <td className="py-2.5 px-3">
                         {load === null ? <span className="text-gray-600">—</span> : (
-                          <div className="w-24">
+                          <div data-cw-fill="load" className="min-w-[96px]">   {/* COLRESIZE_V4: siri se sa kolonom */}
                             <div className="flex justify-between text-xs text-gray-500 mb-1"><span></span><span>{Math.round(load)}%</span></div>
                             <MeterBar value={load} />
                           </div>
@@ -588,23 +575,24 @@ export default function UpsDevices() {
                       </td>
                       <td className="py-2.5 px-3">
                         {num(u.battery_charge) === null ? <span className="text-gray-600">—</span> : (
-                          <div className="w-24">
+                          <div data-cw-fill="battery" className="min-w-[96px]">
                             <div className="flex justify-between text-xs text-gray-500 mb-1"><span></span><span>{Math.round(num(u.battery_charge))}%</span></div>
                             <BatteryBar value={num(u.battery_charge)} />
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-gray-300 whitespace-nowrap">{fmt(u.battery_voltage, ' V', num(u.battery_voltage) !== null && num(u.battery_voltage) < 10 ? 2 : 1)}</td>
-                      <td className="py-2.5 px-3 text-gray-300">{fmtRuntime(u.battery_runtime_sec)}</td>
-                      <td className="py-2.5 px-3 text-gray-300 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-gray-300 whitespace-nowrap"><div data-cw="bvolt" className="w-max">{fmt(u.battery_voltage, ' V', num(u.battery_voltage) !== null && num(u.battery_voltage) < 10 ? 2 : 1)}</div></td>
+                      <td className="py-2.5 px-3 text-gray-300"><div data-cw="runtime" className="w-max">{fmtRuntime(u.battery_runtime_sec)}</div></td>
+                      <td className="py-2.5 px-3 text-gray-300 whitespace-nowrap"><div data-cw="io" className="w-max">
                         {fmt(u.input_voltage, '')} / {fmt(u.output_voltage, ' V')}
-                      </td>
-                      <td className="py-2.5 px-3 text-gray-300">{fmt(u.temperature, '°C', 1)}</td>
+                      </div></td>
+                      <td className="py-2.5 px-3 text-gray-300"><div data-cw="temp" className="w-max">{fmt(u.temperature, '°C', 1)}</div></td>
                       <td className="py-2.5 px-3 text-xs text-gray-400 truncate" title={[u.manufacturer, u.model].filter(Boolean).join(' ')}>
                         {[u.manufacturer, u.model].filter(Boolean).join(' ') || '—'}
                       </td>
+                      <td />
                       <td className="py-2.5 px-3" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center gap-1 justify-end">
+                        <div data-cw="actions" className="flex items-center gap-1 w-max ml-auto">
                           <button className="btn-ghost p-1.5" title="Osveži odmah" onClick={() => handleTest(u)} disabled={testing === u.id}>
                             {testing === u.id ? <Spinner size={14} /> : <RefreshCw size={14} />}
                           </button>
@@ -624,8 +612,8 @@ export default function UpsDevices() {
                     {isOpen && (
                       <tr className="border-b border-gray-800/50 bg-gray-900/40">
                         <td></td>
-                        <td colSpan={COLS - 1} className="py-3 px-3">
-                          <UpsDetails tenantId={tenantId} upsId={u.id} u={u} />
+                        <td colSpan={COLS - 1} className="px-3">
+                          <ExpandPanel closing={isClosing} className="py-3"><UpsDetails tenantId={tenantId} upsId={u.id} /></ExpandPanel>
                         </td>
                       </tr>
                     )}
