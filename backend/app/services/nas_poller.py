@@ -46,6 +46,40 @@ _in_flight: set[str] = set()
 _hyst: dict[str, set] = {}
 
 
+# NAS_CONTRACT_V1 (8.12.2026): ugovor adaptera -- svako polje uvek postoji
+# (None = izvor ne daje podatak), da prikaz ne zavisi od izvora. 'health'
+# ('ok'/'warning'/'problem') je NAMERNO van podrazumevanih: kad ga izvor ne
+# postavi, evaluate() primenjuje ZFS pravila (TrueNAS).
+IDENTITY_FIELDS = {
+    "version": None, "hostname": None, "model": None, "cpu_model": None, "cores": None,
+    "physmem": None, "serial": None, "cpu_temp": None, "sys_temp": None,
+    "update_available": None,              # True / False / None = izvor ne kaze
+}
+POOL_FIELDS = {
+    "name": None, "kind": "pool",          # pool / volumen / RAID grupa ...
+    "boot": False, "status": None, "layout": None, "size": None, "allocated": None,
+    "capacity_pct": None,
+    "assigned": False,                     # ceo prostor dodeljen volumenima (popunjenost se ne racuna)
+    "scrub": None, "bad_vdevs": [],
+}
+DISK_FIELDS = {
+    "name": None, "model": None, "serial": None, "size": None, "type": None, "slot": None,
+    "pool": None, "role": None, "status": None, "status_text": None,
+    "read_errors": None, "write_errors": None, "checksum_errors": None, "bad_sectors": None,
+    "error_text": None,                    # greske kako ih izvor opisuje; None -> R/W/C ili "—"
+    "temperature": None,
+}
+
+
+def conform(r: dict) -> dict:
+    """Dopunjuje rezultat adaptera svim poljima ugovora (postojece vrednosti ostaju)."""
+    r["identity"] = {**IDENTITY_FIELDS, **(r.get("identity") or {})}
+    r["pools"] = [{**POOL_FIELDS, **p} for p in (r.get("pools") or [])]
+    r["disks"] = [{**DISK_FIELDS, **d} for d in (r.get("disks") or [])]
+    r.setdefault("metrics", {}); r.setdefault("alerts", []); r.setdefault("warnings", [])
+    return r
+
+
 def _adapters() -> dict:
     from app.services import truenas, synology, qnap
     return {"truenas": truenas.fetch, "synology": synology.fetch, "qnap": qnap.fetch}   # NAS_QNAP_V1
@@ -207,7 +241,7 @@ async def _poll_and_save(nas: dict):
         adapter = _adapters().get(source)
         if adapter is None:
             raise ValueError(f"Nepoznat izvor: {source}")
-        r = await adapter(nas)
+        r = conform(await adapter(nas))   # NAS_CONTRACT_V1
     except Exception as e:
         err = (str(e) or type(e).__name__)[:500]   # neki izuzeci nemaju poruku
         logger.warning(f"NAS poll ({source}) neuspeo za {nas.get('name', uid)}: {err}")

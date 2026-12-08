@@ -77,9 +77,15 @@ Kolone: Naziv, Izvor (adresa i verzija), Status (uz razlog i oznaku **Pool** kad
 pool-om), Pool-ovi (stanje i popunjenost), Diskovi (broj, najviša temperatura, broj diskova sa
 problemom), Load / uptime.
 
-Klik na NAS otvara detalje: sistem (verzija, ploča, CPU, RAM, uptime), tabelu pool-ova (stanje,
-raspored, veličina, popunjenost, poslednji scrub), tabelu diskova (model, serijski broj, pool,
-stanje, greške čitanja/pisanja/checksum, temperatura) i aktivne alarme sa NAS-a.
+Klik na NAS otvara detalje, isti za sve izvore. Podatak koji izvor ne daje prikazuje se kao „—“:
+- **sistem:** Verzija, Model, Hostname, Serijski, CPU, RAM, Uptime, Temp. CPU, Temp. sistema,
+  Ažuriranje (dostupno / nema);
+- **Skladište:** Naziv, Vrsta (pool, volumen, RAID grupa), Stanje, Raspored, Veličina, Zauzeto,
+  Popunjenost, Poslednji scrub — za pool ili RAID grupu koja je cela dodeljena volumenima piše
+  „dodeljen volumenima“;
+- **Diskovi:** Disk, Model, Serijski, Veličina, Pripadnost (pool ili uloga, npr. hot spare),
+  Stanje, Greške (onako kako ih izvor daje: R/W/C, loši sektori…), Temperatura;
+- aktivni alarmi sa NAS-a.
 
 Popunjenost pool-a je sirova, kao `zpool list` (uključuje prostor za paritet), pa je veća od
 iskorišćenog prostora koji TrueNAS prikazuje po dataset-ovima.

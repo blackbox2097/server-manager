@@ -298,45 +298,52 @@ const NasForm = memo(function NasForm({ nasRef, tenantId, defaults, onSave, onCl
 }, () => true);
 
 function NasDetails({ n, defaults }) {
+  // NAS_CONTRACT_V1: prikaz ne zavisi od izvora -- ista polja i kolone za sve,
+  // a ono sto izvor ne daje prikazuje se kao "—"
   const pools = n.pools || [], disks = n.disks || [], alerts = (n.alerts || []).filter(a => !a.dismissed);
   const info = n.info || {};
-  const isSyno = SNMP_SOURCES.has(n.source);   // SYNO_UI_V1 (+ QNAP): storage pool / RAID bez popunjenosti, bez kolone scrub
-  const isPoolRow = p => p.kind === 'pool' || p.kind === 'RAID';
   const tempThr = n.warn_disk_temp_c ?? defaults.warnDiskTempC;
   const TH = ({ children, r }) => <th className={`py-1.5 px-2 font-medium text-gray-500 ${r ? 'text-right' : 'text-left'}`}>{children}</th>;
+  const dash = <span className="text-gray-600">—</span>;
+  const val = (v, mono) => (v === null || v === undefined || v === '') ? dash
+    : <span className={`text-gray-200${mono ? ' font-mono' : ''}`}>{v}</span>;
+  const deg = v => (v === null || v === undefined) ? null : `${v} °C`;
+  const upd = info.update_available === true ? <span className="badge-blue">dostupno</span>
+    : info.update_available === false ? <span className="text-gray-200">nema</span> : dash;
+  const sys = [
+    ['Verzija', val(n.version)], ['Model', val(n.model)], ['Hostname', val(n.hostname)],
+    ['Serijski', val(info.serial, true)],
+    ['CPU', val(n.cpu_model ? `${n.cpu_model}${n.cores ? ` (${n.cores} jezgra)` : ''}` : null)],
+    ['RAM', val(n.physmem ? fmtBytes(n.physmem) : null)], ['Uptime', val(n.uptime_sec ? formatUptime(n.uptime_sec) : null)],
+    ['Temp. CPU', val(deg(info.cpu_temp))], ['Temp. sistema', val(deg(info.sys_temp))], ['Ažuriranje', upd],
+  ];
+  const errText = d => d.error_text
+    || (d.read_errors != null ? `R/W/C ${d.read_errors || 0}/${d.write_errors || 0}/${d.checksum_errors || 0}` : null);
   return (
     <div className="space-y-4 text-xs">
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-gray-400">
-        {n.version && <span>Verzija: <span className="text-gray-200">{n.version}</span></span>}
-        {n.hostname && <span>Hostname: <span className="text-gray-200">{n.hostname}</span></span>}
-        {n.model && <span>{isSyno ? 'Model' : 'Ploča'}: <span className="text-gray-200">{n.model}</span></span>}
-        {n.cpu_model && <span>CPU: <span className="text-gray-200">{n.cpu_model}{n.cores ? ` (${n.cores} jezgra)` : ''}</span></span>}
-        {n.physmem && <span>RAM: <span className="text-gray-200">{fmtBytes(n.physmem)}</span></span>}
-        {n.uptime_sec && <span>Uptime: <span className="text-gray-200">{formatUptime(n.uptime_sec)}</span></span>}
-        {info.serial && <span>Serijski: <span className="text-gray-200 font-mono">{info.serial}</span></span>}
-        {info.cpu_temp != null && <span>Temp. CPU: <span className="text-gray-200">{info.cpu_temp} °C</span></span>}
-        {info.sys_temp != null && <span>Temp. sistema: <span className="text-gray-200">{info.sys_temp} °C</span></span>}
-        {info.update_available && <span className="badge-blue">Dostupno ažuriranje</span>}
+        {sys.map(([k, v]) => <span key={k}>{k}: {v}</span>)}
       </div>
       {n.status !== 'online' && n.last_error && <div className="text-yellow-400">Razlog: {n.last_error}</div>}
 
       <div>
-        <p className="text-gray-400 font-medium mb-1">Pool-ovi</p>
+        <p className="text-gray-400 font-medium mb-1">Skladište</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>{n.source === 'synology' ? 'Volumen / pool' : n.source === 'qnap' ? 'Volumen / RAID' : 'Pool'}</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH>{!isSyno && <TH>Poslednji scrub</TH>}</tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>Naziv</TH><TH>Vrsta</TH><TH>Stanje</TH><TH>Raspored</TH><TH r>Veličina</TH><TH r>Zauzeto</TH><TH>Popunjenost</TH><TH>Poslednji scrub</TH></tr></thead>
           <tbody>
             {pools.map(p => (
-              <tr key={p.name} className="border-b border-gray-800/30">
-                <td className="py-1.5 px-2 text-gray-200">{p.kind === 'RAID' && <span className="text-gray-500">RAID </span>}{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
+              <tr key={`${p.kind}:${p.name}`} className="border-b border-gray-800/30">
+                <td className="py-1.5 px-2 text-gray-200">{p.name}{p.boot && <span className="text-gray-500"> (boot)</span>}</td>
+                <td className="py-1.5 px-2 text-gray-400">{p.kind || 'pool'}</td>
                 <td className="py-1.5 px-2"><span className={healthBadge(p)}>{p.status || '?'}</span></td>
-                <td className="py-1.5 px-2 text-gray-400">{p.layout || '—'}</td>
+                <td className="py-1.5 px-2 text-gray-400">{p.layout || dash}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(p.size)}</td>
-                <td className="py-1.5 px-2 text-right text-gray-300">{isSyno && isPoolRow(p) ? '—' : fmtBytes(p.allocated)}</td>
+                <td className="py-1.5 px-2 text-right text-gray-300">{p.assigned ? dash : fmtBytes(p.allocated)}</td>
                 <td className="py-1.5 px-2 w-40">{p.capacity_pct != null ? (
                   <div className="flex items-center gap-2"><div className="w-24"><MeterBar value={p.capacity_pct} /></div>{Math.round(p.capacity_pct)}%</div>)
-                  : isSyno && isPoolRow(p) ? <span className="text-gray-500">dodeljen volumenima</span> : '—'}</td>
-                {!isSyno && <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : '—'}
-                  {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>}
+                  : p.assigned ? <span className="text-gray-500">dodeljen volumenima</span> : dash}</td>
+                <td className="py-1.5 px-2 text-gray-400">{p.scrub?.end ? new Date(p.scrub.end).toLocaleDateString('sr-RS') : dash}
+                  {p.scrub?.errors ? <span className="text-red-400"> · {p.scrub.errors} grešaka</span> : ''}</td>
               </tr>
             ))}
           </tbody>
@@ -346,20 +353,20 @@ function NasDetails({ n, defaults }) {
       <div>
         <p className="text-gray-400 font-medium mb-1">Diskovi</p>
         <table className="w-full">
-          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>{isSyno ? 'Uloga' : 'Pool'}</TH><TH>Stanje</TH><TH r>{isSyno ? 'Greške' : 'Greške R/W/C'}</TH><TH r>Temp.</TH></tr></thead>
+          <thead><tr className="border-b border-gray-800"><TH>Disk</TH><TH>Model</TH><TH>Serijski</TH><TH r>Veličina</TH><TH>Pripadnost</TH><TH>Stanje</TH><TH r>Greške</TH><TH r>Temp.</TH></tr></thead>
           <tbody>
             {disks.map(d => (
               <tr key={d.name} className="border-b border-gray-800/30">
                 <td className="py-1.5 px-2 text-gray-200 font-mono">{d.name}{d.slot != null && <span className="text-gray-500 font-sans"> · slot {d.slot}</span>}</td>
-                <td className="py-1.5 px-2 text-gray-400">{d.model || '—'}<span className="text-gray-600"> {d.type}</span></td>
-                <td className="py-1.5 px-2 text-gray-500 font-mono">{d.serial || '—'}</td>
+                <td className="py-1.5 px-2 text-gray-400">{d.model || dash}{d.type && <span className="text-gray-600"> {d.type}</span>}</td>
+                <td className="py-1.5 px-2 text-gray-500 font-mono">{d.serial || dash}</td>
                 <td className="py-1.5 px-2 text-right text-gray-300">{fmtBytes(d.size)}</td>
-                <td className="py-1.5 px-2 text-gray-400">{d.pool || d.role || <span className="text-gray-600">—</span>}</td>
-                <td className="py-1.5 px-2">{d.status ? <span className={healthBadge(d)} title={d.status_text || ''}>{d.status}</span> : <span className="text-gray-600">—</span>}
+                <td className="py-1.5 px-2 text-gray-400">{d.pool || d.role || dash}</td>
+                <td className="py-1.5 px-2">{d.status ? <span className={healthBadge(d)} title={d.status_text || ''}>{d.status}</span> : dash}
                   {d.health && d.health !== 'ok' && d.status_text && <div className="text-gray-500 mt-0.5">{d.status_text}</div>}</td>
-                <td className={`py-1.5 px-2 text-right ${diskErrors(d) ? 'text-red-400' : 'text-gray-500'}`}>{d.error_text || `${d.read_errors || 0}/${d.write_errors || 0}/${d.checksum_errors || 0}`}</td>
+                <td className={`py-1.5 px-2 text-right ${diskErrors(d) ? 'text-red-400' : 'text-gray-500'}`}>{errText(d) || dash}</td>
                 <td className={`py-1.5 px-2 text-right ${tempThr && d.temperature >= tempThr ? 'text-yellow-400' : 'text-gray-300'}`}>
-                  {d.temperature != null ? `${Math.round(d.temperature)} °C` : '—'}</td>
+                  {d.temperature != null ? `${Math.round(d.temperature)} °C` : dash}</td>
               </tr>
             ))}
           </tbody>

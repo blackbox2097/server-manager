@@ -30,6 +30,8 @@ napraviti git tag `vX.Y.Z`.
   temperatura, serijski broj, global spare, ekstenzije), ventilatori, napajanja, temperature CPU-a
   i sistema, verzija firmvera i oznaka dostupnog ažuriranja. Stariji QTS (4.2.x) se čita iz osnovnog
   NAS-MIB-a (volumeni, diskovi, temperature, uptime).
+- Detalji NAS-a isti za sve izvore: ista polja sistema i iste kolone tabela Skladište i Diskovi;
+  podatak koji izvor ne daje prikazuje se kao „—“.
 - NAS u racku: povezivanje NAS-a iz nadzora sa stavkom u racku (kao UPS); stavka bez sopstvene
   veze (npr. ekstenzija diskova) preuzima status lampicu glavne stavke preko „Povezano sa“.
 

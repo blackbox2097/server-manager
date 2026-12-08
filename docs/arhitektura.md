@@ -215,6 +215,11 @@ kao `snmp.py`).
   `dismissed` ni `one_shot`). Pragovi: `nas_warn_pool_pct` / `nas_warn_disk_temp_c` u `config.py`,
   po NAS-u `warn_pool_pct` / `warn_disk_temp_c` (NULL = globalni, 0 = ne prati). Histereza u
   memoriji (temperatura 2 °C, popunjenost 1 %).
+- Ugovor adaptera (`NAS_CONTRACT_V1`): `IDENTITY_FIELDS`, `POOL_FIELDS`, `DISK_FIELDS` u
+  `nas_poller.py`; `conform()` posle svakog `fetch()` dopuni sva polja (`None` = izvor ne daje
+  podatak), pa UI prikazuje iste kolone za sve izvore. `health` je namerno van podrazumevanih (bez
+  njega važe ZFS pravila); `assigned` označava pool/RAID ceo dodeljen volumenima (bez popunjenosti);
+  `update_available` je tri-stanje (True / False / None).
 - `synology.py` (`NAS_SYNO_V1`) čita SNMP (deljeni `SnmpEngine` i `_build_auth`; kolone
   `snmp_version`, `community_enc`, `v3_*` u `nas_devices`): skalari SYNOLOGY-SYSTEM-MIB
   (`6574.1`), `hrSystemUptime` (`sysUpTime` je uptime snmpd-a), UCD load i RAM; kolone tabela

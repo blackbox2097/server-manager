@@ -244,8 +244,8 @@ def normalize_legacy(sc: dict, tb: dict) -> dict:
             "status": (smart or HD_STATUS.get(st, "")).upper() or None,
             "status_text": f"{HD_STATUS.get(st, st)}, SMART {smart or '?'}",
             "health": health,
-            "read_errors": 0, "write_errors": 0, "checksum_errors": 0,
-            "bad_sectors": 0, "retries": 0, "error_text": "—", "remain_life": None,
+            "read_errors": None, "write_errors": None, "checksum_errors": None,
+            "bad_sectors": None, "error_text": None, "remain_life": None,
             "temperature": float(temp) if temp and temp > 0 else None,
         })
     warnings = []
@@ -261,7 +261,7 @@ def normalize_legacy(sc: dict, tb: dict) -> dict:
             "model": f"QNAP {model}" if model else None,
             "cpu_model": None, "cores": None, "physmem": None, "serial": None,
             "sys_temp": _int(sc.get("lgSysTemp")), "cpu_temp": cpu_t,
-            "update_available": False, "update_text": None, "legacy": True,
+            "update_available": None, "update_text": None, "legacy": True,   # stari QTS ne kaze
         },
         "metrics": {"load1": None, "load5": None, "load15": None,
                     "uptime_sec": up // 100 if isinstance(up, int) else None},
@@ -279,7 +279,7 @@ def normalize(sc: dict, tb: dict) -> dict:
         size = _int(r.get("capacity"))
         level = str(r.get("level") or "").strip()
         pools.append({
-            "name": f"grupa {r.get('id') or r['idx']}", "kind": "RAID", "boot": False,
+            "name": str(r.get('id') or r['idx']), "kind": "RAID grupa", "assigned": True,   # NAS_CONTRACT_V1 "boot": False,
             "status": str(r.get("status") or "?"), "health": _classify(r.get("status"), RAID_PROBLEM),
             "layout": (f"RAID {level}" if level and level[0].isdigit() else level),
             "size": size if size and size > 0 else None, "allocated": None,
@@ -324,9 +324,9 @@ def normalize(sc: dict, tb: dict) -> dict:
             "status": (summary or "").upper() or None,
             "status_text": f"SMART {SMART.get(smart, smart)}" if smart is not None else summary,
             "health": health,
-            "read_errors": 0, "write_errors": 0, "checksum_errors": 0,
-            "bad_sectors": 0, "retries": 0, "error_text": "—",
-            "remain_life": None,
+            # QNAP ne daje brojace gresaka -> None (prikaz "—")
+            "read_errors": None, "write_errors": None, "checksum_errors": None,
+            "bad_sectors": None, "error_text": None, "remain_life": None,
             "temperature": float(temp) if temp and temp > 0 else None,
         })
 
@@ -360,7 +360,7 @@ def normalize(sc: dict, tb: dict) -> dict:
             "serial": str(sc.get("serial") or (main or {}).get("serial") or "").strip() or None,
             "sys_temp": _int(sc.get("sysTemp")) if _int(sc.get("sysTemp")) else _int((main or {}).get("temp")),
             "cpu_temp": cpu_t,
-            "update_available": sc.get("upgrade") == 1,
+            "update_available": (sc["upgrade"] == 1) if isinstance(sc.get("upgrade"), int) else None,
             "update_text": "dostupno" if sc.get("upgrade") == 1 else None,
             "total_mem_raw": mem,
         },

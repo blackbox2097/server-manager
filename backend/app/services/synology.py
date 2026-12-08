@@ -133,6 +133,7 @@ def normalize(sc: dict, dk: dict, rd: dict) -> dict:
         hs = rd.get("hotspare", {}).get(idx)
         pools.append({
             "name": name, "kind": "volumen" if is_volume else "pool", "boot": False,
+            "assigned": not is_volume,     # NAS_CONTRACT_V1
             "status": RAID_STATUS.get(st, f"Nepoznato ({st})"), "health": health,
             "layout": (f"{hs} hot spare" if hs else "") if not is_volume else "",
             "size": size, "allocated": used,

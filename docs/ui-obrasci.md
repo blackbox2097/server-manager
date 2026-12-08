@@ -118,6 +118,10 @@ Svaka lista ima isti raspored:
   nema pravo da izvrši se ne prikazuju.
 - Mrežni uređaji koriste definicije kolona, ali ne i generički `Table`, jer imaju red koji se
   otvara sa grupisanim interfejsima.
+- **Više izvora podataka, isti prikaz** (npr. NAS: TrueNAS, Synology, QNAP): kolone i polja se ne
+  menjaju po izvoru. Izvor koji nema podatak ostavlja polje prazno (`—`, `text-gray-600`); razlike u
+  značenju idu u podatke (npr. kolona „Vrsta“, „Pripadnost“), ne u naslove kolona. Backend za to
+  ima ugovor polja (`NAS_CONTRACT_V1` u `nas_poller.py`).
 
 ## 6. Forme
 
