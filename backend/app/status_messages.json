@@ -1,0 +1,706 @@
+{
+ "_opis": "I18N_V1: tekstovi stanja i upozorenja koje backend upisuje (last_error, razlog u logu, mejl). Kljuc je tekst kako ga kod pravi (srpski); vrednost [srpski sa kvacicama ili null = isti, engleski]. Patterns: [regex nad celim segmentom, srpski sablon, engleski sablon]; {0} = grupa, {w0} = grupa prevedena kroz words, {t0} = grupa prevedena celim katalogom. Koriste ga backend (app/services/i18n.py) i frontend (utils/msgText.js, ucitava se pri build-u).",
+ "exact": {
+  "neocekivan izlaz /proc citanja": [
+   "Neočekivan izlaz čitanja /proc",
+   "Unexpected output when reading /proc"
+  ],
+  "prazan izlaz": [
+   null,
+   "empty output"
+  ],
+  "Ne mogu otvoriti WinRM shell": [
+   null,
+   "Cannot open a WinRM shell"
+  ],
+  "Ne mogu dobiti CommandId": [
+   null,
+   "Cannot get the CommandId"
+  ],
+  "Na bateriji": [
+   null,
+   "On battery"
+  ],
+  "PRAZNA BATERIJA": [
+   null,
+   "BATTERY EMPTY"
+  ],
+  "Bypass rezim": [
+   "Bypass režim",
+   "Bypass mode"
+  ],
+  "Zameni bateriju": [
+   null,
+   "Replace battery"
+  ],
+  "Preopterecenje": [
+   "Preopterećenje",
+   "Overload"
+  ],
+  "Baterija neispravna": [
+   null,
+   "Battery faulty"
+  ],
+  "Slaba baterija": [
+   null,
+   "Low battery"
+  ],
+  "Baterija ispraznjena": [
+   "Baterija ispražnjena",
+   "Battery depleted"
+  ],
+  "Temperatura van opsega": [
+   null,
+   "Temperature out of range"
+  ],
+  "Problem na ulazu": [
+   null,
+   "Input problem"
+  ],
+  "Problem na izlazu": [
+   null,
+   "Output problem"
+  ],
+  "Bypass van opsega": [
+   null,
+   "Bypass out of range"
+  ],
+  "Izlaz iskljucen": [
+   "Izlaz isključen",
+   "Output off"
+  ],
+  "UPS iskljucen": [
+   "UPS isključen",
+   "UPS off"
+  ],
+  "Punjac neispravan": [
+   "Punjač neispravan",
+   "Charger faulty"
+  ],
+  "UPS izlaz iskljucen": [
+   "UPS izlaz isključen",
+   "UPS output off"
+  ],
+  "UPS sistem iskljucen": [
+   "UPS sistem isključen",
+   "UPS system off"
+  ],
+  "Ventilator neispravan": [
+   null,
+   "Fan faulty"
+  ],
+  "Osigurac pregoreo": [
+   "Osigurač pregoreo",
+   "Fuse blown"
+  ],
+  "Opsti kvar": [
+   "Opšti kvar",
+   "General fault"
+  ],
+  "Dijagnostika neuspesna": [
+   "Dijagnostika neuspešna",
+   "Diagnostics failed"
+  ],
+  "Komunikacija izgubljena": [
+   null,
+   "Communication lost"
+  ],
+  "Ceka se napajanje": [
+   "Čeka se napajanje",
+   "Awaiting power"
+  ],
+  "Gasenje u toku": [
+   "Gašenje u toku",
+   "Shutdown in progress"
+  ],
+  "Gasenje uskoro": [
+   "Gašenje uskoro",
+   "Shutdown imminent"
+  ],
+  "Test u toku": [
+   null,
+   "Test in progress"
+  ],
+  "ViewPower ne vraca rezim rada (UPS nije povezan ili pogresan portName)": [
+   "ViewPower ne vraća režim rada (UPS nije povezan ili pogrešan portName)",
+   "ViewPower does not return the operating mode (UPS not connected or wrong portName)"
+  ],
+  "Odgovor nema workInfo (pogresan portName?)": [
+   "Odgovor nema workInfo (pogrešan portName?)",
+   "The response has no workInfo (wrong portName?)"
+  ],
+  "Odgovor nije JSON (druga verzija ViewPower-a ili zahteva prijavu?)": [
+   null,
+   "The response is not JSON (a different ViewPower version, or a login is required?)"
+  ],
+  "Neocekivan format odgovora": [
+   "Neočekivan format odgovora",
+   "Unexpected response format"
+  ],
+  "Uredjaj odgovara na SNMP, ali ne izlaze UPS-MIB (1.3.6.1.2.1.33)": [
+   "Uređaj odgovara na SNMP, ali ne izlaže UPS-MIB (1.3.6.1.2.1.33)",
+   "The device responds to SNMP but does not expose UPS-MIB (1.3.6.1.2.1.33)"
+  ],
+  "MikroTik vraca sve nule za UPS (prelazno stanje ili UPS nije povezan)": [
+   "MikroTik vraća sve nule za UPS (prelazno stanje ili UPS nije povezan)",
+   "MikroTik returns all zeros for the UPS (transient state or the UPS is not connected)"
+  ],
+  "Konekcija prekinuta usred liste": [
+   null,
+   "The connection was interrupted in the middle of the list"
+  ],
+  "Pool-ovi i diskovi ponovo ispravni": [
+   null,
+   "Pools and disks are OK again"
+  ],
+  "sistem: Failed": [
+   null,
+   "system: Failed"
+  ],
+  "napajanje: Failed": [
+   null,
+   "power supply: Failed"
+  ],
+  "sistemski ventilator: Failed": [
+   null,
+   "system fan: Failed"
+  ],
+  "CPU ventilator: Failed": [
+   null,
+   "CPU fan: Failed"
+  ],
+  "napajanje: Fail": [
+   null,
+   "power supply: Fail"
+  ],
+  "API kljuc nije podesen": [
+   "API ključ nije podešen",
+   "The API key is not set"
+  ],
+  "API kljuc odbijen (401)": [
+   "API ključ odbijen (401)",
+   "The API key was rejected (401)"
+  ],
+  "Uređaj odgovara na SNMP, ali ne izlaže Synology MIB (1.3.6.1.4.1.6574) -- nije Synology?": [
+   null,
+   "The device responds to SNMP but does not expose the Synology MIB (1.3.6.1.4.1.6574) -- not a Synology?"
+  ],
+  "Uređaj odgovara na SNMP, ali ne izlaže QNAP MIB (1.3.6.1.4.1.55062 / 24681) -- nije QNAP?": [
+   null,
+   "The device responds to SNMP but does not expose the QNAP MIB (1.3.6.1.4.1.55062 / 24681) -- not a QNAP?"
+  ],
+  "Sačuvani API ključ ne može da se dešifruje (promenjen ENCRYPTION_KEY?) -- unesi ključ ponovo": [
+   null,
+   "The saved API key cannot be decrypted (ENCRYPTION_KEY changed?) -- enter the key again"
+  ],
+  "Radio je drugi package manager": [
+   null,
+   "Another package manager was running"
+  ],
+  "Server Manager ceka do 10 minuta pre pocetka. Ako se ponavlja, ukljuci 'Pauziraj automatske updatere'. apt/dpkg se nikad ne ubija -- to je ono sto kvari bazu paketa.": [
+   "Server Manager čeka do 10 minuta pre početka. Ako se ponavlja, uključi 'Pauziraj automatske updatere'. apt/dpkg se nikad ne ubija -- to je ono što kvari bazu paketa.",
+   "Server Manager waits up to 10 minutes before starting. If it repeats, turn on 'Pause automatic updaters'. apt/dpkg is never killed -- that is what breaks the package database."
+  ],
+  "Pokreni ponovo za par minuta ili ukljuci 'Pauziraj automatske updatere'.": [
+   "Pokreni ponovo za par minuta ili uključi 'Pauziraj automatske updatere'.",
+   "Run again in a few minutes or turn on 'Pause automatic updaters'."
+  ],
+  "dpkg je ostao u prekinutom stanju": [
+   null,
+   "dpkg was left in an interrupted state"
+  ],
+  "Server Manager automatski pokusava 'dpkg --configure -a'. Ako i dalje ne prolazi, pokreni to na serveru i procitaj prvu gresku.": [
+   "Server Manager automatski pokušava 'dpkg --configure -a'. Ako i dalje ne prolazi, pokreni to na serveru i pročitaj prvu grešku.",
+   "Server Manager tries 'dpkg --configure -a' automatically. If it still fails, run it on the server and read the first error."
+  ],
+  "Procitaj linije iznad greske u konzoli; skripta obicno kaze sta nije mogla. Popravi to na serveru, pa 'dpkg --configure -a' i ponovo azuriranje.": [
+   "Pročitaj linije iznad greške u konzoli; skripta obično kaže šta nije mogla. Popravi to na serveru, pa 'dpkg --configure -a' i ponovo ažuriranje.",
+   "Read the lines above the error in the console; the script usually says what it could not do. Fix that on the server, then run 'dpkg --configure -a' and update again."
+  ],
+  "Serveru je ponestalo prostora na disku": [
+   null,
+   "The server ran out of disk space"
+  ],
+  "Oslobodi prostor (apt-get clean, stari kerneli, prosiri disk) i pokreni ponovo.": [
+   "Oslobodi prostor (apt-get clean, stari kerneli, proširi disk) i pokreni ponovo.",
+   "Free up space (apt-get clean, old kernels, extend the disk) and run again."
+  ],
+  "Repozitorijum ne moze da se verifikuje": [
+   "Repozitorijum ne može da se verifikuje",
+   "The repository cannot be verified"
+  ],
+  "Nedostaje kljuc za potpis, repozitorijum vise nije podrzan ili je pogresno vreme na serveru ('not valid yet'). Prvo proveri datum i vreme.": [
+   "Nedostaje ključ za potpis, repozitorijum više nije podržan ili je pogrešno vreme na serveru ('not valid yet'). Prvo proveri datum i vreme.",
+   "The signing key is missing, the repository is no longer supported, or the server time is wrong ('not valid yet'). Check the date and time first."
+  ],
+  "Server ne moze da dodje do izvora azuriranja": [
+   "Server ne može da dođe do izvora ažuriranja",
+   "The server cannot reach the update source"
+  ],
+  "Proveri DNS, gateway/firewall i proxy na serveru (za Windows i WSUS adresu), pa pokreni ponovo.": [
+   null,
+   "Check DNS, the gateway/firewall and the proxy on the server (for Windows also the WSUS address), then run again."
+  ],
+  "Paketi su u pokvarenom ili zadrzanom stanju": [
+   "Paketi su u pokvarenom ili zadržanom stanju",
+   "Packages are in a broken or held state"
+  ],
+  "Na serveru pokreni 'apt-get -f install' i procitaj sta kaze; ukloni ili otpusti paket na koji se zali.": [
+   "Na serveru pokreni 'apt-get -f install' i pročitaj šta kaže; ukloni ili otpusti paket na koji se žali.",
+   "Run 'apt-get -f install' on the server and read what it says; remove or unhold the package it complains about."
+  ],
+  "Windows Update je odbio pristup (0x80070005)": [
+   null,
+   "Windows Update denied access (0x80070005)"
+  ],
+  "Instalacija ide kroz scheduled task pod SYSTEM-om; proveri da SSH korisnik sme da pravi zakazane zadatke (clan Administrators).": [
+   "Instalacija ide kroz scheduled task pod SYSTEM-om; proveri da SSH korisnik sme da pravi zakazane zadatke (član Administrators).",
+   "The installation runs through a scheduled task as SYSTEM; check that the SSH user may create scheduled tasks (member of Administrators)."
+  ],
+  "Windows Update nije uspeo da instalira azuriranje": [
+   "Windows Update nije uspeo da instalira ažuriranje",
+   "Windows Update failed to install the update"
+  ],
+  "Na serveru: 'DISM /Online /Cleanup-Image /RestoreHealth' pa 'sfc /scannow', zatim pokreni ponovo.": [
+   null,
+   "On the server: 'DISM /Online /Cleanup-Image /RestoreHealth', then 'sfc /scannow', then run again."
+  ],
+  "Isteklo je vreme": [
+   null,
+   "Timed out"
+  ],
+  "Server mozda jos radi -- proveri ga pre nego sto pokrenes novo azuriranje.": [
+   "Server možda još radi -- proveri ga pre nego što pokreneš novo ažuriranje.",
+   "The server may still be working -- check it before starting a new update."
+  ],
+  "Drugi package manager nije zavrsio": [
+   "Drugi package manager nije završio",
+   "Another package manager did not finish"
+  ],
+  "Sacekaj da zavrsi (ili proveri zasto je zaglavljen) i pokreni ponovo. apt/dpkg se nikad ne ubija.": [
+   "Sačekaj da završi (ili proveri zašto je zaglavljen) i pokreni ponovo. apt/dpkg se nikad ne ubija.",
+   "Wait for it to finish (or check why it is stuck) and run again. apt/dpkg is never killed."
+  ],
+  "Izgubljena veza sa serverom tokom azuriranja": [
+   "Izgubljena veza sa serverom tokom ažuriranja",
+   "Connection to the server was lost during the update"
+  ],
+  "Azuriranje traje predugo": [
+   "Ažuriranje traje predugo",
+   "The update is taking too long"
+  ],
+  "Azuriranje i dalje traje posle maksimalnog vremena": [
+   "Ažuriranje i dalje traje posle maksimalnog vremena",
+   "The update is still running after the maximum time"
+  ],
+  "Mozda i dalje radi na serveru -- proveri pre novog pokretanja.": [
+   "Možda i dalje radi na serveru -- proveri pre novog pokretanja.",
+   "It may still be running on the server -- check before starting again."
+  ],
+  "Provera nije uspela (vidi izlaz)": [
+   null,
+   "The check failed (see the output)"
+  ],
+  "Provera prekinuta restartom aplikacije -- pokreni ponovo": [
+   null,
+   "The check was interrupted by an application restart -- run again"
+  ],
+  "Aplikacija je restartovana pre slanja komande za restart": [
+   null,
+   "The application was restarted before the restart command was sent"
+  ],
+  "Aplikacija je restartovana pre pokretanja azuriranja na serveru": [
+   "Aplikacija je restartovana pre pokretanja ažuriranja na serveru",
+   "The application was restarted before the update started on the server"
+  ],
+  "Za patching treba root pristup: SSH korisnik root ili sudo lozinka u formi servera": [
+   null,
+   "Patching needs root access: the SSH user root or a sudo password in the server form"
+  ],
+  "Nepodrzan OS (podrzani: Debian/Ubuntu, RHEL/Fedora, Alpine, Windows)": [
+   "Nepodržan OS (podržani: Debian/Ubuntu, RHEL/Fedora, Alpine, Windows)",
+   "Unsupported OS (supported: Debian/Ubuntu, RHEL/Fedora, Alpine, Windows)"
+  ],
+  "Server vise ne postoji": [
+   "Server više ne postoji",
+   "The server no longer exists"
+  ],
+  "boot ID nije procitan": [
+   "Boot ID nije pročitan",
+   "The boot ID was not read"
+  ],
+  "neispravan odgovor": [
+   "Neispravan odgovor",
+   "Invalid response"
+  ],
+  "isteklo trajanje pre nego što je došao red na server": [
+   null,
+   "the duration expired before the server's turn came"
+  ],
+  "na serveru je već trajala provera, ažuriranje ili restart": [
+   null,
+   "a check, an update or a restart was already running on the server"
+  ],
+  "OS ne označava bezbednosna ažuriranja": [
+   null,
+   "the OS does not mark security updates"
+  ],
+  "nema bezbednosnih": [
+   null,
+   "no security updates"
+  ],
+  "trajanje ističe": [
+   null,
+   "the duration is running out"
+  ],
+  "stanje se promenilo pre primene": [
+   null,
+   "the state changed before applying"
+  ],
+  "ažuriranje nije uspelo": [
+   null,
+   "the update failed"
+  ],
+  "treba restart": [
+   null,
+   "restart needed"
+  ],
+  "treba restart (čeka superadmina)": [
+   null,
+   "restart needed (waiting for a superadmin)"
+  ],
+  "trajanje je isteklo": [
+   null,
+   "the duration expired"
+  ],
+  "trajanje nepoznato": [
+   null,
+   "duration unknown"
+  ]
+ },
+ "words": {
+  "nepoznato": [
+   null,
+   "unknown"
+  ],
+  "normalna": [
+   null,
+   "normal"
+  ],
+  "slaba": [
+   null,
+   "low"
+  ],
+  "ispraznjena": [
+   "ispražnjena",
+   "depleted"
+  ]
+ },
+ "patterns": [
+  [
+   "CPU (\\d+)% \\(prag (\\d+)%\\)",
+   "CPU {0}% (prag {1}%)",
+   "CPU {0}% (threshold {1}%)"
+  ],
+  [
+   "RAM (\\d+)% \\(prag (\\d+)%\\)",
+   "RAM {0}% (prag {1}%)",
+   "RAM {0}% (threshold {1}%)"
+  ],
+  [
+   "Disk (\\d+)% \\(prag (\\d+)%\\)",
+   "Disk {0}% (prag {1}%)",
+   "Disk {0}% (threshold {1}%)"
+  ],
+  [
+   "Disk (.+) (\\d+)% \\(prag (\\d+)%\\)",
+   "Disk {0} {1}% (prag {2}%)",
+   "Disk {0} {1}% (threshold {2}%)"
+  ],
+  [
+   "Watchdog timeout \\((\\d+)s\\) -- poll nije zavrsen na vreme",
+   "Watchdog timeout ({0}s) -- poll nije završen na vreme",
+   "Watchdog timeout ({0}s) -- the poll did not finish in time"
+  ],
+  [
+   "Komanda nije vratila exit status u (\\d+)s",
+   "Komanda nije vratila exit status u {0}s",
+   "The command did not return an exit status within {0}s"
+  ],
+  [
+   "Windows metrike neuspesne \\((.+)\\)",
+   "Windows metrike neuspešne ({0})",
+   "Windows metrics failed ({0})"
+  ],
+  [
+   "Greške na portovima: (.+)",
+   "Greške na portovima: {0}",
+   "Port errors: {0}"
+  ],
+  [
+   "Odbačeni paketi: (.+)",
+   "Odbačeni paketi: {0}",
+   "Discarded packets: {0}"
+  ],
+  [
+   "Alarm (\\d+)",
+   "Alarm {0}",
+   "Alarm {0}"
+  ],
+  [
+   "Izvor izlaza: (.+)",
+   "Izvor izlaza: {0}",
+   "Output source: {0}"
+  ],
+  [
+   "Baterija: (.+)",
+   "Baterija: {w0}",
+   "Battery: {w0}"
+  ],
+  [
+   "Kvar \\((.+)\\)",
+   "Kvar ({0})",
+   "Fault ({0})"
+  ],
+  [
+   "Kvar: (.+)",
+   "Kvar: {0}",
+   "Fault: {0}"
+  ],
+  [
+   "Bypass rezim \\((.+)\\)",
+   "Bypass režim ({0})",
+   "Bypass mode ({0})"
+  ],
+  [
+   "Nepoznat rezim rada: (.+)",
+   "Nepoznat režim rada: {0}",
+   "Unknown operating mode: {0}"
+  ],
+  [
+   "Nepoznat ups\\.status: (.+)",
+   "Nepoznat ups.status: {0}",
+   "Unknown ups.status: {0}"
+  ],
+  [
+   "Neocekivan odgovor: (.+)",
+   "Neočekivan odgovor: {0}",
+   "Unexpected response: {0}"
+  ],
+  [
+   "Konekcija neuspesna: (.+)",
+   "Konekcija neuspešna: {0}",
+   "Connection failed: {0}"
+  ],
+  [
+   "(.+?): popunjen (\\d+)% \\(prag (\\d+)%\\)",
+   "{0}: popunjen {1}% (prag {2}%)",
+   "{0}: {1}% full (threshold {2}%)"
+  ],
+  [
+   "pool (.+): scrub našao (\\d+) grešaka",
+   "pool {0}: scrub našao {1} grešaka",
+   "pool {0}: scrub found {1} errors"
+  ],
+  [
+   "disk (.+): greške R/W/C (.+)",
+   "disk {0}: greške R/W/C {1}",
+   "disk {0}: R/W/C errors {1}"
+  ],
+  [
+   "disk (.+): (\\d+) loših sektora",
+   "disk {0}: {1} loših sektora",
+   "disk {0}: {1} bad sectors"
+  ],
+  [
+   "disk (.+): (\\d+) °C \\(prag (\\d+) °C\\)",
+   "disk {0}: {1} °C (prag {2} °C)",
+   "disk {0}: {1} °C (threshold {2} °C)"
+  ],
+  [
+   "CPU: (\\d+) °C \\(prag (\\d+) °C\\)",
+   "CPU: {0} °C (prag {1} °C)",
+   "CPU: {0} °C (threshold {1} °C)"
+  ],
+  [
+   "ventilator (.+): Fail",
+   "ventilator {0}: Fail",
+   "fan {0}: Fail"
+  ],
+  [
+   "napajanje (.+): Fail",
+   "napajanje {0}: Fail",
+   "power supply {0}: Fail"
+  ],
+  [
+   "(.+): Expanding \\(SHR, nedovršeno\\)",
+   "{0}: Expanding (SHR, nedovršeno)",
+   "{0}: Expanding (SHR, unfinished)"
+  ],
+  [
+   "(.+): Nepoznato \\((.+)\\)",
+   "{0}: Nepoznato ({1})",
+   "{0}: Unknown ({1})"
+  ],
+  [
+   "loši sektori (\\d+) · retry (\\d+)",
+   "loši sektori {0} · retry {1}",
+   "bad sectors {0} · retry {1}"
+  ],
+  [
+   "Timeout \\((\\d+)s\\) na (.+)",
+   "Timeout ({0}s) na {1}",
+   "Timeout ({0}s) on {1}"
+  ],
+  [
+   "Odgovor na (.+) nije JSON",
+   "Odgovor na {0} nije JSON",
+   "The response on {0} is not JSON"
+  ],
+  [
+   "HTTP (\\d+) na (\\S+): (.*)",
+   "HTTP {0} na {1}: {2}",
+   "HTTP {0} on {1}: {2}"
+  ],
+  [
+   "(.+) \\(PID (\\d+)\\) drzi (.+)",
+   "{0} (PID {1}) drži {2}",
+   "{0} (PID {1}) holds {2}"
+  ],
+  [
+   "Servis \"(.+)\" nije hteo da se podigne tokom azuriranja",
+   "Servis \"{0}\" nije hteo da se podigne tokom ažuriranja",
+   "Service \"{0}\" failed to start during the update"
+  ],
+  [
+   "Na serveru: \"systemctl status (.+)\" i \"journalctl -xeu (.+)\"\\. Obicno ga nesto sprecava \\(zaglavljen proces, zauzet port, losa konfiguracija\\)\\.",
+   "Na serveru: \"systemctl status {0}\" i \"journalctl -xeu {1}\". Obično ga nešto sprečava (zaglavljen proces, zauzet port, loša konfiguracija).",
+   "On the server: \"systemctl status {0}\" and \"journalctl -xeu {1}\". Usually something prevents it (a stuck process, a busy port, a bad configuration)."
+  ],
+  [
+   "Paket \"(.+)\" nije uspeo da se instalira",
+   "Paket \"{0}\" nije uspeo da se instalira",
+   "Package \"{0}\" failed to install"
+  ],
+  [
+   "skripta paketa je izasla sa statusom (\\d+)",
+   "skripta paketa je izašla sa statusom {0}",
+   "the package script exited with status {0}"
+  ],
+  [
+   "(.+) i dalje drzi package manager posle (\\d+) minuta",
+   "{0} i dalje drži package manager posle {1} minuta",
+   "{0} still holds the package manager after {1} minutes"
+  ],
+  [
+   "Izgubljena veza sa serverom tokom azuriranja \\((.+)\\)",
+   "Izgubljena veza sa serverom tokom ažuriranja ({0})",
+   "Connection to the server was lost during the update ({0})"
+  ],
+  [
+   "Azuriranje radi na serveru samostalno; log: (.+)\\. Ne pokreci novo dok se ovo ne zavrsi\\.",
+   "Ažuriranje radi na serveru samostalno; log: {0}. Ne pokreći novo dok se ovo ne završi.",
+   "The update keeps running on the server on its own; log: {0}. Do not start a new one until it finishes."
+  ],
+  [
+   "Azuriranje je izaslo sa kodom (-?\\d+)",
+   "Ažuriranje je izašlo sa kodom {0}",
+   "The update exited with code {0}"
+  ],
+  [
+   "Azuriranje nije moglo da se pokrene na serveru: (.+)",
+   "Ažuriranje nije moglo da se pokrene na serveru: {0}",
+   "The update could not be started on the server: {0}"
+  ],
+  [
+   "Zakazani zadatak nije mogao da se pokrene: (.+)",
+   "Zakazani zadatak nije mogao da se pokrene: {0}",
+   "The scheduled task could not be started: {0}"
+  ],
+  [
+   "Pretraga Windows Update-a nije uspela: (.+)",
+   "Pretraga Windows Update-a nije uspela: {0}",
+   "Windows Update search failed: {0}"
+  ],
+  [
+   "Server nije prihvatio komandu za restart: (.+)",
+   "Server nije prihvatio komandu za restart: {0}",
+   "The server did not accept the restart command: {0}"
+  ],
+  [
+   "Server se nije vratio za (\\d+) minuta \\(nije ni pao -- restart mozda nije krenuo\\)",
+   "Server se nije vratio za {0} minuta (nije ni pao -- restart možda nije krenuo)",
+   "The server did not come back within {0} minutes (it did not even go down -- the restart may not have started)"
+  ],
+  [
+   "Server se nije vratio za (\\d+) minuta",
+   "Server se nije vratio za {0} minuta",
+   "The server did not come back within {0} minutes"
+  ],
+  [
+   "provera nije uspela: (.*)",
+   "provera nije uspela: {t0}",
+   "check failed: {t0}"
+  ],
+  [
+   "(\\d+) ažuriranja \\((\\d+) bezb\\.\\)",
+   "{0} ažuriranja ({1} bezb.)",
+   "{0} updates ({1} security)"
+  ],
+  [
+   "(\\d+) ažuriranja -- automatsku primenu na ovom serveru mora da sačuva superadmin",
+   "{0} ažuriranja -- automatsku primenu na ovom serveru mora da sačuva superadmin",
+   "{0} updates -- automatic apply on this server has to be saved by a superadmin"
+  ],
+  [
+   "(\\d+) ažuriranja, (.+) -- ništa nije primenjeno",
+   "{0} ažuriranja, {t1} -- ništa nije primenjeno",
+   "{0} updates, {t1} -- nothing was applied"
+  ],
+  [
+   "(\\d+) ažuriranja -- primena preskočena: (.+)",
+   "{0} ažuriranja -- primena preskočena: {t1}",
+   "{0} updates -- apply skipped: {t1}"
+  ],
+  [
+   "(\\d+) ažuriranja",
+   "{0} ažuriranja",
+   "{0} updates"
+  ],
+  [
+   "čekala se skripta „(.+)“ dok nije isteklo trajanje",
+   "čekala se skripta „{t0}“ dok nije isteklo trajanje",
+   "waited for the script “{t0}” until the duration expired"
+  ],
+  [
+   "(.+) \\(zakazana uskoro\\)",
+   "{0} (zakazana uskoro)",
+   "{0} (scheduled soon)"
+  ],
+  [
+   "(\\d+) paketa",
+   "{0} paketa",
+   "{0} packages"
+  ],
+  [
+   "treba restart -- (.+)",
+   "treba restart -- {t0}",
+   "restart needed -- {t0}"
+  ],
+  [
+   "restartovan \\((.+) s\\)",
+   "restartovan ({0} s)",
+   "restarted ({0} s)"
+  ],
+  [
+   "restart nije uspeo: (.*)",
+   "restart nije uspeo: {t0}",
+   "restart failed: {t0}"
+  ],
+  [
+   "Kratak prekid napajanja: (.+) – (.+) \\((.+)\\)",
+   "Kratak prekid napajanja: {0} – {1} ({t2})",
+   "Short power outage: {0} – {1} ({t2})"
+  ]
+ ]
+}

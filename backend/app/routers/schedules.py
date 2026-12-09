@@ -7,6 +7,7 @@ from datetime import datetime
 
 import asyncpg
 from fastapi import APIRouter, HTTPException, Depends, Request
+from app.services.i18n import translate as _tr, lang_of   # I18N_V1
 from pydantic import BaseModel
 
 from app.database import fetch, fetchrow, execute
@@ -178,14 +179,14 @@ async def list_schedules(tid: str, category: str | None = None, user=Depends(get
 
 
 @router.post("/{tid}/schedules/preview")
-async def preview(tid: str, body: PreviewIn, user=Depends(get_current_user)):
+async def preview(tid: str, body: PreviewIn, request: Request, user=Depends(get_current_user)):
     """Sledeca pokretanja za formu -- isti parser i vremenska zona kao pravo zakazivanje."""
     await check_tenant_perm(tid, user)
     try:
         cron, once = _when(body)
         return {"next": [d.isoformat() for d in core.next_runs(cron, once, 3)], "error": None}
     except HTTPException as e:
-        return {"next": [], "error": e.detail}
+        return {"next": [], "error": _tr(e.detail, lang_of(request))}   # I18N_V1
 
 
 async def _save(tid: str, sid: str | None, body: ScheduleIn, user: dict, req: Request):

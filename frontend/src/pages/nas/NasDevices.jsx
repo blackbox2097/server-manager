@@ -14,6 +14,7 @@ import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, formatUptime, Se
 import AreaHistory, { CHART_COLORS, RangePicker } from '../../components/charts/AreaHistory';   // NAS_HIST_V1
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import { dateLocale } from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: label je kljuc prevoda (status.*)
 export const NAS_STATUS = {
@@ -440,14 +441,14 @@ const NasDetails = memo(function NasDetails({ n, defaults, tenantId }) {
     [t('nas.d.ram'), val(n.physmem ? fmtBytes(n.physmem) : null)], [t('nas.d.uptime'), val(n.uptime_sec ? formatUptime(n.uptime_sec) : null)],
     [t('nas.d.cpuTemp'), val(deg(info.cpu_temp))], [t('nas.d.sysTemp'), val(deg(info.sys_temp))], [t('nas.d.update'), upd],
   ];
-  const errText = d => d.error_text
+  const errText = d => msgT(d.error_text)
     || (d.read_errors != null ? `R/W/C ${d.read_errors || 0}/${d.write_errors || 0}/${d.checksum_errors || 0}` : null);
   return (
     <div className="space-y-4 text-xs">
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-gray-400">
         {sys.map(([k, v]) => <span key={k}>{k}: {v}</span>)}
       </div>
-      {n.status !== 'online' && n.last_error && <div className="text-yellow-400">{t('nas.d.reason', { msg: n.last_error })}</div>}
+      {n.status !== 'online' && n.last_error && <div className="text-yellow-400">{t('nas.d.reason', { msg: msgT(n.last_error) })}</div>}
 
       <div>
         <p className="text-gray-400 font-medium mb-1">{t('nas.d.storage')}</p>
@@ -645,7 +646,7 @@ export default function NasDevices() {
                           <NasStatusBadge status={n.status} />
                           {n.pool_alarm && <span className="badge-red"><AlertTriangle size={11} className="inline mr-0.5" />Pool</span>}
                         </div>
-                        {n.status !== 'online' && n.last_error && <div className="text-xs text-gray-500 mt-0.5 truncate" title={n.last_error}>{n.last_error}</div>}
+                        {n.status !== 'online' && n.last_error && <div className="text-xs text-gray-500 mt-0.5 truncate" title={msgT(n.last_error)}>{msgT(n.last_error)}</div>}
                       </td>
                       <td className="py-2.5 px-3">
                         {pools.length === 0 ? <span className="text-gray-600">—</span> : (

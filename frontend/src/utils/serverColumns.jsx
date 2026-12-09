@@ -9,6 +9,7 @@ import React from 'react';
 import { Server, ArrowDown, ArrowUp, Cpu, Plug, TerminalSquare, Edit, Trash2, RotateCw, MailX, Globe, ServerCog } from 'lucide-react';
 import { StatusBadge, Badge, MetricCell, DiskCell, Spinner, formatUptime, formatNetSpeed } from '../components/ui';
 import i18n from '../i18n';   // I18N_V1
+import msgT from './msgText';   // I18N_V1
 
 // I18N_V1: none/unknown su kljucevi prevoda (servers.virt.*), ostalo su nazivi proizvoda
 export const VIRT_LABELS = {
@@ -99,7 +100,7 @@ export function getServerColumns({
           )}
         </div>
         {s.status === 'warning' && s.last_error && (
-          <div className="text-[11px] text-yellow-500/80 mt-0.5 max-w-[14rem] truncate" title={s.last_error}>{s.last_error}</div>
+          <div className="text-[11px] text-yellow-500/80 mt-0.5 max-w-[14rem] truncate" title={msgT(s.last_error)}>{msgT(s.last_error)}</div>
         )}
       </div>
     )},

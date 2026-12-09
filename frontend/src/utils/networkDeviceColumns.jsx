@@ -10,6 +10,7 @@ import React from 'react';
 import { ChevronRight, ChevronDown, Router, Edit, Trash2, Plug, MailX, Globe } from 'lucide-react';
 import { StatusBadge, Badge, Spinner, formatUptimeFull } from '../components/ui';
 import i18n from '../i18n';   // I18N_V1
+import msgT from './msgText';   // I18N_V1
 
 // I18N_V1: label je naziv za prikaz -- 'other' se prevodi (network.type.other); koristiti deviceTypeLabel()
 export const DEVICE_TYPES = [
@@ -53,7 +54,7 @@ export function getNetworkDeviceColumns({
           )}
         </div>
         {d.status === 'warning' && d.last_error && (
-          <div className="text-[11px] text-yellow-500/80 mt-0.5 max-w-[16rem] truncate" title={d.last_error}>{d.last_error}</div>
+          <div className="text-[11px] text-yellow-500/80 mt-0.5 max-w-[16rem] truncate" title={msgT(d.last_error)}>{msgT(d.last_error)}</div>
         )}
       </div>
     )},

@@ -6,9 +6,12 @@ import { readFileSync } from 'fs';
 const APP_VERSION = (readFileSync(new URL('../backend/app/version.py', import.meta.url), 'utf8')
   .match(/__version__\s*=\s*"([^"]+)"/) || [])[1] || 'dev';
 
+// I18N_V1: katalog tekstova stanja/upozorenja -- isti fajl koristi backend (app/services/i18n.py)
+const STATUS_MESSAGES = readFileSync(new URL('../backend/app/status_messages.json', import.meta.url), 'utf8');
+
 export default defineConfig({
   plugins: [react()],
-  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION), __STATUS_MESSAGES__: STATUS_MESSAGES },
   server: {
     proxy: {
       '/api': 'http://localhost:3000',

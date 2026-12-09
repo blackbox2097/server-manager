@@ -1,5 +1,6 @@
 # app/routers/operations.py
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
+from app.services.i18n import translate as _tr, lang_of   # I18N_V1
 from pydantic import BaseModel
 from app.database import fetch, fetchrow, execute
 from app.services.auth import get_current_user, check_tenant_perm
@@ -85,7 +86,7 @@ async def delete_script(tid: str, scid: str, req: Request, user=Depends(get_curr
 
 
 @router.post("/{tid}/execute")
-async def execute_script(tid: str, body: ExecReq, user=Depends(get_current_user)):
+async def execute_script(tid: str, body: ExecReq, request: Request, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_scripts_run")
     if not body.serverIds: raise HTTPException(400, "Nisi odabrao nijedan server")
     content = body.scriptContent
@@ -110,7 +111,8 @@ async def execute_script(tid: str, body: ExecReq, user=Depends(get_current_user)
     try:
         eid = await run(tid, body.serverIds, content, name, body.scriptId, user["id"],
                        started_by_username=user.get("username"), timeout_override=timeout_override)
-        return {"executionId": eid, "message": f"Pokrenuto na {len(body.serverIds)} servera", "warning": warning}
+        return {"executionId": eid, "message": f"Pokrenuto na {len(body.serverIds)} servera",
+                "warning": _tr(warning, lang_of(request))}   # I18N_V1
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:

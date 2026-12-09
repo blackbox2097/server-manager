@@ -10,6 +10,7 @@ import useAuthStore from '../../store/authStore';
 import { Spinner, Empty, Select } from '../../components/ui';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n, { dateLocale } from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: nazivi stanja iz prevoda (ups.status.*, status.*)
 const upsSt = (st) => (['online', 'on_battery', 'low_battery', 'warning', 'offline', 'unknown'].includes(st) ? i18n.t(`ups.status.${st}`) : st);
@@ -119,7 +120,7 @@ function detailsSummary(log) {
     );
   }
   if (log.action.startsWith('nas.') && d.name) {   // NAS_V1
-    const txt = d.text || d.reason || (d.host ? `(${d.host})` : '');
+    const txt = d.text || msgT(d.reason) || (d.host ? `(${d.host})` : '');
     const trans = d.from ? ` (${st(d.from)} → ${st(d.to)})` : '';
     return <div className="truncate">NAS: {d.name}{trans}{txt && log.action !== 'nas.recovery' ? ` — ${txt}` : ''}</div>;
   }
@@ -133,7 +134,7 @@ function detailsSummary(log) {
     return (
       <div className="truncate">
         UPS: {d.name}{d.from ? ` (${upsSt(d.from)} → ${upsSt(d.to)})` : ''}
-        {d.reason && log.action !== 'ups.recovery' ? ` — ${d.reason}` : ''}
+        {d.reason && log.action !== 'ups.recovery' ? ` — ${msgT(d.reason)}` : ''}
       </div>
     );
   }
@@ -150,7 +151,7 @@ function detailsSummary(log) {
     return <div className="truncate">{t('logs.d.server', { count: 1 })}: {d.name} — {t(d.off ? 'logs.d.noAutoPatch' : 'logs.d.autoPatchOn')}</div>;
   }
   if (log.action.startsWith('patch.') && d.name) {
-    return <div className="truncate">{t('logs.d.server', { count: 1 })}: {d.name}{d.count != null ? t('logs.d.packages', { count: d.count }) : ''}{d.security ? t('logs.d.security', { count: d.security }) : ''}{d.rebootRequired ? t('logs.d.needReboot') : ''}{d.downtimeSec != null ? t('logs.d.downFor', { sec: d.downtimeSec }) : ''}{d.autoReboot ? t('logs.d.withAutoReboot') : ''}{d.error ? ` — ${d.error}` : ''}</div>;
+    return <div className="truncate">{t('logs.d.server', { count: 1 })}: {d.name}{d.count != null ? t('logs.d.packages', { count: d.count }) : ''}{d.security ? t('logs.d.security', { count: d.security }) : ''}{d.rebootRequired ? t('logs.d.needReboot') : ''}{d.downtimeSec != null ? t('logs.d.downFor', { sec: d.downtimeSec }) : ''}{d.autoReboot ? t('logs.d.withAutoReboot') : ''}{d.error ? ` — ${msgT(d.error)}` : ''}</div>;
   }
   if (log.action === 'server.web_open' && d.name) {
     return <div className="truncate">{t('logs.d.server', { count: 1 })}: {d.name}{d.kind === 'mgmt' ? ' — iLO/iDRAC' : ''}{d.target ? ` (${d.target})` : ''}</div>;
@@ -294,7 +295,7 @@ function detailsExpanded(log) {
         <div>NAS: <span className="text-gray-300">{d.name}</span></div>
         {d.host && <div>{t('logs.d.address')}: <span className="text-gray-300">{d.host}</span></div>}
         {(d.from || d.to) && <div>{t('logs.d.status')}: {st(d.from)} -&gt; {st(d.to)}</div>}
-        {d.reason && <div>{t('logs.d.reason')}: <span className="text-gray-300">{d.reason}</span></div>}
+        {d.reason && <div>{t('logs.d.reason')}: <span className="text-gray-300">{msgT(d.reason)}</span></div>}
         {d.text && <div>{t('logs.d.alarm', { level: d.level, event: d.one_shot ? t('logs.d.eventSuffix') : '' })}<span className="text-gray-300 whitespace-pre-line">{d.text}</span></div>}
         {d.at && <div>{t('logs.d.timeNas')}: <span className="text-gray-300">{new Date(d.at).toLocaleString(dateLocale())}</span></div>}
       </div>
@@ -308,7 +309,7 @@ function detailsExpanded(log) {
         {(d.from || d.to) && (
           <div>{t('logs.d.status')}: {upsSt(d.from)} -&gt; {upsSt(d.to)}</div>
         )}
-        {d.reason && <div>{t('logs.d.reason')}: <span className="text-gray-300">{d.reason}</span></div>}
+        {d.reason && <div>{t('logs.d.reason')}: <span className="text-gray-300">{msgT(d.reason)}</span></div>}
         {d.event && <div>{t('logs.d.event')}: <span className="text-gray-300">{d.event}</span>{d.type ? ` (${d.type})` : ''}</div>}
         {d.at && <div>{t('logs.d.timeSource')}: <span className="text-gray-300">{d.at}</span></div>}
         {d.start && <div>{t('logs.d.outage')}: <span className="text-gray-300">{d.start} – {d.end}</span>{d.duration != null ? ` (${d.duration} s)` : ''}</div>}
@@ -375,7 +376,7 @@ export function LogRow({ log, showTenant = false }) {
           {summary && <div className="text-xs text-gray-500 mt-0.5">{summary}</div>}
           <div className="text-xs text-gray-500 mt-0.5">
             {log.username || t('logs.system')} {log.ip_address && `· ${log.ip_address}`}
-            {log.error_message && <span className="text-red-500"> · {log.error_message}</span>}
+            {log.error_message && <span className="text-red-500"> · {msgT(log.error_message)}</span>}
           </div>
         </div>
         <span className="text-xs text-gray-600 flex-shrink-0">

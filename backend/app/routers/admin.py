@@ -313,13 +313,11 @@ async def update_smtp_settings(body: SmtpSettingsIn, req: Request, user=Depends(
 
 
 @router.post("/smtp-settings/test")
-async def test_smtp_settings(body: SmtpTestIn, user=Depends(require_superadmin)):
-    from app.services.notify import send_email
-    ok = await send_email(
-        [str(body.to)],
-        "Server Manager — Test email",
-        "<p>Ovo je test email iz Server Manager aplikacije. Ako ovo vidiš, SMTP podešavanja rade ispravno.</p>"
-    )
+async def test_smtp_settings(body: SmtpTestIn, request: Request, user=Depends(require_superadmin)):
+    from app.services.notify import send_email, mt
+    from app.services.i18n import lang_of
+    lang = lang_of(request)   # I18N_V1: test mejl na jeziku onoga ko ga salje
+    ok = await send_email([str(body.to)], mt(lang, "smtp.subject"), f"<p>{mt(lang, 'smtp.body')}</p>")
     if not ok:
         raise HTTPException(400, "Slanje nije uspelo — proveri SMTP podešavanja i logove servera")
     return {"ok": True}

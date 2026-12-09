@@ -1377,3 +1377,15 @@ BEGIN
         UPDATE users SET language = 'sr';
     END IF;
 END $$;
+
+-- I18N_V1 (9.12.2026): jezik mejlova po primaocu alarma ('en' podrazumevano, 'sr').
+-- Primaoci koji su postojali pre prevoda dobijali su srpske mejlove -> pri dodavanju kolone 'sr'.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'alert_recipients' AND column_name = 'language') THEN
+        ALTER TABLE alert_recipients ADD COLUMN language TEXT NOT NULL DEFAULT 'en'
+            CONSTRAINT alert_recipients_language_check CHECK (language IN ('en', 'sr'));
+        UPDATE alert_recipients SET language = 'sr';
+    END IF;
+END $$;

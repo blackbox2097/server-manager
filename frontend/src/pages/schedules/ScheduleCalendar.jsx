@@ -10,6 +10,7 @@ import { Spinner } from '../../components/ui';
 import { describeSchedule, DAYS, dayShort } from '../../utils/scheduleText';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n, { dateLocale, nameLocale } from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: label je kljuc prevoda
 const CAT = {
@@ -295,7 +296,7 @@ function RunDetail({ tenantId, it }) {
             <tr key={i} className="border-t border-gray-800/60">
               <td className="py-1 pr-2 text-gray-300">{x.server}</td>
               <td className={clsx('py-1 pr-2', RESULT[x.result])}>{RESULT[x.result] ? t(`patching.result.${x.result}`) : x.result}</td>
-              <td className="py-1 text-gray-500">{x.note}</td>
+              <td className="py-1 text-gray-500">{msgT(x.note)}</td>
             </tr>
           ))}
         </tbody>

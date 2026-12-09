@@ -1401,7 +1401,10 @@
       "alertUpsWarning": "Upozorenje na UPS-u (zameni bateriju, preopterećenje, bypass)",
       "alertOnExecutionFailure": "Neuspešno izvršavanje skripte",
       "alertOnExecutionReport": "Izveštaj posle SVAKOG izvršavanja skripte"
-    }
+    },
+    "emailPh": "operater@firma.com",
+    "mailLang": "Jezik mejlova",
+    "langError": "Promena jezika nije uspela"
   },
   "infra": {
     "title": "Lokacije i rackovi",

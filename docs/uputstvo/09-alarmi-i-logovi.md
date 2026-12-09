@@ -11,7 +11,8 @@ Da bi mejlovi uopšte stizali, superadmin mora da podesi SMTP server (Admin → 
 ništa.
 
 **Primaoci** — spisak email adresa. Bez ijedne adrese mejlovi se ne šalju ni kada su alarmi
-uključeni.
+uključeni. Za svaku adresu se bira **jezik mejlova** (English / Srpski) — pri dodavanju i kasnije u
+listi; isti sažetak se šalje svakom primaocu na njegovom jeziku.
 
 **Kada slati alarme:**
 

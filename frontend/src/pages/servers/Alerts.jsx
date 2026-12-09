@@ -5,6 +5,7 @@ import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import { Alert, Spinner, ConfirmDialog } from '../../components/ui';
 import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n, { LANGUAGES } from '../../i18n';
 
 const TRIGGERS = [
   { key: 'alertOnOffline',          dbKey: 'alert_on_offline',           label: 'alerts.t.alertOnOffline' },
@@ -50,6 +51,7 @@ export default function Alerts() {
   const [saving,     setSaving]     = useState(false);
   const [error,      setError]      = useState('');
   const [newEmail,   setNewEmail]   = useState('');
+  const [newLang,    setNewLang]    = useState(i18n.language === 'sr' ? 'sr' : 'en');   // I18N_V1
   const [addingEmail, setAddingEmail] = useState(false);
   const [delConfirm, setDelConfirm] = useState(null);
 
@@ -85,13 +87,23 @@ export default function Alerts() {
     if (!newEmail.trim()) return;
     setAddingEmail(true); setError('');
     try {
-      const { data } = await api.post(`/tenants/${tenantId}/alert-recipients`, { email: newEmail.trim() });
+      const { data } = await api.post(`/tenants/${tenantId}/alert-recipients`, { email: newEmail.trim(), language: newLang });
       setRecipients(prev => [...prev, data]);
       setNewEmail('');
     } catch (err) {
       setError(err.response?.data?.detail || t('alerts.addError'));
     } finally {
       setAddingEmail(false);
+    }
+  };
+
+  // I18N_V1: jezik mejlova po primaocu
+  const handleLang = async (r, language) => {
+    try {
+      const { data } = await api.put(`/tenants/${tenantId}/alert-recipients/${r.id}`, { language });
+      setRecipients(prev => prev.map(x => x.id === r.id ? data : x));
+    } catch (err) {
+      setError(err.response?.data?.detail || t('alerts.langError'));
     }
   };
 
@@ -211,7 +223,15 @@ export default function Alerts() {
         <div className="space-y-1.5">
           {recipients.map(r => (
             <div key={r.id} className="flex items-center justify-between bg-gray-800/50 rounded-lg px-3 py-2">
-              <span className="text-sm text-gray-300">{r.email}</span>
+              <span className="text-sm text-gray-300 flex-1 truncate">{r.email}</span>
+              {canManage ? (
+                <select className="input py-0.5 px-2 text-xs w-auto mr-1" title={t('alerts.mailLang')}
+                  value={r.language || 'en'} onChange={e => handleLang(r, e.target.value)}>
+                  {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+                </select>
+              ) : (
+                <span className="text-xs text-gray-500 uppercase mr-1" title={t('alerts.mailLang')}>{r.language || 'en'}</span>
+              )}
               {canManage && (
                 <button className="btn-ghost py-1 px-1.5 text-red-500 hover:text-red-400"
                   onClick={() => setDelConfirm(r)} title={t('common.delete')}>
@@ -223,9 +243,12 @@ export default function Alerts() {
         </div>
         {canManage && (
           <div className="flex gap-2 pt-1">
-            <input className="input flex-1" type="email" placeholder="operater@firma.com"
+            <input className="input flex-1" type="email" placeholder={t('alerts.emailPh')}
               value={newEmail} onChange={e => setNewEmail(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleAddEmail()} />
+            <select className="input w-auto flex-shrink-0" title={t('alerts.mailLang')} value={newLang} onChange={e => setNewLang(e.target.value)}>
+              {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
+            </select>
             <button className="btn-secondary flex-shrink-0" onClick={handleAddEmail} disabled={addingEmail || !newEmail.trim()}>
               {addingEmail ? <Spinner size={14} /> : <><Plus size={14} /> {t('alerts.add')}</>}
             </button>

@@ -1377,7 +1377,10 @@
       "alertUpsWarning": "Warning on the UPS (replace battery, overload, bypass)",
       "alertOnExecutionFailure": "Failed script execution",
       "alertOnExecutionReport": "Report after EVERY script execution"
-    }
+    },
+    "emailPh": "operator@company.com",
+    "mailLang": "Email language",
+    "langError": "Changing the language failed"
   },
   "infra": {
     "title": "Sites & racks",

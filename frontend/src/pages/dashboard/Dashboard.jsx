@@ -12,6 +12,7 @@ import { MeterBar, DiskCell, Spinner, formatUptime, StatusBadge } from '../../co
 import { LogRow } from '../servers/Logs';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n, { dateLocale, nameLocale } from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 function HostStatusBar() {
   const { t } = useTranslation();
@@ -478,7 +479,7 @@ export default function Dashboard() {
                           </div>
                         ) : (
                           <span className="text-xs text-gray-600 max-w-[220px] truncate">
-                            {server.last_error?.slice(0, 40) || t('common.unavailable')}
+                            {msgT(server.last_error)?.slice(0, 40) || t('common.unavailable')}
                           </span>
                         )}
                         <button
@@ -532,7 +533,7 @@ export default function Dashboard() {
                           </div>
                         </div>
                         <span className="text-xs text-gray-600 max-w-[220px] truncate">
-                          {device.last_error?.slice(0, 40) || (device.vendor ? `${device.vendor}${device.model ? ' ' + device.model : ''}` : t('common.unavailable'))}
+                          {msgT(device.last_error)?.slice(0, 40) || (device.vendor ? `${device.vendor}${device.model ? ' ' + device.model : ''}` : t('common.unavailable'))}
                         </span>
                         <button
                           className="btn-ghost py-1.5 px-1.5 text-gray-600 hover:text-gray-300 flex-shrink-0"

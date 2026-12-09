@@ -264,6 +264,9 @@ kao `snmp.py`).
   pool-om na NAS-u i njegov oporavak) — red se upisuje i digest za taj tenant se šalje odmah.
 - Primaoci i prekidači su po tenantu (`alert_*`), uz prekidač „mejl za upozorenja“ po serveru, po
   mrežnom uređaju i po NAS-u.
+- Jezik mejla je po primaocu (`alert_recipients.language`, `en`/`sr`): digest, izveštaj o
+  izvršavanju i sažetak zakazanog patchinga prave se jednom po jeziku (`get_recipients_by_lang`,
+  tekstovi u `MAIL` u `notify.py`); razlog/greška iz baze prevodi se preko `translate_text()`.
 - U digestu se povezani VM serveri (`virtual_machines.linked_server_id`) prikazuju ispod svog
   hipervizora, uz napomenu kada je hipervizor već offline.
 - **Automatizacija** (`automation.py`) reaguje na iste događaje (offline, oporavak, prag metrike,
@@ -447,6 +450,18 @@ React + Vite + Tailwind; build se kopira u `/opt/servermanager/frontend/dist`.
 - `src/i18n/` — prevod interfejsa (i18next): `locales/en.json`, `locales/sr.json`; jezik korisnika
   je u `users.language` (podrazumevano `en`), menja ga korisnik (`PUT /api/auth/language`) ili
   superadmin za operatera (`language` u `POST/PUT /api/admin/users`).
+- `backend/app/services/i18n.py` — prevod poruka koje API vraća: kod baca `HTTPException` /
+  `ValueError` sa srpskom porukom, a handler u `main.py` je pre slanja prevodi po
+  `Accept-Language` (`en` → engleski, `sr` → srpski sa dijakritikom). Katalog: `EXACT` (cela
+  poruka) i `PATTERNS` (poruka sa promenljivim delom). Poruka koje nema u katalogu prolazi
+  neizmenjena (npr. greška koju vrati sam server/uređaj). **Nova poruka u kodu = nov red u katalogu.**
+- `backend/app/status_messages.json` — tekstovi stanja koje backend upisuje u bazu (`last_error`,
+  razlog u audit logu: „CPU 95% (prag 90%)“, „Greške na portovima: …“, UPS/NAS razlozi). U bazi
+  ostaju kako ih kod piše (srpski), a prevode se pri prikazu: frontend `utils/msgText.js`
+  (`msgT(tekst)`, katalog se ugrađuje pri build-u preko `vite.config.js`) i backend
+  `translate_text()` u `services/i18n.py` (za mejlove). Spojeni tekstovi (` | `, `; `, `, `) se
+  prevode deo po deo; u šablonu `{t0}` prevodi grupu celim katalogom (npr. „restart nije uspeo:
+  <razlog>“). Važi i za stare zapise u bazi. Pokriva i patching (dijagnoza, greške, napomene).
 - `src/services/ws.js` — WebSocket sa ponovnim povezivanjem (eksponencijalno, do 30 s) i
   pretplatom `on(event, cb)`.
 - `src/pages/<oblast>/` — stranice po modulima; `src/components/` — deljene komponente (`ui/`,

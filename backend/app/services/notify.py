@@ -8,6 +8,7 @@ from email.mime.text import MIMEText
 
 from app.database import fetchrow, fetch, execute
 from app.services.crypto import encrypt, decrypt
+from app.services.i18n import translate_text   # I18N_V1
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +66,82 @@ async def get_recipients(tenant_id: str) -> list[str]:
         "SELECT email FROM alert_recipients WHERE tenant_id=$1 AND active=true", tenant_id
     )
     return [r["email"] for r in rows]
+
+
+async def get_recipients_by_lang(tenant_id: str) -> dict[str, list[str]]:
+    """I18N_V1: primaoci grupisani po jeziku mejla -> {'en': [...], 'sr': [...]}."""
+    rows = await fetch(
+        "SELECT email, language FROM alert_recipients WHERE tenant_id=$1 AND active=true ORDER BY email",
+        tenant_id)
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        out.setdefault(r["language"] or "en", []).append(r["email"])
+    return out
+
+
+# ── I18N_V1: tekstovi mejlova (srpski, engleski) ────────────────────────────
+# Vrednost: (sr, en) ili (sr, en_jednina, en_mnozina) kad engleski zavisi od broja {n}.
+MAIL = {
+    "digest.subject":  ("[Server Manager] [{t}] Sažetak: {parts}", "[Server Manager] [{t}] Summary: {parts}"),
+    "digest.title":    ("Sažetak promena statusa", "Status change summary"),
+    "digest.footer":   ("Server Manager — automatsko obaveštenje (periodični sažetak)",
+                        "Server Manager — automatic notification (periodic summary)"),
+    "digest.offline":  ("{n} offline", "{n} offline"),
+    "digest.recovery": ("{n} oporavka", "{n} recovery", "{n} recoveries"),
+    "digest.plus":     (" (+{n} povezana)", " (+{n} linked)"),
+    "w.low_battery":   ("{n} prazna baterija", "{n} battery empty"),
+    "w.on_battery":    ("{n} na bateriji", "{n} on battery"),
+    "w.power_blip":    ("{n} kratak prekid napajanja", "{n} short power outage", "{n} short power outages"),
+    "w.nas_pool_problem": ("{n} problem sa pool-om", "{n} pool problem", "{n} pool problems"),
+    "w.warning":       ("{n} upozorenja", "{n} warning", "{n} warnings"),
+    "w.nas_event":     ("{n} NAS događaj", "{n} NAS event", "{n} NAS events"),
+    "h.offline":       ("Offline", "Offline"),
+    "h.warning":       ("Upozorenje", "Warning"),
+    "h.recovery":      ("Oporavak", "Recovery"),
+    "l.reason":        ("Razlog", "Reason"),
+    "l.details":       ("Detalji", "Details"),
+    "l.error":         ("Greška", "Error"),
+    "l.changes":       (" ({n} promene)", " ({n} changes)"),
+    "l.linked":        ("↳ povezani serveri ({n}): {names}", "↳ linked servers ({n}): {names}"),
+    "l.hypervisor":    ("hipervizor {name} je offline", "hypervisor {name} is offline"),
+    "exec.subject":    ("[Server Manager] Izveštaj: {s} ({ok}✓ {err}✗)", "[Server Manager] Report: {s} ({ok}✓ {err}✗)"),
+    "exec.title":      ("Izveštaj izvršavanja: {s}", "Execution report: {s}"),
+    "exec.ok":         ("Uspešno", "Succeeded"),
+    "exec.errors":     ("Greške", "Errors"),
+    "exec.total":      ("Ukupno servera", "Total servers"),
+    "exec.exit":       ("Exit kod", "Exit code"),
+    "exec.duration":   ("Trajanje", "Duration"),
+    "exec.footer":     ("Server Manager — automatski izveštaj", "Server Manager — automatic report"),
+    "smtp.subject":    ("Server Manager — Test email", "Server Manager — Test email"),
+    "smtp.body":       ("Ovo je test email iz Server Manager aplikacije. Ako ovo vidiš, SMTP podešavanja rade ispravno.",
+                        "This is a test email from the Server Manager application. If you see it, the SMTP settings work."),
+}
+
+STATUS_LABEL = {   # status -> (sr, en)
+    "online": ("ONLINE", "ONLINE"), "offline": ("OFFLINE", "OFFLINE"), "warning": ("UPOZORENJE", "WARNING"),
+    "unknown": ("NEPOZNATO", "UNKNOWN"), "on_battery": ("NA BATERIJI", "ON BATTERY"),
+    "low_battery": ("PRAZNA BATERIJA", "BATTERY EMPTY"), "power_blip": ("KRATAK PREKID NAPAJANJA", "SHORT POWER OUTAGE"),
+    "nas_pool_problem": ("PROBLEM SA POOL-OM", "POOL PROBLEM"), "nas_pool_ok": ("POOL ISPRAVAN", "POOL OK"),
+    "nas_event": ("DOGAĐAJ", "EVENT"),
+}
+
+
+def mt(lang: str, key: str, **kw) -> str:
+    """Tekst mejla na jeziku primaoca."""
+    v = MAIL[key]
+    if lang == "en":
+        txt = v[1] if len(v) == 2 or kw.get("n") == 1 else v[2]
+    else:
+        txt = v[0]
+    return txt.format(**kw)
+
+
 async def _send_digest_unlocked(only_tenant: str | None = None):
     """Periodicni posao (APScheduler, svakih notification_digest_interval_sec)
     -- sakuplja sve pending_notifications redove PO TENANTU i salje JEDAN
     zbirni email po tenantu, umesto pojedinacnog mejla po dogadjaju. Resava
     "alert storm" problem (masovni istovremeni pad vise uredjaja -> bujica
-    pojedinacnih mejlova)."""
+    pojedinacnih mejlova). I18N_V1: jedan mejl po jeziku primalaca."""
     if only_tenant:
         tenant_rows = await fetch(
             "SELECT DISTINCT tenant_id FROM pending_notifications WHERE tenant_id=$1", only_tenant)
@@ -85,8 +156,8 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
         ids = [i["id"] for i in items]
         _trows = await fetch("SELECT name FROM tenants WHERE id=$1", tenant_id)
         tenant_label = html.escape(_trows[0]["name"]) if _trows else "?"
-        recipients = await get_recipients(tenant_id)
-        if not recipients:
+        by_lang = await get_recipients_by_lang(tenant_id)
+        if not by_lang:
             await execute("DELETE FROM pending_notifications WHERE id = ANY($1::bigint[])", ids)
             continue
         by_resource, order = {}, []
@@ -106,7 +177,7 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                     else "warning" if st in ("warning", "on_battery", "low_battery", "power_blip", "nas_pool_problem", "nas_event") else None)
         corr_nested: dict = {}       # parent_key -> [imena povezanih servera]
         corr_skip: set = set()       # child kljucevi prikazani ispod hipervizora
-        corr_note: dict = {}         # child_key -> napomena
+        corr_note: dict = {}         # child_key -> ime hipervizora koji je offline
         corr_counts = {"offline": 0, "online": 0}
         srv_ids = [rid for (rt, rid) in order if rt == "server"]
         if srv_ids:
@@ -130,44 +201,50 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                     corr_skip.add(ck)
                     corr_counts[c_cat] += 1
                 elif c_cat == "offline" and ln["parent_status"] == "offline":
-                    corr_note[ck] = f"hipervizor {html.escape(ln['parent_name'])} je offline"
+                    corr_note[ck] = ln["parent_name"]
 
-        offline_lines, warning_lines, recovery_lines = [], [], []
-        warn_kinds: dict = {}   # DIGEST_SUBJECT_V1: vrsta upozorenja -> broj (za naslov i sazetak)
-        for key in order:
-            if key in corr_skip:
-                continue
-            events = by_resource[key]
-            last = events[-1]
-            chain = [events[0]["old_status"]] + [e["new_status"] for e in events]
-            dedup_chain = [chain[0]]
-            for s in chain[1:]:
-                if s != dedup_chain[-1]:
-                    dedup_chain.append(s)
-            flap_suffix = f" ({len(events)} promene)" if len(events) > 1 else ""
-            chain_str = (" → ".join(_status_label(s) for s in dedup_chain)
-                         if len(events) > 1 else _status_label(last["new_status"]))
-            metrics_parts = []
-            for label, field in (("CPU", "cpu_percent"), ("RAM", "ram_percent"), ("Disk", "disk_percent")):
-                val = last[field]
-                if val is None:
+        def render(lang: str):
+            """-> (naslov, telo) na jeziku lang, ili None ako nema sta da se posalje."""
+            sl = lambda st: STATUS_LABEL[st][1 if lang == "en" else 0] if st in STATUS_LABEL else st
+            offline_lines, warning_lines, recovery_lines = [], [], []
+            warn_kinds: dict = {}   # DIGEST_SUBJECT_V1: vrsta upozorenja -> broj (za naslov i sazetak)
+            for key in order:
+                if key in corr_skip:
                     continue
-                # DIGEST_CORR_V1: bez oznake po fiksnih 90% -- prag je po serveru,
-                # a razlog upozorenja (sa pragom) je u liniji "Razlog:"
-                metrics_parts.append(f'<span style="color:#374151;">{label}: {round(float(val))}%</span>')
-            metrics_html = (f'<div style="margin-top:2px; font-size:13px;">{" &nbsp;|&nbsp; ".join(metrics_parts)}</div>'
-                             if metrics_parts else "")
-            err_label = ("Razlog" if last["new_status"] == "warning"
-                         else "Detalji" if last["new_status"] in ("nas_pool_problem", "nas_pool_ok", "nas_event")
-                         else "Greška")
-            error_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">{err_label}: {html.escape(last["error_message"])}</div>'
-                          if last["error_message"] else "")
-            note_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">({corr_note[key]})</div>'
-                         if key in corr_note else "")
-            kids = corr_nested.get(key)
-            nested_html = (f'<div style="color:#555; font-size:13px; margin-top:2px;">↳ povezani serveri ({len(kids)}): '
-                           f'{html.escape(", ".join(sorted(kids, key=str.lower)))}</div>' if kids else "")
-            line = f"""
+                events = by_resource[key]
+                last = events[-1]
+                chain = [events[0]["old_status"]] + [e["new_status"] for e in events]
+                dedup_chain = [chain[0]]
+                for st in chain[1:]:
+                    if st != dedup_chain[-1]:
+                        dedup_chain.append(st)
+                flap_suffix = mt(lang, "l.changes", n=len(events)) if len(events) > 1 else ""
+                chain_str = (" → ".join(sl(st) for st in dedup_chain)
+                             if len(events) > 1 else sl(last["new_status"]))
+                metrics_parts = []
+                for label, field in (("CPU", "cpu_percent"), ("RAM", "ram_percent"), ("Disk", "disk_percent")):
+                    val = last[field]
+                    if val is None:
+                        continue
+                    # DIGEST_CORR_V1: bez oznake po fiksnih 90% -- prag je po serveru,
+                    # a razlog upozorenja (sa pragom) je u liniji "Razlog:"
+                    metrics_parts.append(f'<span style="color:#374151;">{label}: {round(float(val))}%</span>')
+                metrics_html = (f'<div style="margin-top:2px; font-size:13px;">{" &nbsp;|&nbsp; ".join(metrics_parts)}</div>'
+                                if metrics_parts else "")
+                err_label = mt(lang, "l.reason" if last["new_status"] == "warning"
+                               else "l.details" if last["new_status"] in ("nas_pool_problem", "nas_pool_ok", "nas_event")
+                               else "l.error")
+                err_txt = translate_text(last["error_message"], lang) if last["error_message"] else None
+                error_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">{err_label}: {html.escape(err_txt)}</div>'
+                              if err_txt else "")
+                note_html = (f'<div style="color:#888; font-size:12px; margin-top:2px;">'
+                             f'({mt(lang, "l.hypervisor", name=html.escape(corr_note[key]))})</div>'
+                             if key in corr_note else "")
+                kids = corr_nested.get(key)
+                nested_html = (f'<div style="color:#555; font-size:13px; margin-top:2px;">'
+                               f'{mt(lang, "l.linked", n=len(kids), names=html.escape(", ".join(sorted(kids, key=str.lower))))}</div>'
+                               if kids else "")
+                line = f"""
                 <div style="padding:8px 0; border-bottom:1px solid #eee;">
                   <strong>[{tenant_label}] {last["resource_name"]}</strong>{flap_suffix} — {chain_str}
                   {metrics_html}
@@ -175,51 +252,55 @@ async def _send_digest_unlocked(only_tenant: str | None = None):
                   {note_html}
                   {nested_html}
                 </div>"""
-            if last["new_status"] == "offline":
-                offline_lines.append(line)
-            elif last["new_status"] in ("warning", "on_battery", "low_battery", "power_blip", "nas_pool_problem", "nas_event"):
-                warning_lines.append(line)
-                warn_kinds[last["new_status"]] = warn_kinds.get(last["new_status"], 0) + 1
-            elif last["new_status"] in ("online", "nas_pool_ok"):
-                recovery_lines.append(line)
-        if not (offline_lines or warning_lines or recovery_lines):
-            await execute("DELETE FROM pending_notifications WHERE id = ANY($1::bigint[])", ids)
-            continue
-        subject_parts = []
-        _plus = lambda n: f" (+{n} povezana)" if n else ""
-        # DIGEST_SUBJECT_V1 (4.12.2026): UPS stanja imenom u naslovu ("1 na bateriji"), ne kao "upozorenja"
-        _warn_txt = [f"{warn_kinds[k]} {lbl}" for k, lbl in (
-            ("low_battery", "prazna baterija"), ("on_battery", "na bateriji"),
-            ("power_blip", "kratak prekid napajanja"), ("nas_pool_problem", "problem sa pool-om"),
-            ("warning", "upozorenja"), ("nas_event", "NAS događaj")) if warn_kinds.get(k)]
-        if offline_lines: subject_parts.append(f"{len(offline_lines)} offline{_plus(corr_counts['offline'])}")
-        subject_parts.extend(_warn_txt)
-        if recovery_lines: subject_parts.append(f"{len(recovery_lines)} oporavka{_plus(corr_counts['online'])}")
-        subject = f"[Server Manager] [{tenant_label}] Sažetak: {' · '.join(subject_parts)}"
-        summary_bits = []
-        if offline_lines:
-            summary_bits.append(f'<span style="color:#ef4444; font-weight:600;">{len(offline_lines)} offline{_plus(corr_counts["offline"])}</span>')
-        for _t in _warn_txt:
-            summary_bits.append(f'<span style="color:#eab308; font-weight:600;">{_t}</span>')
-        if recovery_lines:
-            summary_bits.append(f'<span style="color:#22c55e; font-weight:600;">{len(recovery_lines)} oporavka{_plus(corr_counts["online"])}</span>')
-        summary_html = f'<p style="font-size:14px;">{" &nbsp;·&nbsp; ".join(summary_bits)}</p>'
-        sections_html = ""
-        if offline_lines:
-            sections_html += f'<h3 style="color:#ef4444; margin-bottom:4px;">Offline</h3>{"".join(offline_lines)}'
-        if warning_lines:
-            sections_html += f'<h3 style="color:#eab308; margin-bottom:4px;">Upozorenje</h3>{"".join(warning_lines)}'
-        if recovery_lines:
-            sections_html += f'<h3 style="color:#22c55e; margin-bottom:4px;">Oporavak</h3>{"".join(recovery_lines)}'
-        body = f"""
+                if last["new_status"] == "offline":
+                    offline_lines.append(line)
+                elif last["new_status"] in ("warning", "on_battery", "low_battery", "power_blip", "nas_pool_problem", "nas_event"):
+                    warning_lines.append(line)
+                    warn_kinds[last["new_status"]] = warn_kinds.get(last["new_status"], 0) + 1
+                elif last["new_status"] in ("online", "nas_pool_ok"):
+                    recovery_lines.append(line)
+            if not (offline_lines or warning_lines or recovery_lines):
+                return None
+            subject_parts = []
+            _plus = lambda n: mt(lang, "digest.plus", n=n) if n else ""
+            # DIGEST_SUBJECT_V1 (4.12.2026): UPS stanja imenom u naslovu ("1 na bateriji"), ne kao "upozorenja"
+            _warn_txt = [mt(lang, f"w.{k}", n=warn_kinds[k]) for k in (
+                "low_battery", "on_battery", "power_blip", "nas_pool_problem", "warning", "nas_event") if warn_kinds.get(k)]
+            off_txt = mt(lang, "digest.offline", n=len(offline_lines)) + _plus(corr_counts["offline"])
+            rec_txt = mt(lang, "digest.recovery", n=len(recovery_lines)) + _plus(corr_counts["online"])
+            if offline_lines: subject_parts.append(off_txt)
+            subject_parts.extend(_warn_txt)
+            if recovery_lines: subject_parts.append(rec_txt)
+            subject = mt(lang, "digest.subject", t=tenant_label, parts=" · ".join(subject_parts))
+            summary_bits = []
+            if offline_lines:
+                summary_bits.append(f'<span style="color:#ef4444; font-weight:600;">{off_txt}</span>')
+            for _t in _warn_txt:
+                summary_bits.append(f'<span style="color:#eab308; font-weight:600;">{_t}</span>')
+            if recovery_lines:
+                summary_bits.append(f'<span style="color:#22c55e; font-weight:600;">{rec_txt}</span>')
+            summary_html = f'<p style="font-size:14px;">{" &nbsp;·&nbsp; ".join(summary_bits)}</p>'
+            sections_html = ""
+            if offline_lines:
+                sections_html += f'<h3 style="color:#ef4444; margin-bottom:4px;">{mt(lang, "h.offline")}</h3>{"".join(offline_lines)}'
+            if warning_lines:
+                sections_html += f'<h3 style="color:#eab308; margin-bottom:4px;">{mt(lang, "h.warning")}</h3>{"".join(warning_lines)}'
+            if recovery_lines:
+                sections_html += f'<h3 style="color:#22c55e; margin-bottom:4px;">{mt(lang, "h.recovery")}</h3>{"".join(recovery_lines)}'
+            body = f"""
         <div style="font-family: -apple-system, sans-serif; max-width: 560px;">
-          <h2 style="color:#374151;">Sažetak promena statusa</h2>
+          <h2 style="color:#374151;">{mt(lang, "digest.title")}</h2>
           {summary_html}
           {sections_html}
-          <p style="color:#888; font-size:12px; margin-top:20px;">Server Manager — automatska obavest (periodicni sažetak)</p>
+          <p style="color:#888; font-size:12px; margin-top:20px;">{mt(lang, "digest.footer")}</p>
         </div>
         """
-        await send_email(recipients, subject, body)
+            return subject, body
+
+        for lang, recipients in by_lang.items():
+            msg = render(lang)
+            if msg:
+                await send_email(recipients, *msg)
         await execute("DELETE FROM pending_notifications WHERE id = ANY($1::bigint[])", ids)
 
 # Lock sprecava da se periodicni digest i trenutni UPS flush preklope i
@@ -247,12 +328,8 @@ def start():
     logger.info(f"Notifikacioni digest pokrenut (interval: {cfg.notification_digest_interval_sec}s)")
 
 
-def _status_label(s: str) -> str:
-    return {"online": "ONLINE", "offline": "OFFLINE", "warning": "UPOZORENJE", "unknown": "NEPOZNATO",
-            "on_battery": "NA BATERIJI", "low_battery": "PRAZNA BATERIJA",
-            "power_blip": "KRATAK PREKID NAPAJANJA",
-            "nas_pool_problem": "PROBLEM SA POOL-OM", "nas_pool_ok": "POOL ISPRAVAN",
-            "nas_event": "DOGAĐAJ"}.get(s, s)
+def _status_label(s: str, lang: str = "sr") -> str:
+    return STATUS_LABEL[s][1 if lang == "en" else 0] if s in STATUS_LABEL else s
 
 
 async def notify_server_status(server: dict, old_status: str, new_status: str, metrics: dict | None = None):
@@ -546,11 +623,9 @@ async def notify_execution(execution_id: str):
     if not should_send:
         return
 
-    recipients = await get_recipients(str(exec_row["tenant_id"]))
-    if not recipients:
-        return
-
-    await send_execution_email(exec_row, recipients)
+    by_lang = await get_recipients_by_lang(str(exec_row["tenant_id"]))
+    for lang, recipients in by_lang.items():   # I18N_V1: mejl po jeziku primalaca
+        await send_execution_email(exec_row, recipients, lang)
 
 
 async def notify_scheduled_execution(execution_id: str, tenant_id: str,
@@ -571,11 +646,9 @@ async def notify_scheduled_execution(execution_id: str, tenant_id: str,
     if not should_send:
         return
 
-    recipients = await get_recipients(tenant_id)
-    if not recipients:
-        return
-
-    await send_execution_email(exec_row, recipients)
+    by_lang = await get_recipients_by_lang(tenant_id)
+    for lang, recipients in by_lang.items():   # I18N_V1
+        await send_execution_email(exec_row, recipients, lang)
 
 
 async def send_execution_report(execution_id: str, tenant_id: str, override_recipients: list[str] | None = None):
@@ -584,14 +657,15 @@ async def send_execution_report(execution_id: str, tenant_id: str, override_reci
     if not exec_row:
         raise ValueError("Execution nije pronadjen")
 
-    recipients = override_recipients or await get_recipients(tenant_id)
-    if not recipients:
+    by_lang = {"en": override_recipients} if override_recipients else await get_recipients_by_lang(tenant_id)
+    if not by_lang:
         raise ValueError("Nema definisanih primalaca za ovaj tenant")
 
-    await send_execution_email(exec_row, recipients)
+    for lang, recipients in by_lang.items():   # I18N_V1
+        await send_execution_email(exec_row, recipients, lang)
 
 
-async def send_execution_email(exec_row, recipients: list[str]):
+async def send_execution_email(exec_row, recipients: list[str], lang: str = "sr"):
     results = await fetch(
         "SELECT server_name, status, exit_code, duration_ms FROM execution_results WHERE execution_id=$1 ORDER BY server_name",
         exec_row["id"]
@@ -609,22 +683,22 @@ async def send_execution_email(exec_row, recipients: list[str]):
         for r in results
     )
 
-    subject = f"[Server Manager] Izveštaj: {exec_row['script_name']} ({exec_row['success_count']}✓ {exec_row['error_count']}✗)"
+    subject = mt(lang, "exec.subject", s=exec_row['script_name'], ok=exec_row['success_count'], err=exec_row['error_count'])
     body = f"""
     <div style="font-family: -apple-system, sans-serif; max-width: 600px;">
-      <h2 style="color:{status_color};">Izveštaj izvršavanja: {exec_row['script_name']}</h2>
-      <p><strong>Status:</strong> {exec_row['status']} | <strong>Uspešno:</strong> {exec_row['success_count']} |
-         <strong>Greške:</strong> {exec_row['error_count']} | <strong>Ukupno servera:</strong> {exec_row['server_count']}</p>
+      <h2 style="color:{status_color};">{mt(lang, "exec.title", s=exec_row['script_name'])}</h2>
+      <p><strong>Status:</strong> {exec_row['status']} | <strong>{mt(lang, "exec.ok")}:</strong> {exec_row['success_count']} |
+         <strong>{mt(lang, "exec.errors")}:</strong> {exec_row['error_count']} | <strong>{mt(lang, "exec.total")}:</strong> {exec_row['server_count']}</p>
       <table style="border-collapse:collapse; width:100%; font-size:13px; margin-top:12px;">
         <thead>
           <tr style="text-align:left; color:#888;">
             <th style="padding:4px 8px;">Server</th><th style="padding:4px 8px;">Status</th>
-            <th style="padding:4px 8px;">Exit kod</th><th style="padding:4px 8px;">Trajanje</th>
+            <th style="padding:4px 8px;">{mt(lang, "exec.exit")}</th><th style="padding:4px 8px;">{mt(lang, "exec.duration")}</th>
           </tr>
         </thead>
         <tbody>{rows_html}</tbody>
       </table>
-      <p style="color:#888; font-size:12px; margin-top:20px;">Server Manager — automatski izveštaj</p>
+      <p style="color:#888; font-size:12px; margin-top:20px;">{mt(lang, "exec.footer")}</p>
     </div>
     """
     await send_email(recipients, subject, body)

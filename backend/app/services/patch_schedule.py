@@ -340,10 +340,23 @@ async def run_schedule(srid: str, tid: str):
 RESULT_LABEL = {"updated": ("Ažurirano", "#22c55e"), "rebooted": ("Restartovan", "#22c55e"),
                 "up_to_date": ("Ažurno", "#22c55e"), "checked": ("Provereno", "#eab308"),
                 "failed": ("Greška", "#ef4444"), "skipped": ("Preskočeno", "#9ca3af")}
+RESULT_LABEL_EN = {"updated": "Updated", "rebooted": "Restarted", "up_to_date": "Up to date",
+                   "checked": "Checked", "failed": "Error", "skipped": "Skipped"}   # I18N_V1
+# I18N_V1: tekstovi mejla sa sazetkom (sr, en)
+_SUM = {
+    "updated": ("{n} ažurirano", "{n} updated"), "checked": ("{n} ima ažuriranja", "{n} with updates"),
+    "failed": ("{n} greška", "{n} failed"), "skipped": ("{n} preskočeno", "{n} skipped"),
+    "reboot": ("{n} treba restart", "{n} need a restart"), "none": ("sve ažurno", "all up to date"),
+    "interrupted": (" (prekinuto)", " (interrupted)"), "skipped_run": (" (preskočeno)", " (skipped)"),
+    "manual": (" · ručno pokrenuto", " · started manually"), "result": ("Rezultat", "Result"), "details": ("Detalji", "Details"),
+    "footer": ("Server Manager — zakazani patching. Detalji i izlaz: Patching → Izvršavanja.",
+               "Server Manager — scheduled patching. Details and output: Patching → Runs."),
+}
 
 
 async def send_summary(srid: str):
-    from app.services.notify import send_email, get_recipients
+    from app.services.notify import send_email, get_recipients_by_lang
+    from app.services.i18n import translate_text
     sr = await fetchrow(
         """SELECT sr.*, t.name AS tenant_name, t.alerts_enabled, ps.notify_on_failure, ps.notify_always
            FROM schedule_runs sr JOIN tenants t ON t.id = sr.tenant_id
@@ -355,41 +368,48 @@ async def send_summary(srid: str):
         r.get("result") in ("failed", "skipped") for r in res)
     if not (sr["notify_always"] or (sr["notify_on_failure"] and problem)):
         return
-    recipients = await get_recipients(str(sr["tenant_id"]))
-    if not recipients or not res:
+    by_lang = await get_recipients_by_lang(str(sr["tenant_id"]))
+    if not by_lang or not res:
         await execute("UPDATE schedule_runs SET emailed=true WHERE id=$1", srid)
         return
     cnt = {k: sum(1 for r in res if r.get("result") == k) for k in RESULT_LABEL}
     reboot_left = sum(1 for r in res if r.get("rebootRequired"))
-    parts = []
-    if cnt["updated"] + cnt["rebooted"]: parts.append(f"{cnt['updated'] + cnt['rebooted']} ažurirano")
-    if cnt["checked"]: parts.append(f"{cnt['checked']} ima ažuriranja")
-    if cnt["failed"]: parts.append(f"{cnt['failed']} greška")
-    if cnt["skipped"]: parts.append(f"{cnt['skipped']} preskočeno")
-    if reboot_left: parts.append(f"{reboot_left} treba restart")
-    if not parts: parts.append("sve ažurno")
-    subject = (f"[Server Manager] [{sr['tenant_name']}] Patching: {sr['schedule_name']} — " + " · ".join(parts)
-               + {"interrupted": " (prekinuto)", "skipped": " (preskočeno)"}.get(sr["status"], ""))
-    order = ["failed", "skipped", "updated", "rebooted", "checked", "up_to_date"]
-    rows = ""
-    for r in sorted(res, key=lambda r: (order.index(r["result"]) if r.get("result") in order else 9, r.get("server", ""))):
-        lbl, col = RESULT_LABEL.get(r.get("result"), (r.get("result"), "#9ca3af"))
-        rows += (f'<tr><td style="padding:4px 8px;border-bottom:1px solid #eee;">{r.get("server")}</td>'
-                 f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:{col};font-weight:600;">{lbl}</td>'
-                 f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:#555;">{r.get("note") or ""}</td></tr>')
     start = (sr["started_at"] or sr["occurrence"]).astimezone(_tz()).strftime("%d.%m.%Y %H:%M")
     end = (sr["finished_at"] or datetime.now(_tz())).astimezone(_tz()).strftime("%H:%M")
-    body = f"""
+    order = ["failed", "skipped", "updated", "rebooted", "checked", "up_to_date"]
+    sent = False
+    for lang, recipients in by_lang.items():   # I18N_V1: mejl po jeziku primalaca
+        T = lambda k, **kw: _SUM[k][1 if lang == "en" else 0].format(**kw)
+        parts = []
+        if cnt["updated"] + cnt["rebooted"]: parts.append(T("updated", n=cnt["updated"] + cnt["rebooted"]))
+        if cnt["checked"]: parts.append(T("checked", n=cnt["checked"]))
+        if cnt["failed"]: parts.append(T("failed", n=cnt["failed"]))
+        if cnt["skipped"]: parts.append(T("skipped", n=cnt["skipped"]))
+        if reboot_left: parts.append(T("reboot", n=reboot_left))
+        if not parts: parts.append(T("none"))
+        subject = (f"[Server Manager] [{sr['tenant_name']}] Patching: {sr['schedule_name']} — " + " · ".join(parts)
+                   + {"interrupted": T("interrupted"), "skipped": T("skipped_run")}.get(sr["status"], ""))
+        rows = ""
+        for r in sorted(res, key=lambda r: (order.index(r["result"]) if r.get("result") in order else 9, r.get("server", ""))):
+            lbl, col = RESULT_LABEL.get(r.get("result"), (r.get("result"), "#9ca3af"))
+            if lang == "en":
+                lbl = RESULT_LABEL_EN.get(r.get("result"), lbl)
+            note = translate_text(r.get("note") or "", lang)
+            rows += (f'<tr><td style="padding:4px 8px;border-bottom:1px solid #eee;">{r.get("server")}</td>'
+                     f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:{col};font-weight:600;">{lbl}</td>'
+                     f'<td style="padding:4px 8px;border-bottom:1px solid #eee;color:#555;">{note}</td></tr>')
+        body = f"""
     <div style="font-family:-apple-system,sans-serif;max-width:640px;">
       <h2 style="color:#374151;">Patching — {sr['schedule_name']}{(' (' + sr['server_name'] + ')') if sr['server_name'] else ''}</h2>
-      <p style="font-size:14px;color:#555;">{start} – {end}{' · ručno pokrenuto' if sr['manual'] else ''}</p>
+      <p style="font-size:14px;color:#555;">{start} – {end}{T("manual") if sr['manual'] else ''}</p>
       <table style="border-collapse:collapse;font-size:13px;width:100%;">
-        <tr style="text-align:left;color:#888;"><th style="padding:4px 8px;">Server</th><th style="padding:4px 8px;">Rezultat</th><th style="padding:4px 8px;">Detalji</th></tr>
+        <tr style="text-align:left;color:#888;"><th style="padding:4px 8px;">Server</th><th style="padding:4px 8px;">{T("result")}</th><th style="padding:4px 8px;">{T("details")}</th></tr>
         {rows}
       </table>
-      <p style="color:#888;font-size:12px;margin-top:20px;">Server Manager — zakazani patching. Detalji i izlaz: Patching → Izvršavanja.</p>
+      <p style="color:#888;font-size:12px;margin-top:20px;">{T("footer")}</p>
     </div>"""
-    if await send_email(recipients, subject, body):
+        sent = await send_email(recipients, subject, body) or sent
+    if sent:
         await execute("UPDATE schedule_runs SET emailed=true WHERE id=$1", srid)
 
 

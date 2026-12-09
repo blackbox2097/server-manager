@@ -20,7 +20,17 @@ napraviti git tag `vX.Y.Z`.
   Administracija (tenanti, operateri, SMTP, backup/restore i ekran tokom restore-a). Tip kabla i
   boja čuvaju se kao i do sada, prevode se samo pri prikazu. Format datuma i vremena je isti na oba
   jezika (9. 12. 2026. 14:05); po jeziku se menjaju samo nazivi dana i meseci.
-- Superadmin bira jezik operatera pri kreiranju i izmeni naloga (novi operater: engleski). U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
+- Superadmin bira jezik operatera pri kreiranju i izmeni naloga (novi operater: engleski).
+- Poruke o greškama koje vraća server (nije pronađen, već postoji, nije dozvoljeno, provere
+  unosa…) stižu na jeziku korisnika; na srpskom su ispravljene kvačice („pronađen“, „već“).
+- Razlozi upozorenja (CPU/RAM/Disk iznad praga, greške i odbačeni paketi na portovima, stanja
+  UPS-a, problemi pool-ova i diskova na NAS-u) prikazuju se na jeziku korisnika — u listama, na
+  Dashboardu i u Logovima, i za zapise od ranije.
+- Patching: dijagnoza neuspelog ažuriranja (uzrok, detalj, savet), greške provere i restarta i
+  napomene po serveru u istoriji zakazanog patchinga prikazuju se na jeziku korisnika.
+- Mejlovi (sažetak promena statusa, izveštaj o izvršavanju, zakazani patching, test SMTP-a) šalju
+  se na jeziku primaoca; jezik se bira za svaku adresu na strani Alarmi. Postojeći primaoci
+  dobijaju srpski, novi podrazumevano engleski. U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
   otkazivanje skripte, automatski SSH ključ, blokirana prijava).
 - Ispravka: uključivanje/isključivanje pravila automatizacije brisalo je izabrani server na kome
   se skripta izvršava (pravilo se vraćalo na „server događaja“).

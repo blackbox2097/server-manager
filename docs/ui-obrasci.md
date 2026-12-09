@@ -278,5 +278,8 @@ Interfejs je na engleskom (podrazumevano) i srpskom (I18N_V1, `i18next` + `react
   modul `none`/`other`) ostaju iste u bazi; prevode se samo pri prikazu (`cableTypeLabel`,
   `colorLabel`, `moduleLabel` u `Cabling.jsx`). Mape naziva (`TYPE_BADGE`, `STATE_LABEL`…) koje
   koristi više mesta mogu biti `Proxy` ka `i18n.t`, pa postojeći kod `MAPA[k]` radi bez izmene.
+- Tekst stanja koji dolazi sa backenda (`last_error`, `reason`, `error_message` u logu) se
+  prikazuje kroz `msgT(...)` iz `utils/msgText.js`; nov takav tekst u backendu = nov red u
+  `backend/app/status_messages.json`.
 - Stavke sidebar-a imaju ključ prevoda kao `label`; grupe imaju i stalan `id` (pamćenje
   otvoreno/zatvoreno ne zavisi od jezika).

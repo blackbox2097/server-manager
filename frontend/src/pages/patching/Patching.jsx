@@ -13,6 +13,7 @@ import { Modal, Alert, Spinner, Empty, ConfirmDialog, useColumnWidths, ResizeTh,
 import { RunsTab, ServerPolicyTab, ACTION_LABEL, relTime } from './PatchSchedule';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import { dateLocale } from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 const OS_LABEL = { debian: 'Debian/Ubuntu', rhel: 'RHEL/Fedora', alpine: 'Alpine', windows: 'Windows' };
 
@@ -44,7 +45,7 @@ function StatusCell({ s }) {
   if (st === 'pending_approval') return <span className="flex items-center gap-1.5 text-purple-300 text-xs"><Clock size={12} />{t('patching.st.pending')}{s.requested_by_name ? ` (${s.requested_by_name})` : ''}</span>;
   if (st === 'completed') return <span className="flex items-center gap-1.5 text-green-400 text-xs"><CheckCircle2 size={12} />{t('patching.st.completed')}</span>;
   if (st === 'failed' || st === 'check_failed') return (
-    <span className="flex items-center gap-1.5 text-red-400 text-xs" title={s.error || ''}>
+    <span className="flex items-center gap-1.5 text-red-400 text-xs" title={msgT(s.error) || ''}>
       <XCircle size={12} />{st === 'failed' ? t('patching.st.failed') : t('patching.st.checkFailed')}
     </span>
   );
@@ -60,10 +61,10 @@ function Diagnosis({ run }) {
   if (!fr && !run.error) return null;
   return (
     <div className="border border-red-900 bg-red-950/40 rounded-lg p-3 text-sm space-y-1">
-      <div className="text-red-300 font-medium">{fr?.title || run.error}</div>
-      {fr?.detail && <div className="text-red-200/80 text-xs">{fr.detail}</div>}
-      {fr?.hint && <div className="text-gray-300 text-xs">{fr.hint}</div>}
-      {fr && run.error && fr.title !== run.error && <div className="text-gray-500 text-xs">{run.error}</div>}
+      <div className="text-red-300 font-medium">{msgT(fr?.title || run.error)}</div>
+      {fr?.detail && <div className="text-red-200/80 text-xs">{msgT(fr.detail)}</div>}
+      {fr?.hint && <div className="text-gray-300 text-xs">{msgT(fr.hint)}</div>}
+      {fr && run.error && fr.title !== run.error && <div className="text-gray-500 text-xs">{msgT(run.error)}</div>}
     </div>
   );
 }
@@ -95,7 +96,7 @@ function RebootBox({ run, server, onAction, busy, canManage, isSuperadmin }) {
     </div>
   );
   const failLine = rs === 'failed' && (
-    <div className="border border-red-900 bg-red-950/40 rounded-lg p-3 text-sm text-red-300">{t('patching.rb.failed', { err: run.reboot_error })}</div>
+    <div className="border border-red-900 bg-red-950/40 rounded-lg p-3 text-sm text-red-300">{t('patching.rb.failed', { err: msgT(run.reboot_error) })}</div>
   );
   if (!run.reboot_required) return <>{doneLine}{failLine}</>;
   return (

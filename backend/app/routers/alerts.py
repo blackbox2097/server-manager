@@ -32,6 +32,14 @@ class AlertSettingsUp(BaseModel):
 
 class RecipientIn(BaseModel):
     email: EmailStr
+    language: str = "en"   # I18N_V1: jezik mejlova za ovog primaoca
+
+
+class RecipientUp(BaseModel):
+    language: str
+
+
+_LANGS = ("en", "sr")   # I18N_V1
 
 
 # ── Podesavanja alarma ───────────────────────────────────────────────────────
@@ -97,23 +105,39 @@ async def update_alert_settings(tid: str, body: AlertSettingsUp, user=Depends(ge
 async def list_recipients(tid: str, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user)
     rows = await fetch(
-        "SELECT id, email, active, created_at FROM alert_recipients WHERE tenant_id=$1 ORDER BY email", tid)
+        "SELECT id, email, active, created_at, language FROM alert_recipients WHERE tenant_id=$1 ORDER BY email", tid)
     return [dict(r) for r in rows]
 
 
 @router.post("/{tid}/alert-recipients", status_code=201)
 async def add_recipient(tid: str, body: RecipientIn, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_servers_manage")
+    if body.language not in _LANGS:
+        raise HTTPException(400, "Nepoznat jezik")
     try:
         row = await fetchrow(
-            """INSERT INTO alert_recipients (tenant_id, email, created_by)
-               VALUES ($1,$2,$3) RETURNING id, email, active, created_at""",
-            tid, str(body.email), user["id"])
+            """INSERT INTO alert_recipients (tenant_id, email, created_by, language)
+               VALUES ($1,$2,$3,$4) RETURNING id, email, active, created_at, language""",
+            tid, str(body.email), user["id"], body.language)
         return dict(row)
     except Exception as e:
         if "unique" in str(e).lower():
             raise HTTPException(409, "Ova email adresa je vec dodata")
         raise HTTPException(500, str(e))
+
+
+@router.put("/{tid}/alert-recipients/{rid}")
+async def update_recipient(tid: str, rid: str, body: RecipientUp, user=Depends(get_current_user)):
+    """I18N_V1: promena jezika mejlova za primaoca."""
+    await check_tenant_perm(tid, user, "perm_servers_manage")
+    if body.language not in _LANGS:
+        raise HTTPException(400, "Nepoznat jezik")
+    row = await fetchrow(
+        """UPDATE alert_recipients SET language=$3 WHERE id=$1 AND tenant_id=$2
+           RETURNING id, email, active, created_at, language""", rid, tid, body.language)
+    if not row:
+        raise HTTPException(404, "Primalac nije pronadjen")
+    return dict(row)
 
 
 @router.delete("/{tid}/alert-recipients/{rid}")

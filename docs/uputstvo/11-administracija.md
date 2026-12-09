@@ -19,7 +19,8 @@ izabran (poglavlje 9).
 ## Operateri
 
 Admin → **Operateri → Novi operater**:
-- **Username** (obavezno), **Puno ime**, **Email**.
+- **Username** (obavezno), **Puno ime**, **Email**, **Jezik** interfejsa (operater ga posle može
+  i sam da promeni u korisničkom meniju).
 - **Lozinka** — najmanje 10 karaktera.
 - **Tenanti i dozvole** — za svaki tenant koji operater treba da vidi, uključuju se dozvole (tabela
   u sadržaju uputstva, „Ko šta vidi“). Bez dodeljenog tenanta operater posle prijave ne vidi ništa.

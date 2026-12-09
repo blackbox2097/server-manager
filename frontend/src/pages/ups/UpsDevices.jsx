@@ -13,6 +13,7 @@ import useAuthStore from '../../store/authStore';
 import { Modal, ConfirmDialog, Alert, Spinner, Empty, MeterBar, Select, useClosing, ExpandPanel,
   useColumnWidths, ResizeTh, ColumnsResetButton, COL_SPACER } from '../../components/ui';
 import { useTranslation } from 'react-i18next';   // I18N_V1
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: label je kljuc prevoda (ups.status.*)
 export const UPS_STATUS = {
@@ -354,7 +355,7 @@ const UpsForm = memo(function UpsForm({ upsRef, tenantId, onSave, onClose }) {
             {[testRes.manufacturer, testRes.model].filter(Boolean).join(' ')}
             {testRes.profile && <span className="text-gray-500">{t('ups.form.profile', { p: testRes.profile === 'mikrotik' ? 'MikroTik' : 'RFC 1628' })}</span>}
             <span className="text-gray-500">{t('ups.form.vars', { count: testRes.varCount })}</span>
-            {testRes.reason && <span className="text-yellow-400">· {testRes.reason}</span>}
+            {testRes.reason && <span className="text-yellow-400">· {msgT(testRes.reason)}</span>}
           </span>
         ))}
       </div>
@@ -392,7 +393,7 @@ const UpsDetails = memo(function UpsDetails({ tenantId, upsId }) {
   const keys = Object.keys(vars).sort();
   return (
     <div className="space-y-3">   {/* prstenovi uklonjeni (8.12.2026) -- iste vrednosti su vec u redu tabele */}
-      {data.last_error && <div className="text-xs text-yellow-400">{t('ups.lastMessage', { msg: data.last_error })}</div>}
+      {data.last_error && <div className="text-xs text-yellow-400">{t('ups.lastMessage', { msg: msgT(data.last_error) })}</div>}
       {keys.length === 0 ? (
         <div className="text-xs text-gray-500 py-2">{t('ups.noData')}</div>
       ) : (
@@ -567,7 +568,7 @@ export default function UpsDevices() {
                           {u.replace_battery && <span className="badge-orange">{t('ups.replaceBattery')}</span>}
                         </div>
                         {u.status !== 'online' && u.last_error && (
-                          <div className="text-xs text-gray-500 mt-0.5 truncate" title={u.last_error}>{u.last_error}</div>
+                          <div className="text-xs text-gray-500 mt-0.5 truncate" title={msgT(u.last_error)}>{msgT(u.last_error)}</div>
                         )}
                       </td>
                       <td className="py-2.5 px-3">

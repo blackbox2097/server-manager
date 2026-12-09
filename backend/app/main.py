@@ -94,6 +94,30 @@ if cfg.node_env != "production":
     app.add_middleware(CORSMiddleware, allow_origins=["*"],
                        allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+# I18N_V1: poruke gresaka (HTTPException i validacija) na jeziku korisnika (Accept-Language)
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from starlette.exceptions import HTTPException as _StarletteHTTPException
+from app.services.i18n import translate as _tr, lang_of as _lang_of
+
+
+@app.exception_handler(_StarletteHTTPException)
+async def _i18n_http_exception(request, exc):
+    if isinstance(exc.detail, str):
+        exc.detail = _tr(exc.detail, _lang_of(request))
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def _i18n_validation(request, exc):
+    lang = _lang_of(request)
+    for e in exc.errors():
+        msg = e.get("msg")
+        if isinstance(msg, str) and msg.startswith("Value error, "):
+            e["msg"] = _tr(msg[len("Value error, "):], lang)
+    return await request_validation_exception_handler(request, exc)
+
+
 import time as _diag_time
 
 @app.middleware("http")

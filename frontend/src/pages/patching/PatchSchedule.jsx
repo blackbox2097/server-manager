@@ -10,6 +10,7 @@ import HelpBox from '../../components/HelpBox';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n, { dateLocale } from '../../i18n';
 import { relTime as schedRelTime } from '../../utils/scheduleText';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: ACTION_LABEL je kljuc -> tekst (prevod), relTime iz utils/scheduleText (jedna implementacija)
 export const ACTION_LABEL = new Proxy({}, { get: (_, a) => i18n.t(`schedule.action.${String(a)}`) });
@@ -58,7 +59,7 @@ export function RunsTab({ tenantId }) {
                     <tr key={i} className="border-t border-gray-800/40">
                       <td className="py-1.5 pl-10 pr-3 text-gray-300 w-56">{x.server}</td>
                       <td className={`py-1.5 px-3 w-28 ${RESULT[x.result] || ''}`}>{RESULT[x.result] ? t(`patching.result.${x.result}`) : x.result}</td>
-                      <td className="py-1.5 px-3 text-gray-400">{x.note}</td>
+                      <td className="py-1.5 px-3 text-gray-400">{msgT(x.note)}</td>
                     </tr>
                   ))}
                   {sum.length === 0 && <tr><td className="py-2 pl-10 text-gray-500">{t('schedule.cal.noServer')}</td></tr>}
