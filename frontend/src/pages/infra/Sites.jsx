@@ -8,8 +8,10 @@ import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import { Alert, Spinner, Empty } from '../../components/ui';
 import { SiteForm, errMsg } from './Site';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 export default function Sites() {
+  const { t } = useTranslation();   // I18N_V1
   const { activeTenant, hasPerm } = useAuthStore();
   const tenantId = activeTenant?.id;
   const canManage = hasPerm('perm_network_manage');
@@ -26,7 +28,7 @@ export default function Sites() {
       const [s, r] = await Promise.all([
         api.get(`/tenants/${tenantId}/infra/sites`), api.get(`/tenants/${tenantId}/infra/rooms`)]);
       setSites(s.data); setRooms(r.data); setErr('');
-    } catch (e) { setErr(errMsg(e, 'Greška pri učitavanju')); }
+    } catch (e) { setErr(errMsg(e, t('common.loadError'))); }
   }, [tenantId]);
   useEffect(() => { setSites(null); load(); }, [load]);
 
@@ -38,22 +40,22 @@ export default function Sites() {
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
-        <h1 className="text-xl font-semibold">Lokacije i rackovi</h1>
+        <h1 className="text-xl font-semibold">{t('infra.title')}</h1>
         <div className="flex items-center gap-2">
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder="Lokacija ili prostorija…" value={q} onChange={e => setQ(e.target.value)} />
+            <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder={t('infra.searchPh')} value={q} onChange={e => setQ(e.target.value)} />
           </div>
-          {canManage && <button className="btn-primary" onClick={() => setForm(true)}><Plus size={16} /> Nova lokacija</button>}
+          {canManage && <button className="btn-primary" onClick={() => setForm(true)}><Plus size={16} /> {t('infra.newSite')}</button>}
         </div>
       </div>
 
       {err && <Alert type="error" message={err} onClose={() => setErr('')} />}
-      {!sites ? <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> Učitavam…</div>
+      {!sites ? <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> {t('common.loading')}</div>
         : sites.length === 0 ? (
-          <Empty icon={Building2} title="Još nema lokacija"
-            subtitle="Lokacija je objekat (zgrada). U njoj su prostorije, a u prostorijama rackovi."
-            action={canManage && <button className="btn-primary" onClick={() => setForm(true)}><Plus size={16} /> Nova lokacija</button>} />
+          <Empty icon={Building2} title={t('infra.noSitesTitle')}
+            subtitle={t('infra.noSitesSubtitle')}
+            action={canManage && <button className="btn-primary" onClick={() => setForm(true)}><Plus size={16} /> {t('infra.newSite')}</button>} />
         ) : (
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
             {shown.map(s => {
@@ -69,9 +71,9 @@ export default function Sites() {
                     </div>
                   </div>
                   <div className="flex gap-4 text-xs text-gray-400">
-                    <span><span className="text-gray-100">{s.room_count}</span> prostorija</span>
-                    <span><span className="text-gray-100">{s.rack_count}</span> rack.</span>
-                    <span><span className="text-gray-100">{s.device_count}</span> uređaja</span>
+                    <span><span className="text-gray-100">{s.room_count}</span> {t('infra.rooms', { count: s.room_count })}</span>
+                    <span><span className="text-gray-100">{s.rack_count}</span> {t('infra.racks')}</span>
+                    <span><span className="text-gray-100">{s.device_count}</span> {t('infra.devices', { count: s.device_count })}</span>
                   </div>
                   {rs.length > 0 && (
                     <div className="flex flex-wrap gap-1.5" onClick={e => e.stopPropagation()}>

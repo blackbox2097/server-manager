@@ -10,18 +10,19 @@ import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import { Spinner, Alert, Empty, Select } from '../../components/ui';
 import Faceplate from '../../components/rack/Faceplate';
+import { Trans, useTranslation } from 'react-i18next';   // I18N_V1
+import i18n from '../../i18n';   // I18N_V1
 import { loadModelList, loadModel, mapInterfaces } from '../../components/rack/deviceModels';
 
-const TYPE_LABEL = {
-  switch: 'Switch', router: 'Router', firewall: 'Firewall', ap: 'AP / link', patch_panel: 'Patch panel',
-  fiber_panel: 'Optički panel', ups: 'UPS', server: 'Server', nas: 'NAS', pdu: 'PDU', pc: 'Računar', nvr: 'NVR',
-  shelf: 'Polica', blank: 'Slepa ploča', cable_manager: 'Organizator kablova', other: 'Ostalo',
-};
-const MOUNT_LABEL = { rack: 'rack', ears: 'uši', bracket: 'nosač', none: 'van racka' };
-const STATE_LABEL = { up: 'gore', down: 'dole', disabled: 'isključen', notPresent: 'prazan', unknown: '—' };
+// I18N_V1: nazivi iz prevoda (models.type/mount/state.*); X_LABEL[k] radi kao i ranije
+const tr = (pfx) => new Proxy({}, { get: (_, k) => i18n.t(`${pfx}.${String(k)}`, { defaultValue: '' }) || undefined });
+const TYPE_LABEL = tr('models.type');
+const MOUNT_LABEL = tr('models.mount');
+const STATE_LABEL = tr('models.state');
 
 function Legend() {
-  const items = [['#639922', 'link gore'], ['#5F5E5A', 'link dole'], ['#A32D2D', 'isključen (admin)'], ['dashed', 'prazan / notPresent'], ['#26282b', 'nije povezan sa SNMP']];
+  const { t } = useTranslation();   // I18N_V1
+  const items = [['#639922', t('models.legend.up')], ['#5F5E5A', t('models.legend.down')], ['#A32D2D', t('models.legend.disabled')], ['dashed', t('models.legend.notPresent')], ['#26282b', t('models.legend.noSnmp')]];
   return (
     <div className="flex flex-wrap gap-4 text-xs text-gray-400">
       {items.map(([c, l]) => (
@@ -36,12 +37,13 @@ function Legend() {
 }
 
 function PortTable({ model, mapping }) {
+  const { t } = useTranslation();   // I18N_V1
   const rows = (model.ports || []).filter(p => !['power'].includes(p.type));
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead><tr className="text-xs text-gray-500 uppercase tracking-wider">
-          {['Port', 'Tip', 'Brzina', 'PoE', 'SNMP ime', ...(mapping ? ['Interfejs', 'Stanje'] : [])].map(h =>
+          {['port', 'type', 'speed', 'poe', 'snmp', ...(mapping ? ['iface', 'state'] : [])].map(k => t(`models.col.${k}`)).map(h =>
             <th key={h} className="text-left py-2 px-3 font-medium">{h}</th>)}
         </tr></thead>
         <tbody>
@@ -56,8 +58,8 @@ function PortTable({ model, mapping }) {
                 <td className="py-1.5 px-3 font-mono text-gray-400">{p.snmp_name || '—'}</td>
                 {mapping && <>
                   <td className="py-1.5 px-3 font-mono">
-                    {m ? <>{m.iface.if_name}{m.how === 'redosled' && <span className="badge-yellow ml-2">po redosledu</span>}</>
-                       : <span className="text-gray-600">{p.snmp_name ? 'nije povezan' : '—'}</span>}
+                    {m ? <>{m.iface.if_name}{m.how === 'redosled' && <span className="badge-yellow ml-2">{t('models.byOrder')}</span>}</>
+                       : <span className="text-gray-600">{p.snmp_name ? t('models.notLinked') : '—'}</span>}
                   </td>
                   <td className="py-1.5 px-3">{p.snmp_name ? STATE_LABEL[mapping.state[p.name]] : '—'}</td>
                 </>}
@@ -71,6 +73,7 @@ function PortTable({ model, mapping }) {
 }
 
 function ModelDetail({ model, device, onClose }) {
+  const { t } = useTranslation();   // I18N_V1
   const [sel, setSel] = useState(null);
   const [ifaces, setIfaces] = useState(null);
   const [err, setErr] = useState('');
@@ -80,7 +83,7 @@ function ModelDetail({ model, device, onClose }) {
     if (!device) return;
     api.get(`/tenants/${device.tenantId}/network-devices/${device.id}/interfaces`)
       .then(r => setIfaces(r.data.interfaces))
-      .catch(e => setErr(e.response?.data?.detail || 'Greška pri učitavanju interfejsa'));
+      .catch(e => setErr(e.response?.data?.detail || t('models.ifLoadError')));
   }, [model.id, device?.id]);
 
   const mapping = useMemo(() => (ifaces ? mapInterfaces(model, ifaces) : null), [model, ifaces]);
@@ -98,7 +101,7 @@ function ModelDetail({ model, device, onClose }) {
             <span className="font-mono">{model.id}</span>
             {model.sku && <> · {model.sku}</>}
             {' · '}{TYPE_LABEL[model.type] || model.type}
-            {' · '}{model.form.height_u ? `${model.form.height_u}U` : 'van racka'} ({MOUNT_LABEL[model.form.mount]})
+            {' · '}{model.form.height_u ? `${model.form.height_u}U` : t('models.outsideRack')} ({MOUNT_LABEL[model.form.mount]})
           </p>
         </div>
         <button className="btn-ghost" onClick={onClose}><X size={16} /></button>
@@ -114,9 +117,9 @@ function ModelDetail({ model, device, onClose }) {
 
       {device && <Legend />}
       {err && <Alert type="error" message={err} />}
-      {device && !ifaces && !err && <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> Učitavam interfejse…</div>}
+      {device && !ifaces && !err && <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> {t('models.loadingIf')}</div>}
       {mapping && mapping.unmatched.length > 0 && (
-        <Alert type="warning" message={`Portovi bez SNMP interfejsa: ${mapping.unmatched.join(', ')}`} />
+        <Alert type="warning" message={t('models.unmatched', { list: mapping.unmatched.join(', ') })} />
       )}
 
       {selPort && (
@@ -135,6 +138,7 @@ function ModelDetail({ model, device, onClose }) {
 }
 
 function MatchReport({ models, onOpen }) {
+  const { t } = useTranslation();   // I18N_V1
   const [rows, setRows] = useState(null);
   const [errors, setErrors] = useState([]);
   const [err, setErr] = useState('');
@@ -144,12 +148,12 @@ function MatchReport({ models, onOpen }) {
     setRows(null); setErr('');
     Promise.all([api.get('/device-models/_match-report'), api.get('/device-models/_errors')])
       .then(([r, e]) => { setRows(r.data); setErrors(e.data); })
-      .catch(e => setErr(e.response?.data?.detail || 'Greška pri učitavanju'));
+      .catch(e => setErr(e.response?.data?.detail || t('common.loadError')));
   };
   useEffect(load, []);
 
   if (err) return <Alert type="error" message={err} />;
-  if (!rows) return <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> Učitavam…</div>;
+  if (!rows) return <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> {t('common.loading')}</div>;
   const shown = onlyMissing ? rows.filter(r => !r.model) : rows;
   const matched = rows.filter(r => r.model).length;
 
@@ -157,17 +161,17 @@ function MatchReport({ models, onOpen }) {
     <div className="card space-y-3">
       {errors.length > 0 && <Alert type="error" message={`Neispravne definicije: ${errors.map(e => `${e.file} (${e.error})`).join('; ')}`} />}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-gray-400">Prepoznato <span className="text-gray-100">{matched}</span> od {rows.length} uređaja. Klik na prepoznat uređaj prikazuje ploču sa stanjem portova.</p>
+        <p className="text-sm text-gray-400"><Trans i18nKey="models.matched" values={{ matched, total: rows.length }} components={{ b: <span className="text-gray-100" /> }} /></p>
         <div className="flex items-center gap-3">
           <label className="text-xs text-gray-400 inline-flex items-center gap-1.5">
             <input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} /> samo neprepoznati
           </label>
-          <button className="btn-secondary" onClick={load}><RefreshCw size={14} /> Osveži</button>
+          <button className="btn-secondary" onClick={load}><RefreshCw size={14} /> {t('models.refresh')}</button>
         </div>
       </div>
       <table className="w-full text-sm">
         <thead><tr className="text-xs text-gray-500 uppercase tracking-wider">
-          {['Tenant', 'Uređaj', 'Opis (sysDescr)', 'Model'].map(h => <th key={h} className="text-left py-2 px-3 font-medium">{h}</th>)}
+          {['tenant', 'device', 'descr', 'model'].map(k => t(`models.col.${k}`)).map(h => <th key={h} className="text-left py-2 px-3 font-medium">{h}</th>)}
         </tr></thead>
         <tbody>
           {shown.map(r => (
@@ -186,6 +190,7 @@ function MatchReport({ models, onOpen }) {
 }
 
 export default function DeviceModels() {
+  const { t } = useTranslation();   // I18N_V1
   const { user } = useAuthStore();
   const isSuperadmin = user?.role === 'superadmin';
   const [list, setList] = useState(null);
@@ -203,7 +208,7 @@ export default function DeviceModels() {
         const full = await Promise.all(l.map(s => loadModel(s.id)));
         setModels(Object.fromEntries(full.map(m => [m.id, m])));
       })
-      .catch(e => setErr(e.response?.data?.detail || 'Greška pri učitavanju biblioteke'));
+      .catch(e => setErr(e.response?.data?.detail || t('models.libLoadError')));
   }, []);
 
   const groups = useMemo(() => {
@@ -222,23 +227,23 @@ export default function DeviceModels() {
     <div className="space-y-4">
       <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
         <div className="flex items-center gap-4">
-          <h1 className="text-xl font-semibold">Modeli uređaja</h1>
+          <h1 className="text-xl font-semibold">{t('models.title')}</h1>
           {isSuperadmin && (
             <div className="flex gap-1">
-              <button className={tab === 'library' ? 'btn-secondary' : 'btn-ghost'} onClick={() => setTab('library')}>Biblioteka</button>
-              <button className={tab === 'match' ? 'btn-secondary' : 'btn-ghost'} onClick={() => setTab('match')}>Prepoznavanje</button>
+              <button className={tab === 'library' ? 'btn-secondary' : 'btn-ghost'} onClick={() => setTab('library')}>{t('models.tabLibrary')}</button>
+              <button className={tab === 'match' ? 'btn-secondary' : 'btn-ghost'} onClick={() => setTab('match')}>{t('models.tabMatch')}</button>
             </div>
           )}
         </div>
         {tab === 'library' && (
           <div className="flex items-center gap-2">
             <Select className="input py-1.5 text-sm w-44 glass" value={type} onChange={e => setType(e.target.value)}>
-              <option value="">Svi tipovi</option>
-              {types.map(t => <option key={t} value={t}>{TYPE_LABEL[t] || t}</option>)}
+              <option value="">{t('models.allTypes')}</option>
+              {types.map(ty => <option key={ty} value={ty}>{TYPE_LABEL[ty] || ty}</option>)}
             </Select>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-              <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder="Pretraga…" value={q} onChange={e => setQ(e.target.value)} />
+              <input className="input pl-8 py-1.5 text-sm w-56 glass" placeholder={t('models.searchPh')} value={q} onChange={e => setQ(e.target.value)} />
             </div>
           </div>
         )}
@@ -252,9 +257,9 @@ export default function DeviceModels() {
       )}
 
       {tab === 'library' && (!list ? (
-        <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> Učitavam biblioteku…</div>
+        <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> {t('models.loadingLib')}</div>
       ) : groups.length === 0 ? (
-        <Empty icon={Boxes} title="Nema modela" subtitle="Promeni pretragu ili filter" />
+        <Empty icon={Boxes} title={t('models.noModels')} subtitle={t('models.noModelsSub')} />
       ) : groups.map(([vendor, items]) => (
         <div key={vendor} className="space-y-2">
           <h2 className="text-sm font-medium text-gray-400">{vendor}</h2>
@@ -267,7 +272,7 @@ export default function DeviceModels() {
                   <div className="flex justify-between items-baseline gap-2 mb-2">
                     <span className="text-sm font-medium truncate">{s.model}</span>
                     <span className="text-xs text-gray-500 whitespace-nowrap">
-                      {s.heightU ? `${s.heightU}U` : 'van racka'} · {s.portCount} port.
+                      {s.heightU ? `${s.heightU}U` : t('models.outsideRack')} · {t('models.ports', { count: s.portCount })}
                     </span>
                   </div>
                   <div className="bg-gray-950 rounded-md p-2" style={{ minHeight: 40 }}>

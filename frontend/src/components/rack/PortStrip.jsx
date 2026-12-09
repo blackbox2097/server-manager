@@ -4,10 +4,10 @@
 // pozadi (paneli). Port se identifikuje KLJUCEM (combo SFP: "ime@sfp").
 import React from 'react';
 import { cableHex, portKey } from './Faceplate';
+import i18n from '../../i18n';   // I18N_V1
 
-export const STATE_LABEL = {
-  up: 'gore', down: 'dole', disabled: 'isključen (admin)', notPresent: 'prazan / nije prisutan', unknown: 'nema podatka',
-};
+// I18N_V1: naziv stanja porta iz prevoda (infra.portState.*); STATE_LABEL[st] radi kao i ranije
+export const STATE_LABEL = new Proxy({}, { get: (_, k) => i18n.t(`infra.portState.${String(k)}`, { defaultValue: '' }) || undefined });
 export const STRIP_HIDDEN = new Set(['power', 'usb', 'outlet']);
 export const STRIP_CLS = {
   up:         'bg-green-600 border-green-500 text-white',
@@ -69,8 +69,8 @@ export default function PortStrip({ model, states, info, selected, onPick, cable
               const cab = cables?.[key];
               const title = [
                 `${n}${b.combo ? ' (SFP)' : ''}`, `${b.type.toUpperCase()}${b.speed ? ' ' + b.speed : ''}`,
-                states ? STATE_LABEL[st] || st : null, info?.[n], labels?.[key] ? `oznaka: ${labels[key]}` : null,
-                cab?.front ? 'kabl spreda' : null, cab?.rear ? 'kabl pozadi' : null, off ? 'zauzet' : null,
+                states ? STATE_LABEL[st] || st : null, info?.[n], labels?.[key] ? i18n.t('infra.port.labelPrefix', { v: labels[key] }) : null,
+                cab?.front ? i18n.t('infra.port.cableFront') : null, cab?.rear ? i18n.t('infra.port.cableRear') : null, off ? i18n.t('infra.port.busy') : null,
               ].filter(Boolean).join(' · ');
               return (
                 <button key={key} type="button" disabled={off} onClick={() => onPick?.(key)} title={title}

@@ -13,6 +13,8 @@ import { loadModelList, loadModel, mapInterfaces, portStates as computePortState
 import PortStrip, { STATE_LABEL, STRIP_CLS, STRIP_HIDDEN } from '../../components/rack/PortStrip';
 import { RoomForm } from './Site';
 import { PortDetail, CableDialog, indexCables, cableMarks } from './Cabling';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n from '../../i18n';
 
 const ROW_H = 46;                                    // px po 1U u normalnom prikazu
 const NAMES_W = 190;                                 // kolona sa nazivima desno od racka
@@ -26,7 +28,8 @@ const STATUS_DOT = {
   online: 'bg-green-500', offline: 'bg-red-500', warning: 'bg-yellow-500',
   on_battery: 'bg-orange-500', low_battery: 'bg-red-500',
 };
-const KIND_LABEL = { network: 'Mrežni uređaj', server: 'Server', ups: 'UPS', nas: 'NAS' };
+// I18N_V1: nazivi iz prevoda
+const KIND_LABEL = new Proxy({}, { get: (_, k) => i18n.t(`infra.kind.${String(k)}`) });
 
 // RACK_NAS_V1: status lampica -- sopstvena veza sa monitoringom, a stavka bez nje
 // (npr. ekstenzija diskova) preuzima stanje glavne stavke preko "Povezano sa"
@@ -51,6 +54,7 @@ function fits(rack, devices, selfId, topRow, h) {
 function RackColumn({ rack, devices, models, canManage, selectedId, onSelect, onEmptyClick,
                       onEdit, onDelete, dragRef, preview, setPreview, onDrop, rowH, states, modules, marks, highlights,
                       selPort, onPortClick }) {
+  const { t } = useTranslation();   // I18N_V1
   const areaRef = useRef(null);
   const ROW_H = rowH;
   const RACK_W = Math.round(482.6 / 44.45 * rowH);   // 19" sirina u istoj razmeri
@@ -91,12 +95,12 @@ function RackColumn({ rack, devices, models, canManage, selectedId, onSelect, on
       <div className="flex items-center justify-between gap-2 mb-1.5" style={{ marginLeft: LBL_W, width: RACK_W }}>
         <div className="min-w-0">
           <p className="text-sm font-medium truncate">{rack.name}</p>
-          <p className="text-xs text-gray-500">{H} U · zauzeto {used} U{rack.units_from_top ? ' · U1 na vrhu' : ''}</p>
+          <p className="text-xs text-gray-500">{t('infra.rack.usage', { h: H, used })}{rack.units_from_top ? t('infra.rack.u1TopShort') : ''}</p>
         </div>
         <div className="flex gap-0.5 items-center flex-shrink-0">
           {canManage && <>
-            <button className="btn-ghost p-1.5" title="Izmeni rack" onClick={() => onEdit(rack)}><Pencil size={13} /></button>
-            <button className="btn-ghost p-1.5" title="Obriši rack" onClick={() => onDelete(rack)}><Trash2 size={13} /></button>
+            <button className="btn-ghost p-1.5" title={t('infra.rack.edit')} onClick={() => onEdit(rack)}><Pencil size={13} /></button>
+            <button className="btn-ghost p-1.5" title={t('infra.rack.delete')} onClick={() => onDelete(rack)}><Trash2 size={13} /></button>
           </>}
         </div>
       </div>
@@ -120,7 +124,7 @@ function RackColumn({ rack, devices, models, canManage, selectedId, onSelect, on
               {canManage && (
                 <button className="hidden group-hover:flex items-center justify-center w-full h-full text-gray-500 hover:text-gray-200 text-xs gap-1"
                   onClick={() => onEmptyClick(rack, uOfRow(rack, r))}>
-                  <Plus size={12} /> dodaj na U{uOfRow(rack, r)}
+                  <Plus size={12} /> {t('infra.dev.addAt', { u: uOfRow(rack, r) })}
                 </button>
               )}
             </div>
@@ -199,6 +203,7 @@ function RoomSelect({ rooms, value, onChange }) {
 }
 
 function RackForm({ open, rack, roomId, tenantId, rooms, onClose, onSaved }) {
+  const { t } = useTranslation();   // I18N_V1
   const [f, setF] = useState({});
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -210,29 +215,29 @@ function RackForm({ open, rack, roomId, tenantId, rooms, onClose, onSaved }) {
       if (rack?.id) await api.put(`/tenants/${tenantId}/infra/racks/${rack.id}`, body);
       else await api.post(`/tenants/${tenantId}/infra/racks`, body);
       onSaved();
-    } catch (e) { setErr(errMsg(e, 'Greška pri čuvanju')); }
+    } catch (e) { setErr(errMsg(e, t('servers.form.saveError'))); }
   };
   return (
-    <Modal open={open} onClose={onClose} title={rack?.id ? 'Izmena racka' : 'Novi rack'}
-      footer={<><button className="btn-secondary" onClick={onClose}>Otkaži</button>
-        <button className="btn-primary" onClick={save}>Sačuvaj</button></>}>
+    <Modal open={open} onClose={onClose} title={rack?.id ? t('infra.rack.editTitle') : t('infra.rack.newTitle')}
+      footer={<><button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn-primary" onClick={save}>{t('common.save')}</button></>}>
       <div className="space-y-3">
         {err && <Alert type="error" message={err} />}
-        <div><label className="label">Naziv *</label>
+        <div><label className="label">{t('infra.rack.name')}</label>
           <input className="input" value={f.name || ''} onChange={e => setF(p => ({ ...p, name: e.target.value }))} placeholder="Rack 1-1" autoFocus /></div>
-        <div><label className="label">Visina (U)</label>
+        <div><label className="label">{t('infra.rack.height')}</label>
           <input className="input w-32" type="number" min={1} max={60} value={f.heightU || ''} onChange={e => setF(p => ({ ...p, heightU: e.target.value }))} /></div>
         {rack?.id && rooms?.length > 1 && (
-          <div><label className="label">Prostorija</label>
+          <div><label className="label">{t('infra.rack.room')}</label>
             <RoomSelect rooms={rooms} value={f.roomId || roomId} onChange={v => setF(p => ({ ...p, roomId: v }))} />
-            {f.roomId && f.roomId !== roomId && <p className="text-xs text-yellow-400 mt-1">Rack prelazi u drugu prostoriju zajedno sa uređajima i njihovim kablovima.</p>}
+            {f.roomId && f.roomId !== roomId && <p className="text-xs text-yellow-400 mt-1">{t('infra.rack.moveWarn')}</p>}
           </div>
         )}
         <label className="flex items-center gap-2 text-sm text-gray-300">
           <input type="checkbox" checked={!!f.unitsFromTop} onChange={e => setF(p => ({ ...p, unitsFromTop: e.target.checked }))} />
-          U1 je na vrhu (kako je odštampano na racku)
+          {t('infra.rack.u1Top')}
         </label>
-        <div><label className="label">Napomena</label>
+        <div><label className="label">{t('infra.rack.notes')}</label>
           <textarea className="input" rows={2} value={f.notes || ''} onChange={e => setF(p => ({ ...p, notes: e.target.value }))} /></div>
       </div>
     </Modal>
@@ -256,27 +261,29 @@ function WideModal({ open, onClose, title, children, footer }) {
   );
 }
 
-const CAND_GROUPS = [['network', 'Mrežni uređaji'], ['server', 'Serveri'], ['ups', 'UPS'], ['nas', 'NAS']];
+const CAND_GROUPS = [['network'], ['server'], ['ups'], ['nas']];   // I18N_V1: naziv u infra.candGroup.*
 const PASSIVE_TYPES = ['patch_panel', 'fiber_panel', 'cable_manager', 'shelf', 'blank', 'pdu', 'ups', 'server', 'nas', 'pc', 'nvr'];
 const PASSIVE_GROUPS = [
-  ['Patch paneli', ['patch_panel']], ['Optički paneli', ['fiber_panel']],
-  ['Organizatori i police', ['cable_manager', 'shelf', 'blank']], ['Napajanje', ['pdu', 'ups']],
-  ['Serveri i storage', ['server', 'nas']], ['Računari', ['pc']],   // RACK_GENERIC_V1
-  ['Video nadzor', ['nvr']],   // RACK_NVR_V1
+  ['patch', ['patch_panel']], ['fiber', ['fiber_panel']],   // I18N_V1: naziv u infra.passive.*
+  ['org', ['cable_manager', 'shelf', 'blank']], ['power', ['pdu', 'ups']],
+  ['servers', ['server', 'nas']], ['pc', ['pc']],   // RACK_GENERIC_V1
+  ['cctv', ['nvr']],   // RACK_NVR_V1
 ];
 
 function ModelTile({ m, full, active, onClick }) {
+  const { t } = useTranslation();   // I18N_V1
   return (
     <button type="button" onClick={onClick}
       className={`text-left rounded-lg border p-2 transition-colors ${active ? 'border-brand-500 bg-brand-600/10' : 'border-gray-700 hover:border-gray-500'}`}>
       <div className="bg-gray-950 rounded p-1.5 mb-1.5">{full ? <Faceplate model={full} showNumbers={false} maxHeight={90} /> : <div className="h-6" />}</div>
       <p className="text-xs text-gray-200 truncate">{m.model}</p>
-      <p className="text-[11px] text-gray-500">{m.heightU ? `${m.heightU}U` : 'van racka'}{m.portCount ? ` · ${m.portCount} port.` : ''}</p>
+      <p className="text-[11px] text-gray-500">{m.heightU ? `${m.heightU}U` : t('infra.dev.outsideRack')}{m.portCount ? ` · ${t('infra.dev.portsShort', { count: m.portCount })}` : ''}</p>
     </button>
   );
 }
 
 function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantId, modelList, models, onClose, onSaved }) {
+  const { t } = useTranslation();   // I18N_V1
   const [kind, setKind] = useState('passive');     // passive | monitoring | other (samo pri dodavanju)
   const [f, setF] = useState({});
   const [cands, setCands] = useState(null);
@@ -325,7 +332,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   }));
 
   const save = async () => {
-    if (!f.name?.trim()) { setErr('Naziv je obavezan'); return; }
+    if (!f.name?.trim()) { setErr(t('infra.rack.nameRequired')); return; }
     const [lk, id] = (f.link || ':').split(':');
     const body = {
       name: f.name, roomId: f.roomId || room.id, modelId: f.modelId || null,
@@ -339,7 +346,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
     const otherRoom = isEdit && f.roomId && f.roomId !== room.id;
     const wantRack = !otherRoom && rackable && f.rackId ? f.rackId : null;
     const wantPos = wantRack ? f.pos : null;
-    if (wantRack && !wantPos) { setErr('Izaberi poziciju u racku (ili "van racka")'); return; }
+    if (wantRack && !wantPos) { setErr(t('infra.dev.choosePos')); return; }
     setSaving(true); setErr('');
     try {
       if (isEdit) {
@@ -352,7 +359,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
         await api.post(`/tenants/${tenantId}/infra/devices`, { ...body, rackId: wantRack, rackPosition: wantPos });
       }
       onSaved();
-    } catch (e) { setErr(errMsg(e, 'Greška pri čuvanju')); }
+    } catch (e) { setErr(errMsg(e, t('servers.form.saveError'))); }
     setSaving(false);
   };
 
@@ -396,29 +403,29 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   const candRows = useMemo(() => {
     const ql = q.trim().toLowerCase();
     const rows = [];
-    [['network', 'Mrežni uređaj', cands?.network], ['server', 'Server', cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].forEach(([k, label, list]) =>
+    [['network', KIND_LABEL.network, cands?.network], ['server', KIND_LABEL.server, cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].forEach(([k, label, list]) =>
       (list || []).forEach(c => { if (!ql || `${c.name} ${c.ip || ''}`.toLowerCase().includes(ql)) rows.push({ k, label, c }); }));
     return rows;
   }, [cands, q]);
 
   const linkSelect = (
     <Select className="input" value={f.link || ''} onChange={e => setF(p => ({ ...p, link: e.target.value }))}>
-      <option value="">— nije povezan —</option>
-      {[['network', 'Mrežni uređaji', cands?.network], ['server', 'Serveri', cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].map(([k, label, list]) =>
+      <option value="">{t('infra.dev.notLinkedOpt')}</option>
+      {[['network', t('infra.candGroup.network'), cands?.network], ['server', t('infra.candGroup.server'), cands?.servers], ['ups', 'UPS', cands?.ups], ['nas', 'NAS', cands?.nas]].map(([k, label, list]) =>
         list?.length > 0 && (
           <optgroup key={k} label={label}>
             {list.map(c => <option key={c.id} value={`${k}:${c.id}`} disabled={!!c.linkedTo && c.linkedTo !== device?.id}>
-              {c.name}{c.ip ? ` (${c.ip})` : ''}{c.linkedTo && c.linkedTo !== device?.id ? ' — već u racku' : ''}</option>)}
+              {c.name}{c.ip ? ` (${c.ip})` : ''}{c.linkedTo && c.linkedTo !== device?.id ? t('infra.dev.alreadyInRack') : ''}</option>)}
           </optgroup>
         ))}
     </Select>
   );
   const modelSelect = (
     <Select className="input" value={f.modelId || ''} onChange={e => setF(p => ({ ...p, modelId: e.target.value }))}>
-      <option value="">— bez modela (generički uređaj) —</option>
+      <option value="">{t('infra.dev.noModelGeneric')}</option>
       {byVendor.map(([v, items]) => (
         <optgroup key={v} label={v}>
-          {items.map(m => <option key={m.id} value={m.id}>{m.model} ({m.heightU ? `${m.heightU}U` : 'van racka'})</option>)}
+          {items.map(m => <option key={m.id} value={m.id}>{m.model} ({m.heightU ? `${m.heightU}U` : t('infra.dev.outsideRack')})</option>)}
         </optgroup>
       ))}
     </Select>
@@ -427,92 +434,92 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
   const span = p => `U${p}${height > 1 ? `–U${p + height - 1}` : ''}`;
   const placeBlock = (
     <div className="flex items-center gap-2 flex-1 min-w-0 mr-4">
-      <span className="text-sm text-gray-400 flex-shrink-0">Mesto:</span>
+      <span className="text-sm text-gray-400 flex-shrink-0">{t('infra.dev.place')}</span>
       {isEdit && f.roomId && f.roomId !== room.id ? (
-        <span className="text-sm text-yellow-400">prelazi u drugu prostoriju, van racka</span>
+        <span className="text-sm text-yellow-400">{t('infra.dev.movesOut')}</span>
       ) : !rackable ? (
-        <span className="text-sm text-gray-400">ovaj model ne ide u rack — biće van racka</span>
+        <span className="text-sm text-gray-400">{t('infra.dev.notRackable')}</span>
       ) : (<>
         <Select className="input w-64" value={f.rackId || ''} onChange={e => setF(p => ({ ...p, rackId: e.target.value, pos: null }))}>
-          <option value="">van racka</option>
-          {racks.map(r => <option key={r.id} value={r.id}>{r.name} ({freeIn(r.id).length ? `${freeIn(r.id).length} slobodnih mesta` : 'nema mesta'})</option>)}
+          <option value="">{t('infra.dev.outsideRack')}</option>
+          {racks.map(r => <option key={r.id} value={r.id}>{r.name} ({freeIn(r.id).length ? t('infra.dev.freeSlots', { count: freeIn(r.id).length }) : t('infra.dev.noSpace')})</option>)}
         </Select>
         {f.rackId && (freePos.length ? (
           <Select className="input w-32" value={f.pos || ''} onChange={e => setF(p => ({ ...p, pos: Number(e.target.value) }))}>
             {freePos.map(p => <option key={p} value={p}>{span(p)}</option>)}
           </Select>
-        ) : <span className="text-sm text-yellow-400">nema mesta za {height}U</span>)}
+        ) : <span className="text-sm text-yellow-400">{t('infra.dev.noSpaceFor', { h: height })}</span>)}
       </>)}
     </div>
   );
 
   const common = (
     <div className="grid grid-cols-2 gap-3">
-      <div className="col-span-2"><label className="label">Naziv *</label>
+      <div className="col-span-2"><label className="label">{t('infra.dev.name')}</label>
         <input className="input" value={f.name || ''} onChange={e => setF(p => ({ ...p, name: e.target.value, autoName: false }))} /></div>
-      {(isEdit || kind !== 'passive') && <div className="col-span-2"><label className="label">Model</label>{modelSelect}
+      {(isEdit || kind !== 'passive') && <div className="col-span-2"><label className="label">{t('infra.dev.model')}</label>{modelSelect}
 </div>}
-      {!f.modelId && <div><label className="label">Visina (U)</label>
+      {!f.modelId && <div><label className="label">{t('infra.dev.height')}</label>
         <input className="input" type="number" min={1} max={60} value={f.heightU || 1} onChange={e => setF(p => ({ ...p, heightU: e.target.value }))} /></div>}
-      {isEdit && <div className="col-span-2"><label className="label">Povezan sa monitoringom</label>{linkSelect}</div>}
-      {isEdit && rooms?.length > 1 && <div className="col-span-2"><label className="label">Prostorija</label>
+      {isEdit && <div className="col-span-2"><label className="label">{t('infra.dev.linkedMonitoring')}</label>{linkSelect}</div>}
+      {isEdit && rooms?.length > 1 && <div className="col-span-2"><label className="label">{t('infra.dev.room')}</label>
         <RoomSelect rooms={rooms} value={f.roomId || room.id} onChange={v => setF(p => ({ ...p, roomId: v }))} /></div>}
       {/* RACK_ATTACH_V1 */}
-      {(!isEdit || !f.roomId || f.roomId === room.id) && <div className="col-span-2"><label className="label">Povezano sa</label>
+      {(!isEdit || !f.roomId || f.roomId === room.id) && <div className="col-span-2"><label className="label">{t('infra.dev.linkedTo')}</label>
         {attachChildren.length > 0 ? (
-          <p className="text-sm text-gray-400">Glavna stavka za: {attachChildren.map(d => d.name).join(', ')}</p>
+          <p className="text-sm text-gray-400">{t('infra.dev.mainFor', { names: attachChildren.map(d => d.name).join(', ') })}</p>
         ) : (<>
           <Select className="input" value={f.attachedToId || ''} onChange={e => setF(p => ({ ...p, attachedToId: e.target.value }))}>
-            <option value="">— nije povezan —</option>
+            <option value="">{t('infra.dev.notLinkedOpt')}</option>
             {f.attachedToId && !attachCands.some(d => d.id === f.attachedToId) && (
-              <option value={f.attachedToId}>{(devices || []).find(d => d.id === f.attachedToId)?.name || 'nepoznat'} (nije u ovom racku)</option>)}
+              <option value={f.attachedToId}>{(devices || []).find(d => d.id === f.attachedToId)?.name || t('infra.dev.unknown')} {t('infra.dev.notInRack')}</option>)}
             {attachCands.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </Select>
-          <p className="text-xs text-gray-500 mt-1">Logička veza, npr. ekstenzija → NAS. Nije kabl i ne ulazi u pečovanje.</p>
+          <p className="text-xs text-gray-500 mt-1">{t('infra.dev.linkedHint')}</p>
         </>)}
       </div>}
-      <div><label className="label">Serijski broj</label>
+      <div><label className="label">{t('infra.dev.serial')}</label>
         <input className="input" value={f.serialNumber || ''} onChange={e => setF(p => ({ ...p, serialNumber: e.target.value }))} /></div>
-      <div className="col-span-2"><label className="label">Napomena</label>
+      <div className="col-span-2"><label className="label">{t('infra.dev.notes')}</label>
         <textarea className="input" rows={2} value={f.notes || ''} onChange={e => setF(p => ({ ...p, notes: e.target.value }))} /></div>
       {/* RACK_NIC_V1: rucni mrezni portovi (vide se samo u Zoom prikazu) */}
       {nicsAllowed && (
         <div className="col-span-2 space-y-2">
-          <label className="label">Mrežni portovi (ručno)</label>
+          <label className="label">{t('infra.dev.manualPorts')}</label>
           <p className="text-xs text-gray-500 -mt-1">
             {f.link?.startsWith('server:')
-              ? 'Portovi iz monitoringa dodaju se sami. Ovde dodaj one koje OS ne vidi (iLO, iDRAC, IPMI).'
-              : 'Portovi servera za pečovanje. Vide se samo u Zoom prikazu racka.'}
+              ? t('infra.dev.manualPortsMon')
+              : t('infra.dev.manualPortsNoMon')}
           </p>
           {(f.nics || []).map((n, i) => (
             <div key={i} className="flex gap-2">
-              <input className="input flex-1" value={n.name} placeholder="npr. eno1, iLO"
+              <input className="input flex-1" value={n.name} placeholder={t('infra.dev.portPh')}
                 onChange={e => setF(p => ({ ...p, nics: p.nics.map((x, k) => k === i ? { ...x, name: e.target.value } : x) }))} />
               <Select className="input w-28" value={n.type}
                 onChange={e => setF(p => ({ ...p, nics: p.nics.map((x, k) => k === i ? { ...x, type: e.target.value } : x) }))}>
                 {['rj45', 'sfp', 'sfp+', 'sfp28', 'qsfp+'].map(t => <option key={t} value={t}>{t.toUpperCase()}</option>)}
               </Select>
-              <button type="button" className="btn-ghost p-1.5 text-red-400" title="Ukloni port"
+              <button type="button" className="btn-ghost p-1.5 text-red-400" title={t('infra.dev.removePort')}
                 onClick={() => setF(p => ({ ...p, nics: p.nics.filter((_, k) => k !== i) }))}><X size={14} /></button>
             </div>
           ))}
           <button type="button" className="text-xs text-blue-400 hover:underline"
-            onClick={() => setF(p => ({ ...p, nics: [...(p.nics || []), { name: '', type: 'rj45' }] }))}>+ Dodaj port</button>
+            onClick={() => setF(p => ({ ...p, nics: [...(p.nics || []), { name: '', type: 'rj45' }] }))}>{t('infra.dev.addPort')}</button>
         </div>
       )}
     </div>
   );
 
   return (
-    <WideModal open={open} onClose={onClose} title={isEdit ? `Izmena: ${device.name}` : 'Dodaj u rack'}
-      footer={<>{placeBlock}<button className="btn-secondary" onClick={onClose}>Otkaži</button>
-        <button className="btn-primary" onClick={save} disabled={saving}>{saving ? <Spinner /> : null} Sačuvaj</button></>}>
+    <WideModal open={open} onClose={onClose} title={isEdit ? t('infra.dev.editTitle', { name: device.name }) : t('infra.dev.addTitle')}
+      footer={<>{placeBlock}<button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn-primary" onClick={save} disabled={saving}>{saving ? <Spinner /> : null} {t('common.save')}</button></>}>
       <div className="space-y-4">
         {err && <Alert type="error" message={err} />}
 
         {!isEdit && (
           <div className="flex gap-1 border-b border-gray-800">
-            {[['passive', 'Pasivna oprema'], ['monitoring', 'Iz monitoringa'], ['other', 'Drugi model']].map(([k, l]) => (
+            {[['passive', t('infra.dev.tabPassive')], ['monitoring', t('infra.dev.tabMonitoring')], ['other', t('infra.dev.tabOther')]].map(([k, l]) => (
               <button key={k} onClick={() => { setKind(k); setF(p => ({ ...p, link: k === 'monitoring' ? p.link : '', modelId: k === kind ? p.modelId : '', name: k === kind ? p.name : '' })); }}
                 className={`px-3 py-2 text-sm border-b-2 -mb-px ${kind === k ? 'border-brand-500 text-gray-100' : 'border-transparent text-gray-400 hover:text-gray-200'}`}>{l}</button>
             ))}
@@ -524,7 +531,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
           if (!items.length) return null;
           return (
             <div key={label}>
-              <p className="text-xs text-gray-500 mb-1.5">{label}</p>
+              <p className="text-xs text-gray-500 mb-1.5">{t(`infra.passive.${label}`)}</p>
               <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' }}>
                 {items.map(m => <ModelTile key={m.id} m={m} full={full[m.id]} active={f.modelId === m.id} onClick={() => pickPassive(m)} />)}
               </div>
@@ -534,17 +541,17 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
 
         {!isEdit && kind === 'monitoring' && (
           <div className="space-y-2">
-            <input className="input" placeholder="Pretraga po nazivu ili IP adresi…" value={q} onChange={e => setQ(e.target.value)} />
+            <input className="input" placeholder={t('infra.dev.searchPh')} value={q} onChange={e => setQ(e.target.value)} />
             <div className="max-h-64 overflow-y-auto border border-gray-800 rounded-lg divide-y divide-gray-800">
-              {!cands ? <div className="p-3"><Spinner /></div> : candRows.length === 0 ? <p className="p-3 text-sm text-gray-500">Nema rezultata.</p>
-                : CAND_GROUPS.map(([gk, gl]) => {
+              {!cands ? <div className="p-3"><Spinner /></div> : candRows.length === 0 ? <p className="p-3 text-sm text-gray-500">{t('infra.dev.noResults')}</p>
+                : CAND_GROUPS.map(([gk]) => {
                   const rows = candRows.filter(r => r.k === gk);
                   if (!rows.length) return null;
                   const free = rows.filter(r => !r.c.linkedTo || r.c.linkedTo === device?.id).length;
                   return (
                     <div key={gk}>
                       <div className="sticky top-0 z-[1] bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 flex justify-between">
-                        <span>{gl}</span><span className="text-gray-500">{free} slobodno / {rows.length}</span>
+                        <span>{t(`infra.candGroup.${gk}`)}</span><span className="text-gray-500">{t('infra.dev.free', { free, total: rows.length })}</span>
                       </div>
                       {rows.map(({ k, label, c }) => {
                   const used = !!c.linkedTo && c.linkedTo !== device?.id;
@@ -554,7 +561,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
                       className={`w-full text-left px-3 py-2 text-sm flex items-center gap-3 ${active ? 'bg-brand-600/20' : used ? 'opacity-40 cursor-not-allowed' : 'hover:bg-gray-800/60'}`}>
                       <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT[c.status] || 'bg-gray-600'}`} />
                       <span className="flex-1 truncate">{c.name} <span className="text-gray-500">{c.ip}</span></span>
-                      {used ? <span className="text-xs text-gray-500">već u racku</span>
+                      {used ? <span className="text-xs text-gray-500">{t('infra.dev.inRack')}</span>
                         : c.suggestedModel && <span className="text-xs text-gray-400 font-mono">{c.suggestedModel}</span>}
                     </button>
                   );
@@ -576,6 +583,7 @@ function DeviceForm({ open, device, preset, room, rooms, racks, devices, tenantI
 function DevicePanel({ device, rack, model, mapping, states, modules, marks, highlight, selPort, onPortClick,
                        canManage, onClose, onEdit, onUnplace, onDelete, children, devices = [], onSelect,
                        devModel, stripStates, stripMarks, stripLabels }) {
+  const { t } = useTranslation();   // I18N_V1
   // RACK_LOGICAL_V1: portovi koje ploca ne crta (NIC-ovi servera, rucni portovi, uredjaj bez modela)
   const extra = devModel ? (model
     ? { ...devModel, front: { ...devModel.front, blocks: (devModel.front?.blocks || []).filter(b => b.nic) } }
@@ -585,13 +593,13 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
   const attParent = device.attached_to_id ? devices.find(d => d.id === device.attached_to_id) : null;
   const attChildren = devices.filter(d => d.attached_to_id === device.id);
   const devLink = d => <button key={d.id} className="text-blue-400 hover:underline" onClick={() => onSelect?.(d.id)}>{d.name}</button>;
-  const where = rack ? `${rack.name} · U${device.rack_position}${device.height_u > 1 ? `–U${device.rack_position + device.height_u - 1}` : ''}` : 'van racka';
+  const where = rack ? `${rack.name} · U${device.rack_position}${device.height_u > 1 ? `–U${device.rack_position + device.height_u - 1}` : ''}` : t('infra.dev.outsideRack');
   return (
     <div className="card card-solid space-y-3">   {/* pluta preko rackova -> puna pozadina */}
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
           <p className="font-medium truncate">{device.name}</p>
-          <p className="text-xs text-gray-500">{model ? `${model.vendor} ${model.model}` : 'generički uređaj'} · {where}</p>
+          <p className="text-xs text-gray-500">{model ? `${model.vendor} ${model.model}` : t('infra.dev.genericDevice')} · {where}</p>
         </div>
         <button className="btn-ghost p-1.5" onClick={onClose}><X size={14} /></button>
       </div>
@@ -605,14 +613,14 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
       )}
       {hasExtra && (
         <div className="bg-gray-950 rounded-lg p-2 space-y-1.5">
-          <p className="text-xs text-gray-500">{model ? 'Mrežni portovi (monitoring / ručno)' : 'Portovi'}</p>
+          <p className="text-xs text-gray-500">{model ? t('infra.dev.netPortsMon') : t('infra.dev.ports')}</p>
           <div>
             <PortStrip model={extra} states={stripStates} info={mapping?.info} cables={stripMarks}
               highlight={highlight} labels={stripLabels} selected={selPort} onPick={onPortClick} />
           </div>
         </div>
       )}
-      {(model || hasExtra) && !selPort && <p className="text-xs text-gray-500">Klikni na port za detalje i kablove.</p>}
+      {(model || hasExtra) && !selPort && <p className="text-xs text-gray-500">{t('infra.dev.clickPort')}</p>}
       {children && <div className="bg-gray-800/30 rounded-lg p-3">{children}</div>}
       <div className="text-sm space-y-1">
         {device.linked_kind ? (
@@ -621,20 +629,20 @@ function DevicePanel({ device, rack, model, mapping, states, modules, marks, hig
             <span className="text-gray-400">{KIND_LABEL[device.linked_kind]}:</span> {device.linked_name}
             <span className="text-gray-500">({device.linked_status})</span>
           </p>
-        ) : <p className="text-gray-500 text-xs">Nije povezan sa monitoringom.</p>}
-        {attParent && <p className="text-xs"><span className="text-gray-500">Povezano sa:</span> {devLink(attParent)}
+        ) : <p className="text-gray-500 text-xs">{t('infra.dev.notLinked')}</p>}
+        {attParent && <p className="text-xs"><span className="text-gray-500">{t('infra.dev.linkedToLabel')}</span> {devLink(attParent)}
           {!device.linked_kind && device.lamp_status && <span className="text-gray-500"> — stanje preuzima od nje ({device.lamp_status})</span>}</p>}
-        {attChildren.length > 0 && <p className="text-xs"><span className="text-gray-500">Povezane stavke:</span>{' '}
+        {attChildren.length > 0 && <p className="text-xs"><span className="text-gray-500">{t('infra.dev.linkedItems')}</span>{' '}
           {attChildren.map((d, i) => <React.Fragment key={d.id}>{i > 0 && ', '}{devLink(d)}</React.Fragment>)}</p>}
         {device.serial_number && <p className="text-xs"><span className="text-gray-500">S/N:</span> <span className="font-mono">{device.serial_number}</span></p>}
         {device.notes && <p className="text-xs text-gray-400 whitespace-pre-wrap">{device.notes}</p>}
-        {mapping?.unmatched?.length > 0 && <p className="text-xs text-yellow-400">Portovi bez SNMP interfejsa: {mapping.unmatched.join(', ')}</p>}
+        {mapping?.unmatched?.length > 0 && <p className="text-xs text-yellow-400">{t('infra.dev.unmatched', { list: mapping.unmatched.join(', ') })}</p>}
       </div>
       {canManage && (
         <div className="flex flex-wrap gap-2 pt-1">
-          <button className="btn-secondary" onClick={onEdit}><Pencil size={14} /> Izmeni</button>
-          {rack && <button className="btn-secondary" onClick={onUnplace}><Unlink size={14} /> Skini iz racka</button>}
-          <button className="btn-danger" onClick={onDelete}><Trash2 size={14} /> Obriši</button>
+          <button className="btn-secondary" onClick={onEdit}><Pencil size={14} /> {t('infra.dev.edit')}</button>
+          {rack && <button className="btn-secondary" onClick={onUnplace}><Unlink size={14} /> {t('infra.dev.unplace')}</button>}
+          <button className="btn-danger" onClick={onDelete}><Trash2 size={14} /> {t('infra.dev.delete')}</button>
         </div>
       )}
     </div>
@@ -651,31 +659,29 @@ function portSummary(model) {
   return [...g].map(([k, n]) => `${n} × ${k}`).join(' · ');
 }
 
-const TYPE_BADGE = {
-  pc: 'Računar', nvr: 'NVR',   // RACK_LOGICAL_V1
-  switch: 'Switch', router: 'Router', firewall: 'Firewall', ap: 'AP', patch_panel: 'Patch panel', fiber_panel: 'Optički panel',
-  ups: 'UPS', server: 'Server', nas: 'NAS', pdu: 'PDU', shelf: 'Polica', blank: 'Slepa ploča', cable_manager: 'Organizator', other: 'Uređaj',
-};
+// I18N_V1: nazivi tipova iz prevoda (infra.type.*)
+const TYPE_BADGE = new Proxy({}, { get: (_, k) => i18n.t(`infra.type.${String(k)}`, { defaultValue: '' }) || undefined });
 const LINK_BADGE = { online: 'badge-green', offline: 'badge-red', warning: 'badge-yellow', on_battery: 'badge-orange', low_battery: 'badge-red' };
 
 // RACK_LOGICAL_V1: kartica uredjaja sa trakom portova (logicki prikaz)
 function DeviceStripCard({ d, rack, m, mappings, states, marks, highlights, labels, selectedId, selPort,
                            onPick, canManage, onEdit, onUnplace, onDelete }) {
-  const where = rack ? `${rack.name} · U${d.rack_position}${d.height_u > 1 ? `–U${d.rack_position + d.height_u - 1}` : ''}` : 'van racka';
+  const { t } = useTranslation();   // I18N_V1
+  const where = rack ? `${rack.name} · U${d.rack_position}${d.height_u > 1 ? `–U${d.rack_position + d.height_u - 1}` : ''}` : t('infra.dev.outsideRack');
   const hasPorts = m && (m.front?.blocks || []).some(b => !STRIP_HIDDEN.has(b.type));
   const head = (
     <div className="flex items-center gap-2 min-w-0 flex-wrap">
       <span className="font-mono font-semibold text-gray-100">{d.name}</span>
-      <span className="badge-gray">{TYPE_BADGE[m?.type] || 'Uređaj'}</span>
-      <span className="text-sm text-gray-400 truncate">{m ? `${m.vendor !== 'Generic' ? m.vendor + ' ' : ''}${m.model}` : 'bez modela'} · {where}</span>
+      <span className="badge-gray">{TYPE_BADGE[m?.type] || t('infra.type.other')}</span>
+      <span className="text-sm text-gray-400 truncate">{m ? `${m.vendor !== 'Generic' ? m.vendor + ' ' : ''}${m.model}` : t('infra.dev.noModel')} · {where}</span>
       {d.linked_kind && <span className={LINK_BADGE[d.linked_status] || 'badge-gray'}>{d.linked_status}</span>}
     </div>
   );
   const actions = canManage && (
     <div className="flex gap-4 text-sm flex-shrink-0">
-      <button className="text-brand-400 hover:underline" onClick={() => onEdit(d)}>Izmeni</button>
-      {rack && <button className="text-brand-400 hover:underline" onClick={() => onUnplace(d)}>Skini iz racka</button>}
-      <button className="text-red-400 hover:underline" onClick={() => onDelete(d)}>Obriši</button>
+      <button className="text-brand-400 hover:underline" onClick={() => onEdit(d)}>{t('infra.dev.edit')}</button>
+      {rack && <button className="text-brand-400 hover:underline" onClick={() => onUnplace(d)}>{t('infra.dev.unplace')}</button>}
+      <button className="text-red-400 hover:underline" onClick={() => onDelete(d)}>{t('infra.dev.delete')}</button>
     </div>
   );
   if (!hasPorts) {
@@ -704,6 +710,7 @@ function DeviceStripCard({ d, rack, m, mappings, states, marks, highlights, labe
 // RACK_LOGICAL_V1: logicki prikaz cele prostorije -- levo uredjaji iz rackova
 // (po racku, odozgo nadole), desno uredjaji van racka; detalj porta u koloni desno
 function LogicalView({ racks, devices, models, devModels, onBack, children, ...card }) {
+  const { t } = useTranslation();   // I18N_V1
   const unplaced = devices.filter(d => !d.rack_id).sort((a, b) => a.name.localeCompare(b.name));
   const cardFor = (d, rack) => (
     <DeviceStripCard key={d.id} d={d} rack={rack} m={devModels?.[d.id] || (d.model_id && models[d.model_id])} {...card} />
@@ -712,43 +719,43 @@ function LogicalView({ racks, devices, models, devModels, onBack, children, ...c
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button className="btn-secondary" onClick={onBack}><Minimize2 size={14} /> Nazad na rackove</button>
+          <button className="btn-secondary" onClick={onBack}><Minimize2 size={14} /> {t('infra.logical.back')}</button>
           <div>
-            <p className="font-medium">Logički prikaz</p>
-            <p className="text-xs text-gray-500">{racks.length} rack · {devices.length} uređaja · Esc za povratak</p>
+            <p className="font-medium">{t('infra.logical.title')}</p>
+            <p className="text-xs text-gray-500">{t('infra.logical.summary', { racks: racks.length, count: devices.length })}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-3 text-xs text-gray-400">
-          {[['up', 'link gore'], ['down', 'link dole'], ['disabled', 'isključen'], ['notPresent', 'prazan / nije prisutan'], ['unknown', 'bez SNMP podatka']].map(([k, l]) => (
+          {['up', 'down', 'disabled', 'notPresent', 'unknown'].map(k => [k, t(`infra.logical.${k}`)]).map(([k, l]) => (
             <span key={k} className="inline-flex items-center gap-1.5"><span className={`inline-block w-4 h-3.5 rounded-sm border ${STRIP_CLS[k]}`} />{l}</span>
           ))}
-          <span className="inline-flex items-center gap-1.5"><span className="relative inline-block w-4 h-3.5 rounded-sm border border-gray-600 bg-gray-900"><span className="absolute left-0.5 right-0.5 bottom-0.5 h-0.5 bg-blue-400" /></span>kabl</span>
-          <span className="inline-flex items-center gap-1.5"><span className="inline-block w-4 h-3.5 rounded-sm border border-gray-600 bg-gray-900 ring-2 ring-yellow-400" />drugi kraj</span>
+          <span className="inline-flex items-center gap-1.5"><span className="relative inline-block w-4 h-3.5 rounded-sm border border-gray-600 bg-gray-900"><span className="absolute left-0.5 right-0.5 bottom-0.5 h-0.5 bg-blue-400" /></span>{t('infra.logical.cable')}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="inline-block w-4 h-3.5 rounded-sm border border-gray-600 bg-gray-900 ring-2 ring-yellow-400" />{t('infra.logical.otherEnd')}</span>
         </div>
       </div>
 
       <div className="flex gap-4 items-start">
         {/* RACK_LOGICAL_V1: rack 2/3, van racka 1/3 (uredjaji van racka su tipicno uzi) */}
         <div className="flex-[2] min-w-0 space-y-4">
-          {racks.length === 0 && <div className="card text-sm text-gray-400">Prostorija nema rack.</div>}
+          {racks.length === 0 && <div className="card text-sm text-gray-400">{t('infra.logical.noRack')}</div>}
           {racks.map(r => {
             const ordered = devices.filter(d => d.rack_id === r.id)
               .sort((a, b) => topRowOf(r, a.rack_position, a.height_u) - topRowOf(r, b.rack_position, b.height_u));
             return (
               <div key={r.id} className="space-y-2">
-                <p className="text-sm font-medium text-gray-300">{r.name} <span className="text-gray-500 font-normal">· {r.height_u} U · {ordered.length} uređaja</span></p>
-                {ordered.length === 0 ? <div className="card text-sm text-gray-500">Rack je prazan.</div> : ordered.map(d => cardFor(d, r))}
+                <p className="text-sm font-medium text-gray-300">{r.name} <span className="text-gray-500 font-normal">{t('infra.logical.rackInfo', { u: r.height_u, count: ordered.length })}</span></p>
+                {ordered.length === 0 ? <div className="card text-sm text-gray-500">{t('infra.logical.empty')}</div> : ordered.map(d => cardFor(d, r))}
               </div>
             );
           })}
         </div>
         <div className="flex-[1] min-w-0 space-y-2">
-          <p className="text-sm font-medium text-gray-300">Van racka <span className="text-gray-500 font-normal">· {unplaced.length} uređaja</span></p>
-          {unplaced.length === 0 ? <div className="card text-sm text-gray-500">Nema uređaja van racka.</div> : unplaced.map(d => cardFor(d, null))}
+          <p className="text-sm font-medium text-gray-300">{t('infra.logical.outside')} <span className="text-gray-500 font-normal">{t('infra.logical.outsideInfo', { count: unplaced.length })}</span></p>
+          {unplaced.length === 0 ? <div className="card text-sm text-gray-500">{t('infra.logical.noOutside')}</div> : unplaced.map(d => cardFor(d, null))}
         </div>
         <div className="w-[340px] flex-shrink-0 sticky top-16">
           <div className="card">
-            {children || <p className="text-sm text-gray-500">Klikni na port da vidiš detalje i kablove.</p>}
+            {children || <p className="text-sm text-gray-500">{t('infra.logical.clickPort')}</p>}
           </div>
         </div>
       </div>
@@ -759,6 +766,7 @@ function LogicalView({ racks, devices, models, devModels, onBack, children, ...c
 // RACK_LOGICAL_V1: uredjaji van racka pored rackova -- svaki svojim izgledom,
 // u istoj razmeri kao rack; zona je i mesto za skidanje iz racka (drag & drop)
 function OffRackArea({ devices, models, rowH, canManage, selectedId, onSelect, dragRef, setPreview, isRackable, onUnplaceDrop }) {
+  const { t } = useTranslation();   // I18N_V1
   const mm = rowH / U_MM;   // px po mm, isto kao u racku
   const [over, setOver] = useState(false);
   return (
@@ -767,11 +775,11 @@ function OffRackArea({ devices, models, rowH, canManage, selectedId, onSelect, d
       onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }}
       onDrop={e => { e.preventDefault(); setOver(false); onUnplaceDrop(); }}>
       <div className="mb-1.5">
-        <p className="text-sm font-medium">Van racka</p>
-        <p className="text-xs text-gray-500">{devices.length} uređaja{canManage ? ' · prevuci u rack ili iz racka ovde' : ''}</p>
+        <p className="text-sm font-medium">{t('infra.unplaced.title')}</p>
+        <p className="text-xs text-gray-500">{t('infra.unplaced.count', { count: devices.length })}{canManage ? t('infra.unplaced.drag') : ''}</p>
       </div>
       <div className={`flex flex-wrap items-end gap-x-5 gap-y-6 p-3 rounded-lg border min-h-[160px] ${over ? 'border-brand-500 bg-brand-600/10' : 'border-dashed border-gray-800'}`}>
-        {devices.length === 0 && <p className="text-xs text-gray-600 m-auto">prazno</p>}
+        {devices.length === 0 && <p className="text-xs text-gray-600 m-auto">{t('infra.unplaced.empty')}</p>}
         {devices.map(d => {
           const m = d.model_id && models[d.model_id];
           const rackable = isRackable(d);
@@ -805,6 +813,7 @@ function OffRackArea({ devices, models, rowH, canManage, selectedId, onSelect, d
 
 // ── stranica ────────────────────────────────────────────────────────────────
 export default function RoomView() {
+  const { t } = useTranslation();   // I18N_V1
   const { roomId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -864,7 +873,7 @@ export default function RoomView() {
       setModels(prev => ({ ...prev, ...Object.fromEntries(loaded.filter(Boolean).map(m => [m.id, m])) }));
       loadPorts();
     } catch (e) {
-      if (e?.response?.status === 404) navigate('/infra'); else setErr(errMsg(e, 'Greška pri učitavanju'));
+      if (e?.response?.status === 404) navigate('/infra'); else setErr(errMsg(e, t('common.loadError')));
     }
   }, [tenantId, roomId, navigate, loadPorts, loadCabling]);
 
@@ -962,7 +971,7 @@ export default function RoomView() {
     try {
       await api.patch(`/tenants/${tenantId}/infra/devices/${deviceId}/place`, { rackId, position });
       setErr('');
-    } catch (e) { setErr(errMsg(e, 'Premeštanje nije uspelo')); }
+    } catch (e) { setErr(errMsg(e, t('infra.dev.moveFailed'))); }
     load();
   };
 
@@ -970,8 +979,8 @@ export default function RoomView() {
     const drag = dragRef.current;
     dragRef.current = null; setPreview(null);
     if (!drag) return;
-    if (!drag.rackable) { setErr('Ovaj model ne ide u rack'); return; }
-    if (!pv.ok) { setErr('Uređaj tu ne staje (zauzeto ili van racka)'); return; }
+    if (!drag.rackable) { setErr(t('infra.dev.notRackableErr')); return; }
+    if (!pv.ok) { setErr(t('infra.dev.noFit')); return; }
     place(drag.id, rack.id, pv.position);
   };
 
@@ -980,12 +989,12 @@ export default function RoomView() {
     try {
       if (c.kind === 'rack') await api.delete(`/tenants/${tenantId}/infra/racks/${c.item.id}`);
       if (c.kind === 'device') { await api.delete(`/tenants/${tenantId}/infra/devices/${c.item.id}`); setSelectedId(null); }
-    } catch (e) { setErr(errMsg(e, 'Brisanje nije uspelo')); }
+    } catch (e) { setErr(errMsg(e, t('common.deleteFailed'))); }
     load();
   };
 
   if (!data) {
-    return err ? <Alert type="error" message={err} /> : <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> Učitavam…</div>;
+    return err ? <Alert type="error" message={err} /> : <div className="flex items-center gap-2 text-sm text-gray-400"><Spinner /> {t('common.loading')}</div>;
   }
   const { room } = data;
 
@@ -996,25 +1005,25 @@ export default function RoomView() {
           <Link to={`/infra/sites/${room.site_id}`} className="btn-ghost p-1.5" title={room.site_name}><ArrowLeft size={16} /></Link>
           <div className="min-w-0">
             <p className="text-xs text-gray-500">
-              <Link to="/infra" className="hover:text-gray-300">Lokacije</Link>
+              <Link to="/infra" className="hover:text-gray-300">{t('infra.roomView.sites')}</Link>
               <span className="mx-1.5">/</span>
               <Link to={`/infra/sites/${room.site_id}`} className="hover:text-gray-300">{room.site_name}</Link>
               {room.floor && <span className="text-gray-600"> · {room.floor}</span>}
             </p>
             <h1 className="text-xl font-semibold truncate">{room.name}</h1>
           </div>
-          {canManage && <button className="btn-ghost p-1.5" title="Izmeni prostoriju" onClick={() => setRoomForm(true)}><Pencil size={14} /></button>}
+          {canManage && <button className="btn-ghost p-1.5" title={t('infra.roomView.editRoom')} onClick={() => setRoomForm(true)}><Pencil size={14} /></button>}
         </div>
         <div className="flex gap-2 items-center">
         {!logical && (devices.length > 0) && (
-          <button className="btn-secondary" title="Svi uređaji prostorije kao trake portova -- pečovanje" onClick={() => { setLogical(true); window.scrollTo({ top: 0 }); }}>
-            <Maximize2 size={15} /> Logički prikaz
+          <button className="btn-secondary" title={t('infra.roomView.logicalTitle')} onClick={() => { setLogical(true); window.scrollTo({ top: 0 }); }}>
+            <Maximize2 size={15} /> {t('infra.roomView.logical')}
           </button>
         )}
         {canManage && (
           <div className="flex gap-2">
-            <button className="btn-secondary" onClick={() => setRackForm({ open: true, rack: null })}><Plus size={16} /> Rack</button>
-            <button className="btn-primary" onClick={() => setDevForm({ open: true, device: null, preset: null })}><Plus size={16} /> Uređaj</button>
+            <button className="btn-secondary" onClick={() => setRackForm({ open: true, rack: null })}><Plus size={16} /> {t('infra.roomView.rack')}</button>
+            <button className="btn-primary" onClick={() => setDevForm({ open: true, device: null, preset: null })}><Plus size={16} /> {t('infra.roomView.device')}</button>
           </div>
         )}
         </div>
@@ -1039,7 +1048,7 @@ export default function RoomView() {
             <div className="flex gap-6 items-start">
               {racks.length === 0 && (
                 <div className="card text-sm text-gray-400 self-start">
-                  Prostorija još nema rack. {canManage && <button className="text-brand-400 hover:underline" onClick={() => setRackForm({ open: true, rack: null })}>Dodaj rack</button>}
+                  {t('infra.roomView.noRack')} {canManage && <button className="text-brand-400 hover:underline" onClick={() => setRackForm({ open: true, rack: null })}>{t('infra.roomView.addRack')}</button>}
                 </div>
               )}
               {racks.map(r => (
@@ -1105,10 +1114,10 @@ export default function RoomView() {
       <RoomForm open={roomForm} room={room} tenantId={tenantId}
         onClose={() => setRoomForm(false)} onSaved={() => { setRoomForm(false); load(); }} />
       <ConfirmDialog open={!!confirm} danger
-        title={confirm?.kind === 'rack' ? 'Brisanje racka' : 'Brisanje uređaja'}
+        title={confirm?.kind === 'rack' ? t('infra.roomView.delRackTitle') : t('infra.roomView.delDevTitle')}
         message={confirm?.kind === 'rack'
-          ? `Obrisati rack "${confirm?.item.name}"? Uređaji iz njega prelaze u "Van racka".`
-          : `Obrisati uređaj "${confirm?.item.name}" iz dokumentacije? Monitoring se ne menja.`}
+          ? t('infra.roomView.delRackMsg', { name: confirm?.item.name })
+          : t('infra.roomView.delDevMsg', { name: confirm?.item.name })}
         onConfirm={doConfirm} onCancel={() => setConfirm(null)} />
     </div>
   );

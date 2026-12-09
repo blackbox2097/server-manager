@@ -5,6 +5,7 @@
 // SVG koristi MILIMETRE kao jedinice (viewBox u mm), pa je geometrija iz modela
 // direktno upotrebljiva; velicinu na ekranu odredjuje roditelj (width 100%).
 import React, { useMemo } from 'react';
+import i18n from '../../i18n';   // I18N_V1
 
 export const RACK_WIDTH_MM = 482.6;   // 19"
 export const U_MM = 44.45;
@@ -329,7 +330,7 @@ export default function Faceplate({
         const title = [
           p.name,
           [p.type.toUpperCase(), p.speed, p.poe ? `PoE-${p.poe}` : null, p.combo ? 'combo' : null].filter(Boolean).join(' '),
-          portState ? `stanje: ${st}` : null,
+          portState ? i18n.t('infra.port.state', { v: i18n.t(`infra.portState.${st}`, { defaultValue: st }) }) : null,
           info,
         ].filter(Boolean).join(' · ');
         return (

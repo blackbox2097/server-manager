@@ -2,6 +2,7 @@
 // Kes biblioteke modela (modeli se ne menjaju tokom sesije) + mapiranje
 // SNMP interfejsa uredjaja na portove modela.
 import api from '../../services/api';
+import i18n from '../../i18n';   // I18N_V1
 
 let listPromise = null;
 const modelPromises = new Map();
@@ -82,8 +83,8 @@ export function mapInterfaces(model, interfaces) {
     const m = byPort[p.name];
     state[p.name] = stateOf(m?.iface);
     info[p.name] = m
-      ? `SNMP: ${m.iface.if_name}${m.how === 'redosled' ? ' (po redosledu)' : ''}${m.iface.if_alias ? ` · ${m.iface.if_alias}` : ''}`
-      : 'SNMP: nije povezan';
+      ? `${i18n.t('infra.snmp.linked', { name: m.iface.if_name })}${m.how === 'redosled' ? i18n.t('infra.snmp.byOrder') : ''}${m.iface.if_alias ? ` · ${m.iface.if_alias}` : ''}`
+      : i18n.t('infra.snmp.notLinked');
   }
   return { state, info, byPort, unmatched: ports.filter(p => !byPort[p.name]).map(p => p.name) };
 }
@@ -101,7 +102,8 @@ export function effectiveState(st, module) {
 // Efektivni model = model + NIC portovi kao blokovi od po jednog porta.
 // Koristi se SAMO za Zoom prikaz, detalj porta i izbor drugog kraja kabla --
 // Faceplate (grafika racka) i dalje dobija cist model iz biblioteke.
-const NIC_BASE = { id: '_nic', vendor: 'Generic', model: 'bez modela', type: 'server', form: { height_u: 1 },
+// I18N_V1: naziv 'bez modela' iz prevoda (getter -> jezik u trenutku prikaza)
+const NIC_BASE = { id: '_nic', vendor: 'Generic', get model() { return i18n.t('infra.noModel'); }, type: 'server', form: { height_u: 1 },
   front: { blocks: [], decor: [] }, ports: [], passthrough: false };
 
 export function nicModel(model, nics) {
@@ -125,7 +127,7 @@ export function nicMapping(nics) {
   const state = {}, info = {};
   nics.forEach(n => {
     state[n.name] = n.source === 'manual' ? 'unknown' : (n.state || 'unknown');
-    info[n.name] = n.source === 'manual' ? 'ručno dodat port'
+    info[n.name] = n.source === 'manual' ? i18n.t('infra.nicManual')
       : ['monitoring', n.mac, n.speed].filter(Boolean).join(' · ');
   });
   return { state, info, byPort: {}, unmatched: [] };

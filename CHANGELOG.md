@@ -15,7 +15,10 @@ napraviti git tag `vX.Y.Z`.
   prevoda ostaju na srpskom. Prevedeno: meni, prijava, zajedničke komponente, Dashboard, Serveri
   (spisak, forma, Monitoring, SSH ključevi, VM/kontejneri, terminal, procesi), Mrežni uređaji, UPS,
   NAS, Skripte, Izvršavanje, Automatizacija, Zakazivanje (lista, kalendar, opis rasporeda rečima),
-  Patching — ostali moduli se prevode redom.
+  Patching, Alarmi, Logovi (i svi tenanti, sa nazivima svih audit akcija), Infrastruktura
+  (lokacije, prostorije, rackovi, uređaji, kablovi, logički prikaz, modeli uređaja) — ostali
+  moduli se prevode redom. Tip kabla i boja čuvaju se kao i do sada, prevode se samo pri prikazu. U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
+  otkazivanje skripte, automatski SSH ključ, blokirana prijava).
 - Ispravka: uključivanje/isključivanje pravila automatizacije brisalo je izabrani server na kome
   se skripta izvršava (pravilo se vraćalo na „server događaja“).
 

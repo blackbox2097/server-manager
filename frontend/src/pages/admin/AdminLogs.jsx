@@ -4,24 +4,27 @@ import { FileText, Search, Download, ChevronDown, ChevronUp, Filter, X } from 'l
 import clsx from 'clsx';
 import api from '../../services/api';
 import { Spinner, Empty, Select } from '../../components/ui';
-import { LogRow, actionLabel } from '../servers/Logs';
+import { LogRow } from '../servers/Logs';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
+// I18N_V1: label je kljuc prevoda (logs.cat.*)
 const CATEGORIES = [
-  { label: 'Sve',          prefix: ''             },
-  { label: 'Serveri',      prefix: 'server.'      },
-  { label: 'Mrežni uređaji', prefix: 'networkdevice.' },
-  { label: 'UPS', prefix: 'ups.' },
-  { label: 'NAS', prefix: 'nas.' },
-  { label: 'Patching', prefix: 'patch.' },
-  { label: 'Skripte',      prefix: 'script.'      },
-  { label: 'Zakazivanje',  prefix: 'schedule.'    },
-  { label: 'Prijave',      prefix: 'auth.'        },
-  { label: 'Terminal',     prefix: 'terminal.'    },
-  { label: 'Tenant/Korisnici', prefix: 'tenant.'  },
-  { label: 'Backup',       prefix: 'backup.'      },
+  { label: 'all',       prefix: ''               },
+  { label: 'servers',   prefix: 'server.'        },
+  { label: 'network',   prefix: 'networkdevice.' },
+  { label: 'ups',       prefix: 'ups.'           },
+  { label: 'nas',       prefix: 'nas.'           },
+  { label: 'patching',  prefix: 'patch.'         },
+  { label: 'scripts',   prefix: 'script.'        },
+  { label: 'schedules', prefix: 'schedule.'      },
+  { label: 'auth',      prefix: 'auth.'          },
+  { label: 'terminal',  prefix: 'terminal.'      },
+  { label: 'tenants',   prefix: 'tenant.'        },
+  { label: 'backup',    prefix: 'backup.'        },
 ];
 
 export default function AdminLogs() {
+  const { t } = useTranslation();   // I18N_V1
   const [logs,     setLogs]     = useState([]);
   const [tenants,  setTenants]  = useState([]);
   const [loading,  setLoading]  = useState(true);
@@ -72,8 +75,8 @@ export default function AdminLogs() {
   useEffect(() => { fetchLogs(true); }, [category, tenantId, successFilter, dateFrom, dateTo]); // eslint-disable-line
 
   useEffect(() => {
-    const t = setTimeout(() => fetchLogs(true), 400);
-    return () => clearTimeout(t);
+    const tm = setTimeout(() => fetchLogs(true), 400);
+    return () => clearTimeout(tm);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
@@ -86,11 +89,11 @@ export default function AdminLogs() {
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `logovi_svi_tenanti_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `${t('logs.exportFileAll')}_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a); a.click(); a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Izvoz nije uspeo');
+      alert(t('logs.exportFailed'));
     } finally {
       setExporting(false);
     }
@@ -104,12 +107,12 @@ export default function AdminLogs() {
       <div className="flex items-center justify-between sticky top-0 z-10 py-2 page-bar">
         <div>
           <h1 className="text-lg font-semibold text-gray-100 flex items-center gap-2">
-            <FileText size={18} /> Logovi — svi tenanti
+            <FileText size={18} /> {t('logs.titleAll')}
           </h1>
-          <p className="text-sm text-gray-500">Globalni pregled aktivnosti, poslednjih 30 dana</p>
+          <p className="text-sm text-gray-500">{t('logs.subtitleAll')}</p>
         </div>
         <button className="btn-secondary glass" onClick={handleExport} disabled={exporting}>
-          {exporting ? <Spinner size={14} /> : <><Download size={14} /> Izvezi CSV</>}
+          {exporting ? <Spinner size={14} /> : <><Download size={14} /> {t('logs.exportCsv')}</>}
         </button>
       </div>
 
@@ -121,7 +124,7 @@ export default function AdminLogs() {
                 ? 'bg-brand-900/50 border-brand-700 text-brand-300'
                 : 'bg-gray-800 border-gray-700 text-gray-400 hover:bg-gray-700')}
             onClick={() => setCategory(c.prefix)}>
-            {c.label}
+            {t(`logs.cat.${c.label}`)}
           </button>
         ))}
       </div>
@@ -131,7 +134,7 @@ export default function AdminLogs() {
           className="w-full flex items-center justify-between px-4 py-2.5 text-sm text-gray-400 hover:bg-gray-800/30"
           onClick={() => setShowFilters(v => !v)}>
           <span className="flex items-center gap-2">
-            <Filter size={14} /> Napredni filteri
+            <Filter size={14} /> {t('logs.advanced')}
             {activeFilterCount > 0 && <span className="badge-gray text-xs">{activeFilterCount}</span>}
           </span>
           {showFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -139,39 +142,39 @@ export default function AdminLogs() {
         {showFilters && (
           <div className="border-t border-gray-800 p-4 grid grid-cols-2 md:grid-cols-5 gap-3">
             <div>
-              <label className="label">Tenant</label>
+              <label className="label">{t('logs.tenant')}</label>
               <Select className="input" value={tenantId} onChange={e => setTenantId(e.target.value)}>
-                <option value="">Svi</option>
-                {tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <option value="">{t('logs.all')}</option>
+                {tenants.map(tn => <option key={tn.id} value={tn.id}>{tn.name}</option>)}
               </Select>
             </div>
             <div>
-              <label className="label">Pretraga</label>
+              <label className="label">{t('logs.search')}</label>
               <div className="relative">
                 <Search size={13} className="absolute left-2.5 top-2.5 text-gray-600" />
-                <input className="input pl-7" placeholder="korisnik, ID, tekst..."
+                <input className="input pl-7" placeholder={t('logs.searchPh')}
                   value={search} onChange={e => setSearch(e.target.value)} />
               </div>
             </div>
             <div>
-              <label className="label">Status</label>
+              <label className="label">{t('logs.status')}</label>
               <Select className="input" value={successFilter} onChange={e => setSuccessFilter(e.target.value)}>
-                <option value="">Svi</option>
-                <option value="true">Uspesno</option>
-                <option value="false">Neuspesno</option>
+                <option value="">{t('logs.all')}</option>
+                <option value="true">{t('logs.success')}</option>
+                <option value="false">{t('logs.failure')}</option>
               </Select>
             </div>
             <div>
-              <label className="label">Od datuma</label>
+              <label className="label">{t('logs.dateFrom')}</label>
               <input className="input" type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
             </div>
             <div>
-              <label className="label">Do datuma</label>
+              <label className="label">{t('logs.dateTo')}</label>
               <input className="input" type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
             </div>
             {activeFilterCount > 0 && (
               <button className="btn-ghost text-xs col-span-2 md:col-span-5 justify-center" onClick={clearFilters}>
-                <X size={13} /> Ocisti filtere
+                <X size={13} /> {t('logs.clear')}
               </button>
             )}
           </div>
@@ -181,14 +184,14 @@ export default function AdminLogs() {
       {loading ? (
         <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>
       ) : logs.length === 0 ? (
-        <Empty icon={FileText} title="Nema logova" subtitle="Nema zabelezenih aktivnosti za odabrane filtere" />
+        <Empty icon={FileText} title={t('logs.emptyTitle')} subtitle={t('logs.emptySubtitle')} />
       ) : (
         <div className="card p-0 overflow-hidden">
           {logs.map(log => <LogRow key={log.id} log={log} showTenant />)}
           {hasMore && (
             <div className="p-3 flex justify-center border-t border-gray-800">
               <button className="btn-secondary text-sm" onClick={() => fetchLogs(false)} disabled={loadingMore}>
-                {loadingMore ? <Spinner size={14} /> : 'Ucitaj vise'}
+                {loadingMore ? <Spinner size={14} /> : t('logs.loadMore')}
               </button>
             </div>
           )}

@@ -272,5 +272,9 @@ Interfejs je na engleskom (podrazumevano) i srpskom (I18N_V1, `i18next` + `react
 - Jezik korisnika je u bazi (`users.language`, menja se u korisničkom meniju — `PUT
   /api/auth/language`) i važi na svakom računaru; pre prijave važi poslednji izabrani u
   pregledaču (`localStorage` `sm-lang`). Svaki API zahtev nosi `Accept-Language`.
+- Vrednosti koje se čuvaju u bazi kao tekst (tip kabla `Konzolni`/`Drugo`, boja kabla `plava`…,
+  modul `none`/`other`) ostaju iste u bazi; prevode se samo pri prikazu (`cableTypeLabel`,
+  `colorLabel`, `moduleLabel` u `Cabling.jsx`). Mape naziva (`TYPE_BADGE`, `STATE_LABEL`…) koje
+  koristi više mesta mogu biti `Proxy` ka `i18n.t`, pa postojeći kod `MAPA[k]` radi bez izmene.
 - Stavke sidebar-a imaju ključ prevoda kao `label`; grupe imaju i stalan `id` (pamćenje
   otvoreno/zatvoreno ne zavisi od jezika).

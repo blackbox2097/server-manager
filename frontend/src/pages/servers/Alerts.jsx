@@ -4,43 +4,45 @@ import { Bell, Plus, Trash2, Mail } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
 import { Alert, Spinner, ConfirmDialog } from '../../components/ui';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 const TRIGGERS = [
-  { key: 'alertOnOffline',          dbKey: 'alert_on_offline',           label: 'Server ode offline' },
-  { key: 'alertOnRecovery',         dbKey: 'alert_on_recovery',          label: 'Server se oporavi (vrati online)' },
-  { key: 'alertOnWarning',          dbKey: 'alert_on_warning',           label: 'Upozorenje (prekoračen prag CPU/RAM/disk servera)' },
+  { key: 'alertOnOffline',          dbKey: 'alert_on_offline',           label: 'alerts.t.alertOnOffline' },
+  { key: 'alertOnRecovery',         dbKey: 'alert_on_recovery',          label: 'alerts.t.alertOnRecovery' },
+  { key: 'alertOnWarning',          dbKey: 'alert_on_warning',           label: 'alerts.t.alertOnWarning' },
 ];
 
 const NETWORK_TRIGGERS = [
-  { key: 'alertNetworkOffline',     dbKey: 'alert_network_offline',      label: 'Mrežni uređaj ode offline' },
-  { key: 'alertNetworkRecovery',    dbKey: 'alert_network_recovery',     label: 'Mrežni uređaj se oporavi (vrati online)' },
-  { key: 'alertNetworkWarning',     dbKey: 'alert_network_warning',      label: 'Upozorenje na mrežnom uređaju' },
+  { key: 'alertNetworkOffline',     dbKey: 'alert_network_offline',      label: 'alerts.t.alertNetworkOffline' },
+  { key: 'alertNetworkRecovery',    dbKey: 'alert_network_recovery',     label: 'alerts.t.alertNetworkRecovery' },
+  { key: 'alertNetworkWarning',     dbKey: 'alert_network_warning',      label: 'alerts.t.alertNetworkWarning' },
 ];
 
 const NAS_TRIGGERS = [   // NAS_V1
-  { key: 'alertNasPool',     dbKey: 'alert_nas_pool',     label: 'Problem sa pool-om (degradiran pool, neispravan disk) i njegov oporavak — šalje se odmah, jednom' },
-  { key: 'alertNasWarning',  dbKey: 'alert_nas_warning',  label: 'Upozorenje na NAS-u (popunjenost, temperatura, greške diska, aktivan alarm NAS-a)' },
-  { key: 'alertNasEvents',   dbKey: 'alert_nas_events',   label: 'Novi događaj sa NAS-a (npr. neuspela replikacija, neplaniran restart)' },
-  { key: 'alertNasOffline',  dbKey: 'alert_nas_offline',  label: 'NAS nedostupan (API ne odgovara)' },
-  { key: 'alertNasRecovery', dbKey: 'alert_nas_recovery', label: 'NAS se oporavi' },
+  { key: 'alertNasPool',     dbKey: 'alert_nas_pool',     label: 'alerts.t.alertNasPool' },
+  { key: 'alertNasWarning',  dbKey: 'alert_nas_warning',  label: 'alerts.t.alertNasWarning' },
+  { key: 'alertNasEvents',   dbKey: 'alert_nas_events',   label: 'alerts.t.alertNasEvents' },
+  { key: 'alertNasOffline',  dbKey: 'alert_nas_offline',  label: 'alerts.t.alertNasOffline' },
+  { key: 'alertNasRecovery', dbKey: 'alert_nas_recovery', label: 'alerts.t.alertNasRecovery' },
 ];
 
 const UPS_TRIGGERS = [
-  { key: 'alertUpsOnBattery',       dbKey: 'alert_ups_on_battery',       label: 'UPS pređe na bateriju ili je baterija skoro prazna (šalje se odmah)' },
-  { key: 'alertUpsRecovery',        dbKey: 'alert_ups_recovery',         label: 'UPS se oporavi — povratak struje šalje se odmah' },
-  { key: 'alertUpsOffline',         dbKey: 'alert_ups_offline',          label: 'UPS nedostupan (izvor podataka ne odgovara)' },
-  { key: 'alertUpsWarning',         dbKey: 'alert_ups_warning',          label: 'Upozorenje na UPS-u (zameni bateriju, preopterećenje, bypass)' },
+  { key: 'alertUpsOnBattery',       dbKey: 'alert_ups_on_battery',       label: 'alerts.t.alertUpsOnBattery' },
+  { key: 'alertUpsRecovery',        dbKey: 'alert_ups_recovery',         label: 'alerts.t.alertUpsRecovery' },
+  { key: 'alertUpsOffline',         dbKey: 'alert_ups_offline',          label: 'alerts.t.alertUpsOffline' },
+  { key: 'alertUpsWarning',         dbKey: 'alert_ups_warning',          label: 'alerts.t.alertUpsWarning' },
 ];
 
 const EXECUTION_TRIGGERS = [
-  { key: 'alertOnExecutionFailure', dbKey: 'alert_on_execution_failure', label: 'Neuspešno izvršavanje skripte' },
-  { key: 'alertOnExecutionReport',  dbKey: 'alert_on_execution_report',  label: 'Izveštaj posle SVAKOG izvršavanja skripte' },
+  { key: 'alertOnExecutionFailure', dbKey: 'alert_on_execution_failure', label: 'alerts.t.alertOnExecutionFailure' },
+  { key: 'alertOnExecutionReport',  dbKey: 'alert_on_execution_report',  label: 'alerts.t.alertOnExecutionReport' },
 ];
 
 export default function Alerts() {
   const { activeTenant, hasPerm } = useAuthStore();
   const tenantId  = activeTenant?.id;
   const canManage = hasPerm('perm_servers_manage');
+  const { t } = useTranslation();   // I18N_V1
 
   const [settings,   setSettings]   = useState(null);
   const [recipients, setRecipients] = useState([]);
@@ -72,7 +74,7 @@ export default function Alerts() {
     try {
       await api.put(`/tenants/${tenantId}/alert-settings`, { [apiKey]: value });
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri čuvanju');
+      setError(err.response?.data?.detail || t('alerts.saveError'));
       setSettings(prev => ({ ...prev, [dbKey]: !value }));
     } finally {
       setSaving(false);
@@ -87,7 +89,7 @@ export default function Alerts() {
       setRecipients(prev => [...prev, data]);
       setNewEmail('');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri dodavanju');
+      setError(err.response?.data?.detail || t('alerts.addError'));
     } finally {
       setAddingEmail(false);
     }
@@ -100,33 +102,33 @@ export default function Alerts() {
       setDelConfirm(null);
     } catch (err) {
       setDelConfirm(null);
-      setError(err.response?.data?.detail || 'Greška pri brisanju');
+      setError(err.response?.data?.detail || t('common.deleteError'));
     }
   };
 
-  if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
+  if (!tenantId) return <div className="text-gray-500 text-sm p-4">{t('common.selectTenant')}</div>;
   if (loading)   return <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>;
 
   return (
     <div className="space-y-4 max-w-xl">
       <div>
         <h1 className="text-lg font-semibold text-gray-100 flex items-center gap-2">
-          <Bell size={18} /> Email alarmi
+          <Bell size={18} /> {t('alerts.title')}
         </h1>
-        <p className="text-sm text-gray-500">Podešavanja za {activeTenant?.name}</p>
+        <p className="text-sm text-gray-500">{t('alerts.subtitle', { tenant: activeTenant?.name })}</p>
       </div>
 
       {error && <Alert type="error" message={error} onClose={() => setError('')} />}
 
       {!canManage && (
-        <Alert type="info" message="Nemaš dozvolu za izmenu ovih podešavanja — prikaz samo za čitanje." />
+        <Alert type="info" message={t('alerts.readOnly')} />
       )}
 
       <div className="card space-y-3">
         <label className="flex items-center justify-between cursor-pointer">
           <div>
-            <p className="text-sm font-medium text-gray-200">Email alarmi uključeni</p>
-            <p className="text-xs text-gray-500">Glavni prekidač — ako je isključen, ništa se ne šalje</p>
+            <p className="text-sm font-medium text-gray-200">{t('alerts.enabled')}</p>
+            <p className="text-xs text-gray-500">{t('alerts.enabledHint')}</p>
           </div>
           <input type="checkbox" className="accent-brand-500 w-4 h-4" checked={settings?.alerts_enabled || false}
             disabled={!canManage}
@@ -135,76 +137,76 @@ export default function Alerts() {
       </div>
 
       <div className="card space-y-3">
-        <p className="text-sm font-medium text-gray-300">Serveri — kada slati alarme</p>
-        {TRIGGERS.map(t => (
-          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
-            <span className="text-sm text-gray-400">{t.label}</span>
+        <p className="text-sm font-medium text-gray-300">{t('alerts.servers')}</p>
+        {TRIGGERS.map(tr => (
+          <label key={tr.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t(tr.label)}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"
-              checked={settings?.[t.dbKey] || false}
+              checked={settings?.[tr.dbKey] || false}
               disabled={!canManage || !settings?.alerts_enabled}
-              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+              onChange={e => updateSetting(tr.dbKey, tr.key, e.target.checked)} />
           </label>
         ))}
       </div>
 
       <div className="card space-y-3">
-        <p className="text-sm font-medium text-gray-300">Mrežni uređaji — kada slati alarme</p>
-        {NETWORK_TRIGGERS.map(t => (
-          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
-            <span className="text-sm text-gray-400">{t.label}</span>
+        <p className="text-sm font-medium text-gray-300">{t('alerts.network')}</p>
+        {NETWORK_TRIGGERS.map(tr => (
+          <label key={tr.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t(tr.label)}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"
-              checked={settings?.[t.dbKey] || false}
+              checked={settings?.[tr.dbKey] || false}
               disabled={!canManage || !settings?.alerts_enabled}
-              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+              onChange={e => updateSetting(tr.dbKey, tr.key, e.target.checked)} />
           </label>
         ))}
       </div>
 
       <div className="card space-y-3">
-        <p className="text-sm font-medium text-gray-300">UPS — kada slati alarme</p>
-        {UPS_TRIGGERS.map(t => (
-          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
-            <span className="text-sm text-gray-400">{t.label}</span>
+        <p className="text-sm font-medium text-gray-300">{t('alerts.ups')}</p>
+        {UPS_TRIGGERS.map(tr => (
+          <label key={tr.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t(tr.label)}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"
-              checked={settings?.[t.dbKey] || false}
+              checked={settings?.[tr.dbKey] || false}
               disabled={!canManage || !settings?.alerts_enabled}
-              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+              onChange={e => updateSetting(tr.dbKey, tr.key, e.target.checked)} />
           </label>
         ))}
       </div>
 
       <div className="card space-y-3">
-        <p className="text-sm font-medium text-gray-300">NAS — kada slati alarme</p>
-        {NAS_TRIGGERS.map(t => (
-          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
-            <span className="text-sm text-gray-400">{t.label}</span>
+        <p className="text-sm font-medium text-gray-300">{t('alerts.nas')}</p>
+        {NAS_TRIGGERS.map(tr => (
+          <label key={tr.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t(tr.label)}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"
-              checked={settings?.[t.dbKey] || false}
+              checked={settings?.[tr.dbKey] || false}
               disabled={!canManage || !settings?.alerts_enabled}
-              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+              onChange={e => updateSetting(tr.dbKey, tr.key, e.target.checked)} />
           </label>
         ))}
       </div>
 
       <div className="card space-y-3">
-        <p className="text-sm font-medium text-gray-300">Izvršavanje skripti — kada slati alarme</p>
-        {EXECUTION_TRIGGERS.map(t => (
-          <label key={t.key} className="flex items-center justify-between cursor-pointer py-1">
-            <span className="text-sm text-gray-400">{t.label}</span>
+        <p className="text-sm font-medium text-gray-300">{t('alerts.exec')}</p>
+        {EXECUTION_TRIGGERS.map(tr => (
+          <label key={tr.key} className="flex items-center justify-between cursor-pointer py-1">
+            <span className="text-sm text-gray-400">{t(tr.label)}</span>
             <input type="checkbox" className="accent-brand-500 w-4 h-4"
-              checked={settings?.[t.dbKey] || false}
+              checked={settings?.[tr.dbKey] || false}
               disabled={!canManage || !settings?.alerts_enabled}
-              onChange={e => updateSetting(t.dbKey, t.key, e.target.checked)} />
+              onChange={e => updateSetting(tr.dbKey, tr.key, e.target.checked)} />
           </label>
         ))}
       </div>
 
       <div className="card space-y-3">
         <p className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-          <Mail size={14} /> Primaoci ({recipients.length})
+          <Mail size={14} /> {t('alerts.recipients', { count: recipients.length })}
         </p>
         {recipients.length === 0 && (
-          <p className="text-xs text-gray-600">Nema dodatih email adresa — alarmi se neće slati čak ni ako su uključeni.</p>
+          <p className="text-xs text-gray-600">{t('alerts.noRecipients')}</p>
         )}
         <div className="space-y-1.5">
           {recipients.map(r => (
@@ -212,7 +214,7 @@ export default function Alerts() {
               <span className="text-sm text-gray-300">{r.email}</span>
               {canManage && (
                 <button className="btn-ghost py-1 px-1.5 text-red-500 hover:text-red-400"
-                  onClick={() => setDelConfirm(r)}>
+                  onClick={() => setDelConfirm(r)} title={t('common.delete')}>
                   <Trash2 size={13} />
                 </button>
               )}
@@ -225,7 +227,7 @@ export default function Alerts() {
               value={newEmail} onChange={e => setNewEmail(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleAddEmail()} />
             <button className="btn-secondary flex-shrink-0" onClick={handleAddEmail} disabled={addingEmail || !newEmail.trim()}>
-              {addingEmail ? <Spinner size={14} /> : <><Plus size={14} /> Dodaj</>}
+              {addingEmail ? <Spinner size={14} /> : <><Plus size={14} /> {t('alerts.add')}</>}
             </button>
           </div>
         )}
@@ -233,8 +235,8 @@ export default function Alerts() {
 
       <ConfirmDialog
         open={!!delConfirm}
-        title="Ukloni primaoca"
-        message={`Ukloniti "${delConfirm?.email}" sa liste primalaca alarma?`}
+        title={t('alerts.removeTitle')}
+        message={t('alerts.removeMsg', { email: delConfirm?.email })}
         danger
         onConfirm={() => handleDeleteEmail(delConfirm)}
         onCancel={() => setDelConfirm(null)}

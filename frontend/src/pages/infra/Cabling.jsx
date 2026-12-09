@@ -9,6 +9,8 @@ import { Alert, Spinner, Select } from '../../components/ui';
 import { CABLE_COLORS, cableHex } from '../../components/rack/Faceplate';
 import { loadModel, MODULE_TYPES, nicModel } from '../../components/rack/deviceModels';  // RACK_NIC_V1
 import PortStrip, { STATE_LABEL, STRIP_CLS } from '../../components/rack/PortStrip';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n from '../../i18n';
 
 export const MODULE_LABEL = {
   none: 'prazan (bez modula)', '1G-SX': '1G SX (MM)', '1G-LX': '1G LX (SM)', '1G-T': '1G RJ45',
@@ -16,7 +18,11 @@ export const MODULE_LABEL = {
   '25G-SR': '25G SR', '25G-LR': '25G LR', '40G-SR4': '40G SR4', '40G-LR4': '40G LR4', BiDi: 'BiDi', other: 'drugo',
 };
 export const CABLE_TYPES = ['Cat5e', 'Cat6', 'Cat6a', 'Cat7', 'OM3', 'OM4', 'OS2', 'DAC', 'AOC', 'Konzolni', 'Drugo'];
-const SIDE_LABEL = { front: 'spreda', rear: 'pozadi' };
+// I18N_V1: prikaz uskladistenih vrednosti (modul, tip kabla, boja) i strana preko prevoda
+const SIDE_LABEL = new Proxy({}, { get: (_, k) => i18n.t(`infra.side.${String(k)}`) });
+export const moduleLabel = (k) => (k === 'none' || k === 'other' ? i18n.t(`infra.module.${k}`) : (MODULE_LABEL[k] || k));
+export const cableTypeLabel = (v) => (v === 'Konzolni' || v === 'Drugo' ? i18n.t(`infra.cableType.${v}`) : v);
+export const colorLabel = (n) => i18n.t(`infra.color.${n}`, { defaultValue: n });
 
 export const errMsg = (e, d) => e?.response?.data?.detail
   ? (typeof e.response.data.detail === 'string' ? e.response.data.detail : e.response.data.detail.map(x => x.msg).join('; '))
@@ -51,7 +57,7 @@ const placeOf = (x, room) => [
   x.roomId !== room.id ? x.roomName : null,
 ].filter(Boolean).join(' · ');
 
-const cableText = c => [c.cableType, c.color, c.lengthM ? `${c.lengthM} m` : null].filter(Boolean).join(' · ');
+const cableText = c => [c.cableType && cableTypeLabel(c.cableType), c.color && colorLabel(c.color), c.lengthM ? `${c.lengthM} m` : null].filter(Boolean).join(' · ');
 
 function ColorDot({ color }) {
   if (!color) return null;
@@ -61,6 +67,7 @@ function ColorDot({ color }) {
 // ── detalji porta ───────────────────────────────────────────────────────────
 export function PortDetail({ tenantId, device, model, port, mapping, info, cableIdx, trace, canManage, room,
                              onChanged, onConnect, onEditCable, onJump }) {
+  const { t } = useTranslation();   // I18N_V1
   const [label, setLabel] = useState(info?.label || '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -70,7 +77,7 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
   const st = mapping?.state?.[port.name];
   const iface = mapping?.byPort?.[port.name]?.iface;
   const cableable = !['power', 'usb', 'outlet'].includes(port.type);
-  const sides = model.passthrough ? [['front', 'Prednja strana'], ['rear', 'Zadnja strana']] : [['front', null]];
+  const sides = model.passthrough ? [['front', t('infra.side.frontFull')], ['rear', t('infra.side.rearFull')]] : [['front', null]];
 
   const saveInfo = async patch => {
     setBusy(true); setErr('');
@@ -80,19 +87,19 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
         notes: info?.notes ?? null, ...patch,
       });
       onChanged();
-    } catch (e) { setErr(errMsg(e, 'Čuvanje nije uspelo')); }
+    } catch (e) { setErr(errMsg(e, t('common.saveFailed'))); }
     setBusy(false);
   };
   const disconnect = async cable => {
     setAskDel(null); setErr('');
     try { await api.delete(`/tenants/${tenantId}/infra/cables/${cable.id}`); onChanged(); }
-    catch (e) { setErr(errMsg(e, 'Otkačinjanje nije uspelo')); }
+    catch (e) { setErr(errMsg(e, t('infra.port.unplugFailed'))); }
   };
 
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-xs text-gray-500">Izabrani port</p>
+        <p className="text-xs text-gray-500">{t('infra.port.selected')}</p>
         <p className="font-mono font-semibold">{device.name} · {portLabel(port.key)}</p>
       </div>
       {err && <Alert type="error" message={err} onClose={() => setErr('')} />}
@@ -101,39 +108,39 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
           <span className={`inline-block w-3 h-3 rounded-sm border ${STRIP_CLS[st] || STRIP_CLS.unknown}`} />
           {STATE_LABEL[st] || STATE_LABEL.unknown}
         </p>
-      ) : device.network_device_id ? <p className="text-sm text-gray-500">Nema SNMP podataka.</p> : null}
+      ) : device.network_device_id ? <p className="text-sm text-gray-500">{t('infra.port.noSnmp')}</p> : null}
       <div className="grid grid-cols-2 gap-y-1.5 text-sm">
-        <span className="text-gray-500">Tip porta</span><span className="font-mono">{port.type.toUpperCase()}</span>
-        {port.speed && <><span className="text-gray-500">Brzina</span><span className="font-mono">{port.speed}</span></>}
+        <span className="text-gray-500">{t('infra.port.type')}</span><span className="font-mono">{port.type.toUpperCase()}</span>
+        {port.speed && <><span className="text-gray-500">{t('infra.port.speed')}</span><span className="font-mono">{port.speed}</span></>}
         {port.poe && <><span className="text-gray-500">PoE</span><span className="font-mono">PoE-{port.poe}</span></>}
-        {port.combo && <><span className="text-gray-500">Combo</span><span className="font-mono">deli port sa RJ45</span></>}
+        {port.combo && <><span className="text-gray-500">Combo</span><span className="font-mono">{t('infra.port.combo')}</span></>}
         {port.nic && <>
-          <span className="text-gray-500">Izvor</span><span>{port.nic.source === 'manual' ? 'ručno dodat' : 'monitoring servera'}</span>
+          <span className="text-gray-500">{t('infra.port.source')}</span><span>{port.nic.source === 'manual' ? t('infra.port.srcManual') : t('infra.port.srcMonitoring')}</span>
           {port.nic.mac && <><span className="text-gray-500">MAC</span><span className="font-mono">{port.nic.mac}</span></>}
         </>}
         {iface && <>
           <span className="text-gray-500">SNMP ime</span><span className="font-mono">{iface.if_name}{mapping.byPort[port.name].how === 'redosled' ? ' *' : ''}</span>
-          {iface.if_alias && <><span className="text-gray-500">Opis</span><span>{iface.if_alias}</span></>}
-          {iface.oper_status === 'up' && iface.if_speed_bps > 0 && <><span className="text-gray-500">Trenutna brzina</span>
+          {iface.if_alias && <><span className="text-gray-500">{t('infra.port.description')}</span><span>{iface.if_alias}</span></>}
+          {iface.oper_status === 'up' && iface.if_speed_bps > 0 && <><span className="text-gray-500">{t('infra.port.curSpeed')}</span>
             <span className="font-mono">{iface.if_speed_bps >= 1e9 ? `${iface.if_speed_bps / 1e9}G` : `${Math.round(iface.if_speed_bps / 1e6)}M`}</span></>}
         </>}
       </div>
-      {iface && mapping.byPort[port.name].how === 'redosled' && <p className="text-xs text-gray-500">* povezano po redosledu (port je preimenovan na uređaju)</p>}
+      {iface && mapping.byPort[port.name].how === 'redosled' && <p className="text-xs text-gray-500">{t('infra.port.byOrder')}</p>}
 
       {cableable && (
         <div className="space-y-2">
           {MODULE_TYPES.has(port.type) && (
             <div className="grid grid-cols-[90px_1fr] items-center gap-2">
-              <label className="text-sm text-gray-500">Modul</label>
+              <label className="text-sm text-gray-500">{t('infra.port.module')}</label>
               <Select className="input py-1 text-sm" disabled={!canManage || busy} value={info?.module || ''}
                 onChange={e => saveInfo({ module: e.target.value || null })}>
-                <option value="">— nije uneto —</option>
-                {Object.entries(MODULE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                <option value="">{t('infra.port.notEntered')}</option>
+                {Object.keys(MODULE_LABEL).map(k => <option key={k} value={k}>{moduleLabel(k)}</option>)}
               </Select>
             </div>
           )}
           <div className="grid grid-cols-[90px_1fr] items-center gap-2">
-            <label className="text-sm text-gray-500">Oznaka</label>
+            <label className="text-sm text-gray-500">{t('infra.port.label')}</label>
             <input className="input py-1 text-sm" disabled={!canManage || busy} value={label} placeholder={canManage ? 'npr. kancelarija 12' : ''}
               onChange={e => setLabel(e.target.value)}
               onBlur={() => { if (label.trim() !== (info?.label || '')) saveInfo({ label: label.trim() || null }); }}
@@ -144,21 +151,21 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
 
       {cableable && (
         <div className="border-t border-gray-800 pt-3 space-y-2">
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">Kabl</p>
+          <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">{t('infra.port.cable')}</p>
           {sides.map(([side, sideLabel]) => {
             const e = cableIdx.get(`${device.id}|${port.key}|${side}`);
             return (
               <div key={side} className="rounded-lg bg-gray-800/50 px-3 py-2 text-sm space-y-1.5">
                 {sideLabel && <p className="text-xs text-gray-500">{sideLabel}</p>}
                 {e ? (<>
-                  <button className="flex items-center gap-1.5 text-left hover:text-brand-300" title="Idi na drugi kraj"
+                  <button className="flex items-center gap-1.5 text-left hover:text-brand-300" title={t('infra.port.goOther')}
                     onClick={() => onJump(e.other.deviceId, e.other.port, e.other.roomId)}>
                     <ArrowRight size={13} className="flex-shrink-0 text-gray-500" />
                     <span className="font-mono">{e.other.deviceName} · {portLabel(e.other.port)}</span>
                     {e.other.side === 'rear' && <span className="text-xs text-gray-500">(pozadi)</span>}
                   </button>
                   <p className="text-xs text-gray-500">
-                    {placeOf(e.other, room) ? `${placeOf(e.other, room)} · ` : ''}{e.other.rackName || 'van racka'}
+                    {placeOf(e.other, room) ? `${placeOf(e.other, room)} · ` : ''}{e.other.rackName || i18n.t('infra.dev.outsideRack')}
                   </p>
                   {(cableText(e.cable) || e.cable.label) && (
                     <p className="text-xs text-gray-300 flex items-center gap-1.5 flex-wrap">
@@ -169,20 +176,20 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
                   {e.cable.notes && <p className="text-xs text-gray-400 whitespace-pre-wrap">{e.cable.notes}</p>}
                   {canManage && (askDel === e.cable.id ? (
                     <div className="flex items-center gap-3 text-xs">
-                      <span className="text-gray-400">Otkačiti kabl?</span>
-                      <button className="text-red-400 hover:underline" onClick={() => disconnect(e.cable)}>Da, otkači</button>
-                      <button className="text-gray-400 hover:underline" onClick={() => setAskDel(null)}>Ne</button>
+                      <span className="text-gray-400">{t('infra.port.unplugAsk')}</span>
+                      <button className="text-red-400 hover:underline" onClick={() => disconnect(e.cable)}>{t('infra.port.unplugYes')}</button>
+                      <button className="text-gray-400 hover:underline" onClick={() => setAskDel(null)}>{t('infra.port.no')}</button>
                     </div>
                   ) : (
                     <div className="flex gap-4 text-xs pt-0.5">
-                      <button className="text-brand-400 hover:underline inline-flex items-center gap-1" onClick={() => onEditCable(e.cable, e.self, e.other)}><Pencil size={11} /> Izmeni</button>
-                      <button className="text-red-400 hover:underline inline-flex items-center gap-1" onClick={() => setAskDel(e.cable.id)}><Unlink size={11} /> Otkači</button>
+                      <button className="text-brand-400 hover:underline inline-flex items-center gap-1" onClick={() => onEditCable(e.cable, e.self, e.other)}><Pencil size={11} /> {t('infra.port.edit')}</button>
+                      <button className="text-red-400 hover:underline inline-flex items-center gap-1" onClick={() => setAskDel(e.cable.id)}><Unlink size={11} /> {t('infra.port.unplug')}</button>
                     </div>
                   ))}
                 </>) : (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-gray-500">Nije povezan</span>
-                    {canManage && <button className="btn-secondary py-1 px-2.5 text-xs" onClick={() => onConnect(side)}><Cable size={13} /> Poveži</button>}
+                    <span className="text-gray-500">{t('infra.port.notConnected')}</span>
+                    {canManage && <button className="btn-secondary py-1 px-2.5 text-xs" onClick={() => onConnect(side)}><Cable size={13} /> {t('infra.port.connect')}</button>}
                   </div>
                 )}
               </div>
@@ -197,7 +204,7 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
           <ol className="space-y-0.5">
             {trace.map((x, i) => x.kind === 'cable' ? (
               <li key={i} className="pl-[5px] ml-[3px] border-l-2 border-dashed border-gray-700 py-1 text-[11px] text-gray-500 flex items-center gap-1.5">
-                <span className="pl-2" /><ColorDot color={x.color} />{cableText(x) || 'kabl'}{x.label && <span className="font-mono">· {x.label}</span>}
+                <span className="pl-2" /><ColorDot color={x.color} />{cableText(x) || i18n.t('infra.logical.cable')}{x.label && <span className="font-mono">· {x.label}</span>}
               </li>
             ) : (
               <li key={i}>
@@ -206,7 +213,7 @@ export function PortDetail({ tenantId, device, model, port, mapping, info, cable
                   <span className={`mt-1 w-2 h-2 rounded-full flex-shrink-0 ${i === 0 || i === trace.length - 1 ? 'bg-brand-500' : 'bg-gray-600'}`} />
                   <span className="min-w-0">
                     <span className="font-mono">{x.deviceName} · {x.portName}</span>
-                    <span className="block text-gray-500">{placeOf(x, room) ? `${placeOf(x, room)} · ` : ''}{x.rackName ? `${x.rackName} U${x.rackPosition}` : 'van racka'}{x.passthrough ? ' · panel' : ''}</span>
+                    <span className="block text-gray-500">{placeOf(x, room) ? `${placeOf(x, room)} · ` : ''}{x.rackName ? `${x.rackName} U${x.rackPosition}` : i18n.t('infra.dev.outsideRack')}{x.passthrough ? ' · panel' : ''}</span>
                   </span>
                 </button>
               </li>
@@ -241,6 +248,7 @@ function Wide({ open, onClose, title, children, footer }) {
  * edit  -- { cable, self, other } za izmenu postojeceg kabla (krajevi se ne menjaju)
  */
 export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved }) {
+  const { t } = useTranslation();   // I18N_V1
   const [rooms, setRooms] = useState([]);
   const [roomId, setRoomId] = useState(room.id);
   const [roomData, setRoomData] = useState(null);
@@ -273,7 +281,7 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
       const ms = await Promise.all(ids.map(id => loadModel(id).catch(() => null)));
       setModels(Object.fromEntries(ms.filter(Boolean).map(m => [m.id, m])));
       setRoomData(r.data); setRoomCab(c.data);
-    }).catch(e => setErr(errMsg(e, 'Učitavanje lokacije nije uspelo')));
+    }).catch(e => setErr(errMsg(e, t('infra.cable.siteLoadFailed'))));
   }, [open, edit, roomId, tenantId]);
 
   const idx = useMemo(() => indexCables(roomCab?.cables), [roomCab]);
@@ -285,7 +293,7 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
     const ok = d => { const m = effOf(d); return m && (m.ports || []).some(p => !['power', 'usb', 'outlet'].includes(p.type)); };
     const out = roomData.racks.map(r => [r.name, roomData.devices.filter(d => d.rack_id === r.id && ok(d))
       .sort((a, b) => b.rack_position - a.rack_position)]);
-    out.push(['Van racka', roomData.devices.filter(d => !d.rack_id && ok(d))]);
+    out.push([t('infra.cable.outsideRack'), roomData.devices.filter(d => !d.rack_id && ok(d))]);
     return out.filter(([, ds]) => ds.length);
   }, [roomData, models, roomCab]);  // eslint-disable-line
   const dev = roomData?.devices.find(d => d.id === devId);
@@ -313,8 +321,8 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
   });
   const save = async () => {
     const p = props();
-    if (p.lengthM != null && !(p.lengthM > 0)) { setErr('Dužina mora biti pozitivan broj'); return; }
-    if (!edit && !port) { setErr('Izaberi port na drugom kraju'); return; }
+    if (p.lengthM != null && !(p.lengthM > 0)) { setErr(t('infra.cable.lengthPositive')); return; }
+    if (!edit && !port) { setErr(t('infra.cable.chooseOtherPort')); return; }
     setSaving(true); setErr('');
     try {
       if (edit) await api.put(`/tenants/${tenantId}/infra/cables/${edit.cable.id}`, p);
@@ -323,7 +331,7 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
         b: { deviceId: devId, port, side }, ...p,
       });
       onSaved();
-    } catch (e) { setErr(errMsg(e, 'Čuvanje nije uspelo')); }
+    } catch (e) { setErr(errMsg(e, t('common.saveFailed'))); }
     setSaving(false);
   };
 
@@ -335,28 +343,28 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
     : dev && port ? `${dev.name} · ${portLabel(port)}${side === 'rear' ? ' (pozadi)' : ''}` : '…';
 
   return (
-    <Wide open={open} onClose={onClose} title={edit ? 'Izmena kabla' : 'Novi kabl'}
+    <Wide open={open} onClose={onClose} title={edit ? t('infra.cable.editTitle') : t('infra.cable.newTitle')}
       footer={<>
         <span className="flex-1 text-sm text-gray-400 font-mono truncate">{fromTxt} <span className="text-gray-600">→</span> {toTxt}</span>
-        <button className="btn-secondary" onClick={onClose}>Otkaži</button>
-        <button className="btn-primary" onClick={save} disabled={saving || (!edit && !port)}>{saving ? <Spinner /> : null} Sačuvaj</button>
+        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+        <button className="btn-primary" onClick={save} disabled={saving || (!edit && !port)}>{saving ? <Spinner /> : null} {t('common.save')}</button>
       </>}>
       <div className="space-y-4">
         {err && <Alert type="error" message={err} />}
         {!edit && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="label">Prostorija drugog kraja</label>
+              <div><label className="label">{t('infra.cable.otherRoom')}</label>
                 <Select className="input" value={roomId} onChange={e => setRoomId(e.target.value)}>
                   {rooms.length ? Object.entries(rooms.reduce((g, r) => ((g[r.site_name] ||= []).push(r), g), {})).map(([site, rs]) => (
                     <optgroup key={site} label={site}>
-                      {rs.map(r => <option key={r.id} value={r.id}>{r.name}{r.id === room.id ? ' (ova prostorija)' : ''}</option>)}
+                      {rs.map(r => <option key={r.id} value={r.id}>{r.name}{r.id === room.id ? t('infra.cable.thisRoom') : ''}</option>)}
                     </optgroup>
                   )) : <option value={room.id}>{room.name}</option>}
                 </Select></div>
-              <div><label className="label">Uređaj</label>
+              <div><label className="label">{t('infra.cable.device')}</label>
                 <Select className="input" value={devId} disabled={!roomData} onChange={e => { setDevId(e.target.value); setPort(null); setSide('front'); }}>
-                  <option value="">{roomData ? '— izaberi —' : 'učitavam…'}</option>
+                  <option value="">{roomData ? t('infra.cable.choose') : t('infra.cable.loading')}</option>
                   {groups.map(([g, ds]) => (
                     <optgroup key={g} label={g}>
                       {ds.map(d => <option key={d.id} value={d.id}>{d.name}{d.rack_position ? ` (U${d.rack_position})` : ''}</option>)}
@@ -364,12 +372,12 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
                   ))}
                 </Select></div>
             </div>
-            {roomData && !groups.length && <p className="text-sm text-gray-500">U ovoj lokaciji nema uređaja sa portovima (uređaj mora imati model).</p>}
+            {roomData && !groups.length && <p className="text-sm text-gray-500">{t('infra.cable.noDevices')}</p>}
             {devModel && (
               <div className="space-y-2">
                 {devModel.passthrough && (
                   <div className="flex gap-1">
-                    {[['front', 'Prednja strana (patch kabl)'], ['rear', 'Zadnja strana (instalacija)']].map(([k, l]) => (
+                    {[['front', t('infra.side.frontPatch')], ['rear', t('infra.side.rearInstall')]].map(([k, l]) => (
                       <button key={k} type="button" onClick={() => { setSide(k); setPort(null); }}
                         className={`px-3 py-1.5 text-xs rounded-lg border ${side === k ? 'border-brand-500 bg-brand-600/15 text-gray-100' : 'border-gray-700 text-gray-400 hover:text-gray-200'}`}>{l}</button>
                     ))}
@@ -379,28 +387,28 @@ export function CableDialog({ open, tenantId, room, from, edit, onClose, onSaved
                   <PortStrip model={devModel} selected={port} onPick={setPort} disabled={busy} labels={labels}
                     cables={Object.fromEntries([...busy].filter(k => idx.has(`${dev.id}|${k}|${side}`)).map(k => [k, { [side === 'rear' ? 'rear' : 'front']: idx.get(`${dev.id}|${k}|${side}`).cable.color || true }]))} />
                 </div>
-                <p className="text-xs text-gray-500">Zatamnjeni portovi su već povezani{devModel.passthrough ? ` (${SIDE_LABEL[side]})` : ''}.</p>
+                <p className="text-xs text-gray-500">{t('infra.cable.taken', { side: devModel.passthrough ? ` (${SIDE_LABEL[side]})` : '' })}</p>
               </div>
             )}
           </div>
         )}
 
         <div className="grid grid-cols-4 gap-3">
-          <div><label className="label">Tip kabla</label>
+          <div><label className="label">{t('infra.cable.type')}</label>
             <Select className="input" value={f.cableType || ''} onChange={e => setF(p => ({ ...p, cableType: e.target.value }))}>
               <option value="">—</option>
-              {CABLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+              {CABLE_TYPES.map(ct => <option key={ct} value={ct}>{cableTypeLabel(ct)}</option>)}
             </Select></div>
-          <div><label className="label">Boja</label>
+          <div><label className="label">{t('infra.cable.color')}</label>
             <Select className="input" value={f.color || ''} onChange={e => setF(p => ({ ...p, color: e.target.value }))}>
               <option value="">—</option>
-              {CABLE_COLORS.map(([n]) => <option key={n} value={n}>{n}</option>)}
+              {CABLE_COLORS.map(([n]) => <option key={n} value={n}>{colorLabel(n)}</option>)}
             </Select></div>
-          <div><label className="label">Dužina (m)</label>
+          <div><label className="label">{t('infra.cable.length')}</label>
             <input className="input" inputMode="decimal" value={f.lengthM ?? ''} onChange={e => setF(p => ({ ...p, lengthM: e.target.value }))} /></div>
-          <div><label className="label">Oznaka kabla</label>
-            <input className="input" value={f.label || ''} onChange={e => setF(p => ({ ...p, label: e.target.value }))} placeholder="npr. P-014" /></div>
-          <div className="col-span-4"><label className="label">Napomena</label>
+          <div><label className="label">{t('infra.cable.cableLabel')}</label>
+            <input className="input" value={f.label || ''} onChange={e => setF(p => ({ ...p, label: e.target.value }))} placeholder={t('infra.cable.cableLabelPh')} /></div>
+          <div className="col-span-4"><label className="label">{t('infra.cable.notes')}</label>
             <input className="input" value={f.notes || ''} onChange={e => setF(p => ({ ...p, notes: e.target.value }))} /></div>
         </div>
       </div>
