@@ -50,6 +50,11 @@ napraviti git tag `vX.Y.Z`.
 - Aktivna stavka sidebara sa gradijentom sleva nadesno; padajući meniji se stapaju sa sadržajem
   ispod i izranjaju pri otvaranju — uključujući sve izbore u formama i filterima (sopstvena
   komponenta umesto nativnog `<select>`).
+- Grupe u sidebaru se otvaraju i zatvaraju animirano.
+- Kartica unutar kartice (npr. brojači na Dashboard-u) izranja zajedno sa roditeljem, umesto da
+  kasni za njim.
+- Font aplikacije je **Outfit** (ide uz aplikaciju, bez CDN-a). Ranije zadati Inter se nije
+  učitavao, pa se prikazivao sistemski font.
 
 ### UPS
 - Novi izvor podataka **SNMP** (RFC 1628 UPS-MIB, v2c i v3): mrežne kartice UPS-ova i MikroTik

@@ -15,6 +15,9 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
   dijakritika.
 - **Tema:** tamna. Pozadina stranice je `bg-gray-950`, kartice `bg-gray-900`, ivice
   `border-gray-800`, akcentna boja `brand-*` (Tailwind konfiguracija).
+- **Font:** Outfit (`@fontsource-variable/outfit`, učitava se u `main.jsx`, ide uz aplikaciju —
+  bez CDN-a); podešen u `index.css` (body) i kao `font-sans` u `tailwind.config.js`. Monospace
+  (`font-mono`) ostaje sistemski.
 - **Ikonice:** `lucide-react`. Akcije u tabelama su samo ikonice, uz `title` sa opisom.
 - **Datumi i vreme:** `toLocaleString('sr')` / `toLocaleDateString('sr')`.
 - **Postojeća komponenta ima prednost.** Pre pravljenja nove komponente proveriti
@@ -34,7 +37,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `label` | Natpis iznad polja |
 | `badge-{green,red,yellow,gray,blue,purple,orange}` | Bedževi (najčešće kroz `<Badge color=…>`) |
 | `meter-bar`, `meter-fill` | Trake za procente (kroz `<MeterBar>`) |
-| `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“) |
+| `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“). Kartica unutar druge kartice ne izranja sama, nego zajedno sa roditeljem (CARD_NESTED_V1) |
 | `nav-active` | Aktivna stavka sidebara: indigo sleva nadesno do providnog, tanka svetla traka levo |
 | `row-active` | Izabrani red u listi (npr. server na Monitoring-u): indigo **zdesna nalevo**, traka desno, prigušenije od `nav-active` jer je površina veća |
 | `glass` | Kontrole u traci iznad liste (pretraga, filteri, izvoz): providne sa zamućenjem, kao padajući meniji. Dodaje se uz `input`/`btn-secondary` |
@@ -231,6 +234,10 @@ Svaka lista ima isti raspored:
 
 Nova stranica ide u postojeću grupu kojoj po smislu pripada. Nova grupa se otvara samo za novu
 celinu (kao što je bila Infrastruktura).
+
+Grupe se otvaraju/zatvaraju animirano (`.nav-collapse`, NAV_ANIM_V1): stavke su uvek u DOM-u, a
+visina prelazi 0fr ↔ 1fr; zatvorena grupa je `inert`. Stanje se pamti u pregledaču
+(`sm-nav-groups`), a grupa sa aktivnom stranicom je uvek otvorena.
 
 ## 13. Provera pre puštanja nove funkcije
 

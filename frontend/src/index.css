@@ -9,7 +9,7 @@
   }
   body {
     @apply bg-gray-950 text-gray-100 antialiased;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Outfit Variable', system-ui, -apple-system, sans-serif;   /* FONT_OUTFIT_V1 (ranije 'Inter', koji se nije ucitavao) */
   }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { @apply bg-gray-900; }
@@ -43,6 +43,9 @@
   .card:nth-child(4) { animation-delay: 0.18s; }
   .card:nth-child(5) { animation-delay: 0.24s; }
   .card:nth-child(n+6) { animation-delay: 0.3s; }
+  /* CARD_NESTED_V1: kartica u kartici (npr. StatCard u StatRow na Dashboard-u) ne animira se sama --
+     inace kasni za roditeljem (sopstveni delay, providnost se mnozi) i "dostize" ga posle */
+  .card .card { animation: none; }
   /* NAV_MENU_V1: aktivna stavka sidebara -- indigo sleva nadesno do providnog + traka levo */
   .nav-active {
     background: linear-gradient(to right, rgb(79 70 229 / 0.85), rgb(79 70 229 / 0));
@@ -198,6 +201,17 @@
 @keyframes dropdown-in-up {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: none; }
+}
+/* NAV_ANIM_V1: grupa u sidebaru -- glatko otvaranje/zatvaranje */
+.nav-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 300ms cubic-bezier(0.2, 0.7, 0.2, 1), opacity 200ms ease;
+}
+.nav-collapse[data-open] { grid-template-rows: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-collapse { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card, .dropdown-down, .dropdown-up, .dropdown-down > div > *, .dropdown-up > div > *, .badge-dot-blink { animation: none; }

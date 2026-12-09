@@ -257,13 +257,16 @@ export default function Layout({ children }) {
           className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-400 hover:text-gray-100 hover:bg-gray-800 transition-colors">
           <Icon size={16} />
           <span className="flex-1 text-left">{label}</span>
-          <ChevronDown size={14} className={clsx('transition-transform', !open && '-rotate-90')} />
+          <ChevronDown size={14} className={clsx('transition-transform duration-300', !open && '-rotate-90')} />
         </button>
-        {open && (
-          <div className="ml-4 pl-2 border-l border-gray-800 space-y-0.5 mt-0.5">
-            {items.map(i => <NavItem key={i.to} {...i} />)}
+        {/* NAV_ANIM_V1: stavke su uvek u DOM-u; visina 0fr<->1fr se glatko menja, inert sklanja zatvorene iz Tab-a */}
+        <div className="nav-collapse" data-open={open ? '' : undefined} inert={open ? undefined : ''}>
+          <div className="overflow-hidden">
+            <div className="ml-4 pl-2 border-l border-gray-800 space-y-0.5 mt-0.5">
+              {items.map(i => <NavItem key={i.to} {...i} />)}
+            </div>
           </div>
-        )}
+        </div>
       </div>
     );
   };
@@ -297,7 +300,11 @@ export default function Layout({ children }) {
 
         {/* Navigacija */}
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
-          {nav.map(e => e.items ? <NavGroup key={e.label} {...e} /> : <NavItem key={e.to} {...e} />)}
+          {/* NAV_ANIM_V1: NavGroup se zove kao funkcija -- kao <NavGroup/> bi se pri svakom renderu Layout-a
+              montirao iznova (nova komponenta svaki put) i animacija ne bi imala od cega da krene */}
+          {nav.map(e => e.items
+            ? <React.Fragment key={e.label}>{NavGroup(e)}</React.Fragment>
+            : <NavItem key={e.to} {...e} />)}
 
           {isSuperadmin && (
             <>

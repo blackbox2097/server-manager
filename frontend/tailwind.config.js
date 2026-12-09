@@ -3,6 +3,10 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      // FONT_OUTFIT_V1: i Tailwind-ov font-sans (preflight, html) koristi Outfit
+      fontFamily: {
+        sans: ['"Outfit Variable"', 'system-ui', '-apple-system', 'sans-serif'],
+      },
       colors: {
         brand: {
           50:  '#eef2ff',
