@@ -1,31 +1,41 @@
 // src/utils/scheduleText.js -- SCHED_UNIFIED_V1 (3.12.2026)
 // Raspored bez pisanja crona: stanje forme <-> cron izraz, i opis rasporeda recima.
 // Cron je standardni (dan u nedelji 0/7 = nedelja); backend ga isto tumaci (services/schedules.py).
+// I18N_V1: opis rasporeda i nazivi dana po jeziku interfejsa (srpski ima padeze i rod, pa se recenice
+// slazu u kodu, ne iz prevoda); poruke greske i nazivi nacina su u prevodima (schedule.*).
+import i18n, { dateLocale } from '../i18n';
+const isEn = () => i18n.language !== 'sr';
 
 export const DAYS = [   // redosled prikaza: Pon..Ned (cron broj u polju n)
-  { n: 1, short: 'Pon', gen: 'ponedeljka', nom: 'ponedeljak', f: false },
-  { n: 2, short: 'Uto', gen: 'utorka',     nom: 'utorak',     f: false },
-  { n: 3, short: 'Sre', gen: 'srede',      nom: 'sreda',      f: true  },
-  { n: 4, short: 'Čet', gen: 'četvrtka',   nom: 'četvrtak',   f: false },
-  { n: 5, short: 'Pet', gen: 'petka',      nom: 'petak',      f: false },
-  { n: 6, short: 'Sub', gen: 'subote',     nom: 'subota',     f: true  },
-  { n: 0, short: 'Ned', gen: 'nedelje',    nom: 'nedelja',    f: true  },
+  { n: 1, short: 'Pon', gen: 'ponedeljka', nom: 'ponedeljak', f: false, enShort: 'Mon', en: 'Monday' },
+  { n: 2, short: 'Uto', gen: 'utorka',     nom: 'utorak',     f: false, enShort: 'Tue', en: 'Tuesday' },
+  { n: 3, short: 'Sre', gen: 'srede',      nom: 'sreda',      f: true,  enShort: 'Wed', en: 'Wednesday' },
+  { n: 4, short: 'Čet', gen: 'četvrtka',   nom: 'četvrtak',   f: false, enShort: 'Thu', en: 'Thursday' },
+  { n: 5, short: 'Pet', gen: 'petka',      nom: 'petak',      f: false, enShort: 'Fri', en: 'Friday' },
+  { n: 6, short: 'Sub', gen: 'subote',     nom: 'subota',     f: true,  enShort: 'Sat', en: 'Saturday' },
+  { n: 0, short: 'Ned', gen: 'nedelje',    nom: 'nedelja',    f: true,  enShort: 'Sun', en: 'Sunday' },
 ];
+// I18N_V1: kratak i pun naziv dana na jeziku interfejsa
+export const dayShort = (d) => (isEn() ? d.enShort : d.short);
+export const dayName  = (d) => (isEn() ? d.en : d.nom);
 const DOW_KEY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const NTH = [
-  { k: '1st',  m: 'Prvi',      f: 'Prva' },
-  { k: '2nd',  m: 'Drugi',     f: 'Druga' },
-  { k: '3rd',  m: 'Treći',     f: 'Treća' },
-  { k: '4th',  m: 'Četvrti',   f: 'Četvrta' },
-  { k: 'last', m: 'Poslednji', f: 'Poslednja' },
+  { k: '1st',  m: 'Prvi',      f: 'Prva',      en: 'First' },
+  { k: '2nd',  m: 'Drugi',     f: 'Druga',     en: 'Second' },
+  { k: '3rd',  m: 'Treći',     f: 'Treća',     en: 'Third' },
+  { k: '4th',  m: 'Četvrti',   f: 'Četvrta',   en: 'Fourth' },
+  { k: 'last', m: 'Poslednji', f: 'Poslednja', en: 'Last' },
 ];
+// I18N_V1: oblik "prvi/prva" zavisi od roda dana (srpski)
+export const nthLabel = (n, dow) => (isEn() ? n.en : (DAYS.find(d => d.n === dow)?.f ? n.f : n.m));
+// I18N_V1: label je kljuc prevoda (schedule.mode.*)
 export const MODES = [
-  { k: 'once',     label: 'Jednom' },
-  { k: 'daily',    label: 'Dnevno' },
-  { k: 'weekly',   label: 'Nedeljno' },
-  { k: 'monthly',  label: 'Mesečno' },
-  { k: 'interval', label: 'Na svakih…' },
-  { k: 'cron',     label: 'Napredno (cron)' },
+  { k: 'once',     label: 'schedule.mode.once' },
+  { k: 'daily',    label: 'schedule.mode.daily' },
+  { k: 'weekly',   label: 'schedule.mode.weekly' },
+  { k: 'monthly',  label: 'schedule.mode.monthly' },
+  { k: 'interval', label: 'schedule.mode.interval' },
+  { k: 'cron',     label: 'schedule.mode.cron' },
 ];
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -79,33 +89,34 @@ export function toSchedule(s) {
   const [hh, mm] = (s.time || '00:00').split(':').map(x => parseInt(x, 10) || 0);
   switch (s.mode) {
     case 'once':
-      if (!s.onceAt) return { error: 'Izaberi datum i vreme' };
+      if (!s.onceAt) return { error: i18n.t('schedule.err.dateTime') };
       return { cron: null, runOnceAt: new Date(s.onceAt).toISOString() };
     case 'daily':
       return { cron: `${mm} ${hh} * * *`, runOnceAt: null };
     case 'weekly':
-      if (!s.days?.length) return { error: 'Izaberi bar jedan dan' };
+      if (!s.days?.length) return { error: i18n.t('schedule.err.day') };
       return { cron: `${mm} ${hh} * * ${[...s.days].sort((a, b) => a - b).join(',')}`, runOnceAt: null };
     case 'monthly':
       if (s.monthKind === 'nth') return { cron: `${mm} ${hh} ${s.nth}-${DOW_KEY[s.nthDow]} * *`, runOnceAt: null };
-      if (!(s.monthDay >= 1 && s.monthDay <= 31)) return { error: 'Dan u mesecu: 1 do 31' };
+      if (!(s.monthDay >= 1 && s.monthDay <= 31)) return { error: i18n.t('schedule.err.monthDay') };
       return { cron: `${mm} ${hh} ${s.monthDay} * *`, runOnceAt: null };
     case 'interval': {
       const n = parseInt(s.every, 10);
       if (s.everyUnit === 'm') {
-        if (![5, 10, 15, 20, 30].includes(n)) return { error: 'Minuti: 5, 10, 15, 20 ili 30' };
+        if (![5, 10, 15, 20, 30].includes(n)) return { error: i18n.t('schedule.err.minutes') };
         return { cron: `*/${n} * * * *`, runOnceAt: null };
       }
-      if (!(n >= 1 && n <= 12)) return { error: 'Sati: 1 do 12' };
+      if (!(n >= 1 && n <= 12)) return { error: i18n.t('schedule.err.hours') };
       return { cron: n === 1 ? `${mm} * * * *` : `${mm} */${n} * * *`, runOnceAt: null };
     }
     default:
-      if (!(s.cron || '').trim()) return { error: 'Upiši cron izraz' };
+      if (!(s.cron || '').trim()) return { error: i18n.t('schedule.err.cron') };
       return { cron: s.cron.trim().split(/\s+/).join(' '), runOnceAt: null };
   }
 }
 
 function hoursWord(n) {
+  if (isEn()) return n === 1 ? 'Every hour' : `Every ${n} hours`;
   if (n === 1) return 'Svaki sat';
   if (n >= 2 && n <= 4) return `Na svaka ${n} sata`;
   return `Na svakih ${n} sati`;
@@ -113,6 +124,13 @@ function hoursWord(n) {
 
 function weeklyText(days, t) {
   const set = new Set(days);
+  if (isEn()) {
+    if (set.size === 7) return `Every day at ${t}`;
+    if (set.size === 5 && [1, 2, 3, 4, 5].every(d => set.has(d))) return `Weekdays at ${t}`;
+    if (set.size === 2 && set.has(0) && set.has(6)) return `Weekends at ${t}`;
+    if (set.size === 1) return `Every ${dayOf([...set][0]).en} at ${t}`;
+    return `${DAYS.filter(d => set.has(d.n)).map(d => d.enShort).join(', ')} at ${t}`;
+  }
   if (set.size === 7) return `Svaki dan u ${t}`;
   if (set.size === 5 && [1, 2, 3, 4, 5].every(d => set.has(d))) return `Radnim danima u ${t}`;
   if (set.size === 2 && set.has(0) && set.has(6)) return `Vikendom u ${t}`;
@@ -125,6 +143,7 @@ function weeklyText(days, t) {
 
 /** Opis rasporeda recima (lista, kalendar). */
 export function describeSchedule(cron, runOnceAt) {
+  if (isEn()) return describeEn(cron, runOnceAt);   // I18N_V1
   if (runOnceAt) {
     const d = new Date(runOnceAt);
     return `Jednom, ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}. u ${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -147,10 +166,34 @@ export function describeSchedule(cron, runOnceAt) {
   }
 }
 
+// I18N_V1: engleski opis rasporeda
+function describeEn(cron, runOnceAt) {
+  if (runOnceAt) {
+    const d = new Date(runOnceAt);
+    return `Once, ${d.toLocaleDateString(dateLocale())} at ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  const s = parseCron(cron);
+  const t = s.time;
+  switch (s.mode) {
+    case 'daily':   return `Every day at ${t}`;
+    case 'weekly':  return weeklyText(s.days, t);
+    case 'monthly':
+      if (s.monthKind === 'nth') {
+        const d = dayOf(s.nthDow), n = NTH.find(x => x.k === s.nth);
+        return `${n.en} ${d.en} of the month at ${t}`;
+      }
+      return `Every month on day ${s.monthDay} at ${t}`;
+    case 'interval':
+      if (s.everyUnit === 'm') return `Every ${s.every} min`;
+      return `${hoursWord(s.every)}${t && t !== '00:00' ? `, at :${t.split(':')[1]}` : ''}`;
+    default: return `Cron: ${cron}`;
+  }
+}
+
 export function fmtWhen(iso) {
   if (!iso) return '';
   const d = new Date(iso);
-  const day = d.toLocaleDateString('sr-Latn-RS', { weekday: 'short' });
+  const day = d.toLocaleDateString(dateLocale(), { weekday: 'short' });
   return `${day} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
@@ -159,5 +202,5 @@ export function relTime(iso) {
   const diff = new Date(iso).getTime() - Date.now();
   const mins = Math.round(Math.abs(diff) / 60000);
   const label = mins < 60 ? `${mins} min` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
-  return diff >= 0 ? `za ${label}` : `pre ${label}`;
+  return i18n.t(diff >= 0 ? 'common.inTime' : 'common.ago', { value: label });   // I18N_V1
 }

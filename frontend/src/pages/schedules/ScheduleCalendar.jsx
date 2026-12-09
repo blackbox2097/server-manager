@@ -7,21 +7,25 @@ import { ChevronLeft, ChevronRight, X, Play, Edit, CheckCircle2, XCircle, Loader
 import clsx from 'clsx';
 import api from '../../services/api';
 import { Spinner } from '../../components/ui';
-import { describeSchedule } from '../../utils/scheduleText';
+import { describeSchedule, DAYS, dayShort } from '../../utils/scheduleText';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n, { dateLocale } from '../../i18n';
 
+// I18N_V1: label je kljuc prevoda
 const CAT = {
-  script: { label: 'Skripte',  dot: 'bg-blue-500',   block: 'bg-blue-900/60 border-blue-700 text-blue-100' },
-  patch:  { label: 'Patching', dot: 'bg-orange-500', block: 'bg-orange-900/50 border-orange-700 text-orange-100' },
+  script: { label: 'schedule.cat.script', dot: 'bg-blue-500',   block: 'bg-blue-900/60 border-blue-700 text-blue-100' },
+  patch:  { label: 'schedule.cat.patch',  dot: 'bg-orange-500', block: 'bg-orange-900/50 border-orange-700 text-orange-100' },
 };
 const STATE = {
-  done:      { label: 'uspešno',  ring: 'ring-green-500', icon: CheckCircle2, cls: 'text-green-400' },
-  failed:    { label: 'greška',   ring: 'ring-red-500',   icon: XCircle,      cls: 'text-red-400' },
-  running:   { label: 'u toku',   ring: 'ring-yellow-400', icon: Loader2,     cls: 'text-yellow-300' },
-  cancelled: { label: 'otkazano', ring: 'ring-gray-500',  icon: XCircle,      cls: 'text-gray-400' },
-  planned:   { label: 'zakazano', ring: '',               icon: null,         cls: 'text-gray-400' },
+  done:      { label: 'schedule.cal.successful', ring: 'ring-green-500', icon: CheckCircle2, cls: 'text-green-400' },
+  failed:    { label: 'schedule.cal.error',   ring: 'ring-red-500',   icon: XCircle,      cls: 'text-red-400' },
+  running:   { label: 'schedule.last.running',   ring: 'ring-yellow-400', icon: Loader2,     cls: 'text-yellow-300' },
+  cancelled: { label: 'schedule.last.cancelled', ring: 'ring-gray-500',  icon: XCircle,      cls: 'text-gray-400' },
+  planned:   { label: 'schedule.cal.planned', ring: '',               icon: null,         cls: 'text-gray-400' },
 };
-const WD = ['Pon', 'Uto', 'Sre', 'Čet', 'Pet', 'Sub', 'Ned'];
-const MONTHS = ['januar', 'februar', 'mart', 'april', 'maj', 'jun', 'jul', 'avgust', 'septembar', 'oktobar', 'novembar', 'decembar'];
+// I18N_V1: kratki nazivi dana (Pon..Ned) i meseca po jeziku interfejsa
+const wd = (i) => dayShort(DAYS[i]);
+const monthName = (d) => d.toLocaleDateString(dateLocale(), { month: 'long' });
 const HOUR_PX = 32;
 const SCRIPT_MIN = 30;   // skripta nema trajanje -- u nedeljnom prikazu blok od 30 min
 
@@ -54,6 +58,7 @@ function Dot({ it }) {
 }
 
 export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit, onRunNow, canManage, canRun }) {
+  const { t } = useTranslation();   // I18N_V1
   const [view, setView] = useState(() => { try { return localStorage.getItem('sm-cal-view') || 'month'; } catch { return 'month'; } });
   const [anchor, setAnchor] = useState(() => new Date());
   const [data, setData] = useState(null);
@@ -113,7 +118,7 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
   const today = dayKey(new Date());
   const title = view === 'week'
     ? `${start.getDate()}.${pad(start.getMonth() + 1)}. – ${addDays(end, -1).getDate()}.${pad(addDays(end, -1).getMonth() + 1)}.${addDays(end, -1).getFullYear()}.`
-    : `${MONTHS[anchor.getMonth()]} ${anchor.getFullYear()}.`;
+    : `${monthName(anchor)} ${anchor.getFullYear()}${i18n.language === 'sr' ? '.' : ''}`;
   const openDay = (d, id = null) => { setPanelDay(d); setFocusId(id); setHover(null); };
 
   return (
@@ -122,20 +127,20 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
         <div className="flex items-center gap-2">
           <button className="btn-ghost py-1 px-2" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
           <button className="btn-ghost py-1 px-2" onClick={() => move(1)}><ChevronRight size={16} /></button>
-          <button className="btn-secondary py-1 px-3 text-xs" onClick={() => setAnchor(new Date())}>Danas</button>
+          <button className="btn-secondary py-1 px-3 text-xs" onClick={() => setAnchor(new Date())}>{t('schedule.cal.today')}</button>
           <span className="text-gray-200 font-medium ml-2 first-letter:uppercase">{title}</span>
           {loading && <Spinner size={14} className="text-brand-500" />}
         </div>
         <div className="flex items-center gap-4">
           <div className="hidden md:flex items-center gap-3 text-xs text-gray-500">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> Skripte</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" /> Patching</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-500 ring-2 ring-green-500 ring-offset-1 ring-offset-gray-900" /> uspešno</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-500 ring-2 ring-red-500 ring-offset-1 ring-offset-gray-900" /> greška</span>
-            {view === 'week' && <span className="flex items-center gap-1"><span className="w-3 h-2 border-2 border-red-500 rounded-sm" /> preklapanje</span>}
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500" /> {t('schedule.cat.script')}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" /> {t('schedule.cat.patch')}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-500 ring-2 ring-green-500 ring-offset-1 ring-offset-gray-900" /> {t('schedule.cal.successful')}</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-500 ring-2 ring-red-500 ring-offset-1 ring-offset-gray-900" /> {t('schedule.cal.error')}</span>
+            {view === 'week' && <span className="flex items-center gap-1"><span className="w-3 h-2 border-2 border-red-500 rounded-sm" /> {t('schedule.cal.overlap')}</span>}
           </div>
           <div className="flex rounded-lg border border-gray-800 overflow-hidden text-sm">
-            {[['month', 'Mesec'], ['week', 'Nedelja']].map(([k, l]) => (
+            {[['month', t('schedule.cal.month')], ['week', t('schedule.cal.week')]].map(([k, l]) => (
               <button key={k} onClick={() => setView(k)}
                 className={clsx('px-3 py-1', view === k ? 'bg-gray-800 text-gray-100' : 'text-gray-500 hover:text-gray-300')}>{l}</button>
             ))}
@@ -146,7 +151,7 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
       {view === 'month' ? (
         <div className="card p-0 overflow-visible">
           <div className="grid grid-cols-7 border-b border-gray-800">
-            {WD.map(d => <div key={d} className="px-2 py-1.5 text-xs text-gray-500 uppercase">{d}</div>)}
+            {Array.from({ length: 7 }, (_, i) => <div key={i} className="px-2 py-1.5 text-xs text-gray-500 uppercase">{wd(i)}</div>)}
           </div>
           <div className="grid grid-cols-7">
             {Array.from({ length: 42 }, (_, i) => {
@@ -181,12 +186,12 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
                     <span className="mt-1"><Dot it={it} /></span>
                     <div className="min-w-0">
                       <div className="text-gray-200 truncate"><span className="text-gray-400">{it.times.map(hm).join(', ')}</span> {it.name}</div>
-                      <div className="text-gray-500 truncate">{CAT[it.cat].label} · {it.target}
-                        {it.state !== 'planned' && <span className={STATE[it.state]?.cls}> · {STATE[it.state]?.label}</span>}</div>
+                      <div className="text-gray-500 truncate">{t(CAT[it.cat].label)} · {it.target}
+                        {it.state !== 'planned' && <span className={STATE[it.state]?.cls}> · {STATE[it.state] && t(STATE[it.state].label)}</span>}</div>
                     </div>
                   </div>
                 ))}
-                {g.length > 8 && <div className="text-gray-500 pt-1">… još {g.length - 8}</div>}
+                {g.length > 8 && <div className="text-gray-500 pt-1">{t('schedule.cal.more', { count: g.length - 8 })}</div>}
               </div>
             );
           })()}
@@ -199,7 +204,7 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
               const d = addDays(start, i);
               return (
                 <div key={i} className={clsx('px-2 py-1.5 text-xs border-l border-gray-800', dayKey(d) === today ? 'text-brand-400' : 'text-gray-500')}>
-                  {WD[i]} {d.getDate()}.{pad(d.getMonth() + 1)}.
+                  {wd(i)} {d.getDate()}.{pad(d.getMonth() + 1)}.
                 </div>
               );
             })}
@@ -239,7 +244,7 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
                       const S = STATE[it.state];
                       return (
                         <div key={it.id} onClick={(e) => { e.stopPropagation(); openDay(d, it.id); }}
-                          title={`${hm(it.at)} ${it.name} · ${CAT[it.cat].label} · ${it.target}${it.conflict ? ' · PREKLAPANJE skripte i patchinga na istom serveru' : ''}`}
+                          title={`${hm(it.at)} ${it.name} · ${t(CAT[it.cat].label)} · ${it.target}${it.conflict ? t('schedule.cal.overlapTitle') : ''}`}
                           className={clsx('absolute rounded border px-1 py-0.5 text-[10px] leading-tight overflow-hidden cursor-pointer hover:brightness-125',
                             CAT[it.cat].block, it.conflict && 'border-2 border-red-500', it.state !== 'planned' && 'opacity-80')}
                           style={{ top, height: h, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }}>
@@ -268,26 +273,28 @@ export default function ScheduleCalendar({ tenantId, category, reloadKey, onEdit
   );
 }
 
+// I18N_V1: tekst u patching.result.*
 const RESULT = {
-  updated: ['Ažurirano', 'text-green-400'], rebooted: ['Restartovan', 'text-green-400'], up_to_date: ['Ažurno', 'text-green-400'],
-  checked: ['Provereno', 'text-yellow-300'], failed: ['Greška', 'text-red-400'], skipped: ['Preskočeno', 'text-gray-400'],
+  updated: 'text-green-400', rebooted: 'text-green-400', up_to_date: 'text-green-400',
+  checked: 'text-yellow-300', failed: 'text-red-400', skipped: 'text-gray-400',
 };
 
 function RunDetail({ tenantId, it }) {
+  const { t } = useTranslation();   // I18N_V1
   const [exec, setExec] = useState(null);
   useEffect(() => {
     if (it.executionId) api.get(`/tenants/${tenantId}/executions/${it.executionId}`).then(r => setExec(r.data)).catch(() => setExec(false));
   }, [tenantId, it.executionId]);
   if (it.cat === 'patch') {
     const sum = it.summary || [];
-    if (!sum.length) return <p className="text-xs text-gray-500">Nijedan server nije bio obuhvaćen.</p>;
+    if (!sum.length) return <p className="text-xs text-gray-500">{t('schedule.cal.noServer')}</p>;
     return (
       <table className="w-full text-xs mt-1">
         <tbody>
           {sum.map((x, i) => (
             <tr key={i} className="border-t border-gray-800/60">
               <td className="py-1 pr-2 text-gray-300">{x.server}</td>
-              <td className={clsx('py-1 pr-2', RESULT[x.result]?.[1])}>{RESULT[x.result]?.[0] || x.result}</td>
+              <td className={clsx('py-1 pr-2', RESULT[x.result])}>{RESULT[x.result] ? t(`patching.result.${x.result}`) : x.result}</td>
               <td className="py-1 text-gray-500">{x.note}</td>
             </tr>
           ))}
@@ -297,7 +304,7 @@ function RunDetail({ tenantId, it }) {
   }
   if (!it.executionId) return null;
   if (exec === null) return <Spinner size={14} className="text-brand-500" />;
-  if (!exec) return <p className="text-xs text-gray-500">Izvršavanje nije pronađeno.</p>;
+  if (!exec) return <p className="text-xs text-gray-500">{t('schedule.cal.execNotFound')}</p>;
   return (
     <table className="w-full text-xs mt-1">
       <tbody>
@@ -316,6 +323,7 @@ function RunDetail({ tenantId, it }) {
 }
 
 function DayPanel({ tenantId, day, items, focusId, onClose, onEdit, onRunNow, canManage, canRun }) {
+  const { t } = useTranslation();   // I18N_V1
   const [open, setOpen] = useState(focusId);
   const [busy, setBusy] = useState(null);
   useEffect(() => setOpen(focusId), [focusId, day]);
@@ -325,12 +333,14 @@ function DayPanel({ tenantId, day, items, focusId, onClose, onEdit, onRunNow, ca
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-gray-800">
           <h3 className="font-semibold text-gray-100">
-            {WD[(day.getDay() + 6) % 7]}, {day.getDate()}. {MONTHS[day.getMonth()]} {day.getFullYear()}.
+            {i18n.language === 'sr'
+              ? `${wd((day.getDay() + 6) % 7)}, ${day.getDate()}. ${monthName(day)} ${day.getFullYear()}.`
+              : day.toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
           </h3>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-300"><X size={18} /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
-          {items.length === 0 && <p className="text-sm text-gray-500 p-2">Nema zakazanih termina ovog dana.</p>}
+          {items.length === 0 && <p className="text-sm text-gray-500 p-2">{t('schedule.cal.noItems')}</p>}
           {items.map(it => {
             const S = STATE[it.state];
             const isOpen = open === it.id;
@@ -344,17 +354,17 @@ function DayPanel({ tenantId, day, items, focusId, onClose, onEdit, onRunNow, ca
                       <span className="text-sm text-gray-200 truncate">{it.name}</span>
                     </div>
                     <div className="text-xs text-gray-500">
-                      {CAT[it.cat].label} · {it.target}
-                      {it.cat === 'patch' && ` · do ${hm(it.ends)}`}
-                      {it.manual && ' · ručno'}
+                      {t(CAT[it.cat].label)} · {it.target}
+                      {it.cat === 'patch' && t('schedule.cal.upTo', { time: hm(it.ends) })}
+                      {it.manual && ` · ${t('common.manual')}`}
                     </div>
                     <div className={clsx('text-xs flex items-center gap-1 mt-0.5', S?.cls)}>
-                      {S?.icon && <S.icon size={12} />} {S?.label}
+                      {S?.icon && <S.icon size={12} />} {S && t(S.label)}
                       {it.sched && it.state === 'planned' && <span className="text-gray-600"> · {describeSchedule(it.sched.cron_expression, it.sched.run_once_at)}</span>}
                     </div>
                     {it.conflict && (
                       <div className="text-xs text-red-400 flex items-center gap-1 mt-1">
-                        <AlertTriangle size={12} /> Preklapa se sa {it.cat === 'patch' ? 'skriptom' : 'patchingom'} na istom serveru — skripta ima prednost.
+                        <AlertTriangle size={12} /> {it.cat === 'patch' ? t('schedule.cal.overlapPatch') : t('schedule.cal.overlapScript')}
                       </div>
                     )}
                   </div>
@@ -367,17 +377,17 @@ function DayPanel({ tenantId, day, items, focusId, onClose, onEdit, onRunNow, ca
                         {canRun(it.cat) && (
                           <button className="btn-secondary py-1 px-2 text-xs" disabled={busy === it.id}
                             onClick={async () => { setBusy(it.id); try { await onRunNow(it.sched); } finally { setBusy(null); } }}>
-                            {busy === it.id ? <Spinner size={12} /> : <Play size={12} />} Pokreni odmah
+                            {busy === it.id ? <Spinner size={12} /> : <Play size={12} />} {t('schedule.runNow')}
                           </button>
                         )}
                         {canManage(it.cat) && (
                           <button className="btn-secondary py-1 px-2 text-xs" onClick={() => { onClose(); onEdit(it.sched); }}>
-                            <Edit size={12} /> Uredi raspored
+                            <Edit size={12} /> {t('schedule.cal.editSchedule')}
                           </button>
                         )}
                       </div>
                     )}
-                    {!it.sched && <p className="text-xs text-gray-600">Raspored je u međuvremenu obrisan.</p>}
+                    {!it.sched && <p className="text-xs text-gray-600">{t('schedule.cal.deleted')}</p>}
                   </div>
                 )}
               </div>

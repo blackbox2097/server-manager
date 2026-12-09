@@ -3,6 +3,27 @@
 // helpTexts.js (srpski) -- prevodi se zajedno sa modulom kome pripada. **tekst** = podebljano.
 
 export const HELP_EN = {
+  schedules: {
+    title: 'How does scheduling work?',
+    items: [
+      'Every schedule belongs to one category: **Scripts** (runs a script on the selected servers) or **Patching** (checks for or applies updates).',
+      'A schedule can repeat (daily, weekly, monthly, every N minutes or hours) or run **once** — a one-time schedule pauses itself after it runs.',
+      'A paused schedule does not run, but stays saved. “Run now” works even while it is paused.',
+      '**Scripts take precedence:** while a script is running on a server, patching waits; if a script is scheduled within the next 30 minutes, applying updates and restarting wait for it to finish.',
+      'Emails are sent according to each schedule’s setting (an alert on failure or always a report), to the recipients from the “Alerts” page.',
+    ],
+  },
+  patchScope: {
+    title: 'Patching policies — which servers do they apply to?',
+    items: [
+      'A **tenant policy** (“All servers of the tenant”) applies to all servers of the tenant that support patching.',
+      'A **server policy** (“Only: server”) completely replaces the tenant policies for that server — while it is active. If you pause it, the server goes back under the tenant policies.',
+      'If several policies apply, all of them run, in the order they are scheduled.',
+      'To exclude a server from automatic patching completely, turn on “No automatic patching” in the server window (Patching → server → Policy).',
+      'On servers where a superadmin approves applying, a policy not saved by a superadmin only checks for updates.',
+      'Applying does not start if less than 30 minutes remain until the end of the duration, and there is no restart after the duration expires.',
+    ],
+  },
   webproxyCa: {
     title: 'How do I import the CA certificate?',
     items: [

@@ -6,11 +6,13 @@ import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { Spinner, Alert, formatUptime, Select } from '../../components/ui';
 import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
+// I18N_V1: name je kljuc prevoda (execute.builtin.*); sadrzaj skripti se ne prevodi
 const BUILTIN_SCRIPTS = {
   linux: [
     {
-      name: 'Sistemski update (apt)',
+      name: 'execute.builtin.aptUpdate',
       content: `#!/bin/bash
 set -e
 echo "=== APT UPDATE === $(date)"
@@ -20,45 +22,45 @@ sudo apt-get autoremove -y
 echo "=== GOTOVO: $(date) ==="`,
     },
     {
-      name: 'Status servisa (systemd)',
+      name: 'execute.builtin.systemd',
       content: `#!/bin/bash
 systemctl list-units --type=service --state=running --no-pager`,
     },
     {
-      name: 'Disk upotreba',
+      name: 'execute.builtin.disk',
       content: `#!/bin/bash
 df -h
 echo ""
 sudo du -sh /var/log /var/cache /tmp 2>/dev/null || du -sh /var/log /var/cache /tmp 2>/dev/null`,
     },
     {
-      name: 'Aktivne konekcije',
+      name: 'execute.builtin.connections',
       content: `#!/bin/bash
 ss -tulnp
 echo ""
 ss -s`,
     },
     {
-      name: 'Poslednje greške (journal)',
+      name: 'execute.builtin.journal',
       content: `#!/bin/bash
 sudo journalctl -n 50 --no-pager -p err`,
     },
     {
-      name: 'Restart Nginx',
+      name: 'execute.builtin.nginx',
       content: `#!/bin/bash
 sudo systemctl restart nginx
 echo "Nginx restartan: $(date)"
 sudo systemctl status nginx --no-pager | head -10`,
     },
     {
-      name: 'Restart Apache',
+      name: 'execute.builtin.apache',
       content: `#!/bin/bash
 sudo systemctl restart apache2
 echo "Apache restartan: $(date)"
 sudo systemctl status apache2 --no-pager | head -10`,
     },
     {
-      name: 'Pregled memorije',
+      name: 'execute.builtin.memory',
       content: `#!/bin/bash
 echo "=== Memorija ==="
 free -h
@@ -69,32 +71,32 @@ ps aux --sort=-%mem | head -11`,
   ],
   windows: [
     {
-      name: 'Sistemski update (PowerShell)',
+      name: 'execute.builtin.psUpdate',
       content: `Install-Module PSWindowsUpdate -Force -ErrorAction SilentlyContinue
 Get-WindowsUpdate -Install -AutoReboot:$false -Confirm:$false`,
     },
     {
-      name: 'Status servisa',
+      name: 'execute.builtin.services',
       content: `Get-Service | Where-Object {$_.Status -eq "Running"} | Sort-Object DisplayName | Format-Table -AutoSize`,
     },
     {
-      name: 'Disk upotreba',
+      name: 'execute.builtin.disk',
       content: `Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,
   @{N="Size(GB)";E={[math]::Round($_.Size/1GB,1)}},
   @{N="Free(GB)";E={[math]::Round($_.FreeSpace/1GB,1)}},
   @{N="Used%";E={[math]::Round((($_.Size-$_.FreeSpace)/$_.Size)*100,0)}} | Format-Table -AutoSize`,
     },
     {
-      name: 'Event log greške (24h)',
+      name: 'execute.builtin.eventlog',
       content: `Get-EventLog -LogName System -EntryType Error -Newest 20 | Select-Object TimeGenerated,Source,Message | Format-List`,
     },
     {
-      name: 'Restart IIS',
+      name: 'execute.builtin.iis',
       content: `iisreset /restart
 Write-Output "IIS restartan: $(Get-Date)"`,
     },
     {
-      name: 'Pregled memorije',
+      name: 'execute.builtin.memory',
       content: [
         '$os = Get-CimInstance Win32_OperatingSystem',
         '$total = [math]::Round($os.TotalVisibleMemorySize/1MB, 2)',
@@ -164,13 +166,14 @@ export default function Execute() {
   const { activeTenant, hasPerm, accessToken } = useAuthStore();
   const tenantId  = activeTenant?.id;
   const canRun    = hasPerm('perm_scripts_run');
+  const { t } = useTranslation();   // I18N_V1
 
   const [servers,  setServers]  = useState([]);
   const [scripts,  setScripts]  = useState([]);
   const [selected, setSelected] = useState(new Set());
   const [osFilter, setOsFilter] = useState('all');
   const [content,  setContent]  = useState('');
-  const [scriptName, setScriptName] = useState('Ad-hoc skripta');
+  const [scriptName, setScriptName] = useState(() => t('execute.adhoc'));
   const [running,  setRunning]  = useState(false);
   const [execId,   setExecId]   = useState(null);
   const [results,  setResults]  = useState({});
@@ -253,11 +256,11 @@ export default function Execute() {
   const clearAll = () => setSelected(new Set());
 
   const handleRun = async () => {
-    if (!content.trim()) { setError('Skripta je prazna'); return; }
-    if (!selected.size)  { setError('Odaberi bar jedan server'); return; }
+    if (!content.trim()) { setError(t('execute.empty')); return; }
+    if (!selected.size)  { setError(t('execute.chooseOne')); return; }
     const timeoutMinNum = timeoutMin === '' ? null : Number(timeoutMin);
     if (timeoutMinNum != null && (timeoutMinNum < 1 || timeoutMinNum > 60)) {
-      setError('Maksimalno vreme izvršavanja mora biti između 1 i 60 minuta');
+      setError(t('common.timeoutRange'));
       return;
     }
     setError(''); setWarning(''); setRunning(true);
@@ -280,7 +283,7 @@ export default function Execute() {
       setExecId(data.executionId);
       if (data.warning) setWarning(data.warning);
     } catch (err) {
-      setError(err.response?.data?.error || 'Greška pri pokretanju');
+      setError(err.response?.data?.detail || err.response?.data?.error || t('execute.startError'));
       setRunning(false);
     }
   };
@@ -291,13 +294,13 @@ export default function Execute() {
     try {
       await api.post(`/tenants/${tenantId}/executions/${execId}/cancel`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Greška pri otkazivanju');
+      setError(err.response?.data?.detail || err.response?.data?.error || t('execute.cancelError'));
     } finally {
       setCancelling(false);
     }
   };
-  if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
-  if (!canRun)   return <div className="text-gray-500 text-sm p-4">Nemaš dozvolu za pokretanje skripti.</div>;
+  if (!tenantId) return <div className="text-gray-500 text-sm p-4">{t('common.selectTenant')}</div>;
+  if (!canRun)   return <div className="text-gray-500 text-sm p-4">{t('execute.noPermission')}</div>;
 
   const filteredServers = servers.filter(s => osFilter === 'all' || s.os_type === osFilter);
   const resultList      = Object.entries(results).map(([id, r]) => ({ id, ...r }));
@@ -307,8 +310,8 @@ export default function Execute() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-semibold text-gray-100">Izvršavanje skripti</h1>
-        <p className="text-sm text-gray-500">Pokreni skriptu na više servera istovremeno</p>
+        <h1 className="text-lg font-semibold text-gray-100">{t('execute.title')}</h1>
+        <p className="text-sm text-gray-500">{t('execute.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -316,18 +319,18 @@ export default function Execute() {
         <div className="space-y-3">
           <div className="card space-y-3">
             <div className="flex items-center justify-between">
-              <label className="label mb-0">Naziv skripte</label>
+              <label className="label mb-0">{t('execute.scriptName')}</label>
             </div>
             <input className="input" value={scriptName} onChange={e => setScriptName(e.target.value)} />
             <div>
-              <label className="label">Maks. vreme izvršavanja (min, prazno = podrazumevano 15)</label>
+              <label className="label">{t('common.timeoutLabel')}</label>
               <input type="number" min="1" max="60" className="input" value={timeoutMin}
                 onChange={e => setTimeoutMin(e.target.value)} placeholder="15" />
             </div>
 
             {scripts.length > 0 && (
               <div>
-                <label className="label">Učitaj predložak</label>
+                <label className="label">{t('execute.loadTemplate')}</label>
                 <Select className="input" onChange={e => {
                   const s = scripts.find(sc => sc.id === e.target.value);
                   if (s) {
@@ -336,26 +339,26 @@ export default function Execute() {
                   }
                   e.target.value = '';
                 }}>
-                  <option value="">— Odaberi predložak —</option>
+                  <option value="">{t('execute.chooseTemplate')}</option>
                   {scripts.map(s => <option key={s.id} value={s.id}>{s.name} ({s.os_type})</option>)}
                 </Select>
               </div>
             )}
 
             <div>
-              <label className="label">Brzi predlošci</label>
+              <label className="label">{t('execute.quickTemplates')}</label>
               <div className="flex flex-wrap gap-1.5">
                 {[...BUILTIN_SCRIPTS.linux, ...BUILTIN_SCRIPTS.windows].map(s => (
                   <button key={s.name} className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 rounded text-gray-400 hover:text-gray-100 transition-colors"
-                    onClick={() => { setContent(s.content); setScriptName(s.name); }}>
-                    {s.name}
+                    onClick={() => { setContent(s.content); setScriptName(t(s.name)); }}>
+                    {t(s.name)}
                   </button>
                 ))}
               </div>
             </div>
 
             <div>
-              <label className="label">Sadržaj skripte</label>
+              <label className="label">{t('execute.content')}</label>
               <textarea className="input font-mono text-xs h-48 resize-y"
                 value={content}
                 onChange={e => setContent(e.target.value)}
@@ -369,16 +372,16 @@ export default function Execute() {
           {running ? (
             <div className="flex gap-2">
               <button className="btn-primary flex-1 justify-center py-2.5" disabled>
-                <Spinner size={16} /> Izvršavam ({progress.done}/{progress.total})...
+                <Spinner size={16} /> {t('execute.running', { done: progress.done, total: progress.total })}
               </button>
               <button className="btn-secondary py-2.5 px-4 flex-shrink-0" onClick={handleCancel} disabled={cancelling}
-                title="Prekida sva jos aktivna izvrsavanja u ovoj skripti">
-                {cancelling ? <Spinner size={16} /> : <><StopCircle size={16} /> Otkaži</>}
+                title={t('execute.cancelTitle')}>
+                {cancelling ? <Spinner size={16} /> : <><StopCircle size={16} /> {t('common.cancel')}</>}
               </button>
             </div>
           ) : (
             <button className="btn-primary w-full justify-center py-2.5" onClick={handleRun} disabled={!selected.size}>
-              <Play size={16} /> Pokreni na {selected.size} server{selected.size !== 1 ? 'a' : ''}
+              <Play size={16} /> {t('execute.runOn', { count: selected.size })}
             </button>
           )}
         </div>
@@ -386,11 +389,11 @@ export default function Execute() {
         {/* Desno: odabir servera */}
         <div className="card space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-gray-300">Odaberi servere</p>
+            <p className="text-sm font-medium text-gray-300">{t('execute.chooseServers')}</p>
             <div className="flex gap-1.5">
-              <button className="text-xs text-brand-400 hover:text-brand-300" onClick={selectAll}>Sve</button>
+              <button className="text-xs text-brand-400 hover:text-brand-300" onClick={selectAll}>{t('common.all')}</button>
               <span className="text-gray-700">·</span>
-              <button className="text-xs text-gray-500 hover:text-gray-300" onClick={clearAll}>Ništa</button>
+              <button className="text-xs text-gray-500 hover:text-gray-300" onClick={clearAll}>{t('common.none')}</button>
             </div>
           </div>
 
@@ -399,7 +402,7 @@ export default function Execute() {
               <button key={f}
                 className={clsx('text-xs px-2.5 py-1 rounded transition-colors', osFilter === f ? 'bg-brand-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700')}
                 onClick={() => setOsFilter(f)}>
-                {f === 'all' ? 'Svi' : f === 'linux' ? '🐧 Linux' : '🪟 Windows'}
+                {f === 'all' ? t('common.all') : f === 'linux' ? '🐧 Linux' : '🪟 Windows'}
               </button>
             ))}
           </div>
@@ -428,11 +431,11 @@ export default function Execute() {
       {resultList.length > 0 && (
         <div className="card space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-gray-300">Rezultati izvršavanja</h2>
+            <h2 className="text-sm font-medium text-gray-300">{t('execute.results')}</h2>
             <div className="flex items-center gap-3 text-xs text-gray-500">
-              {successCount > 0 && <span className="text-green-400">✓ {successCount} uspešno</span>}
-              {errorCount   > 0 && <span className="text-red-400">✗ {errorCount} greška</span>}
-              {running && <span className="text-brand-400"><Spinner size={12} className="inline mr-1" />U toku...</span>}
+              {successCount > 0 && <span className="text-green-400">{t('execute.success', { count: successCount })}</span>}
+              {errorCount   > 0 && <span className="text-red-400">{t('execute.errors', { count: errorCount })}</span>}
+              {running && <span className="text-brand-400"><Spinner size={12} className="inline mr-1" />{t('common.running')}</span>}
             </div>
           </div>
 

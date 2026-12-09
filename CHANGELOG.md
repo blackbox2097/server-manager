@@ -14,7 +14,10 @@ napraviti git tag `vX.Y.Z`.
   prijavi. Jezik se pamti po korisniku (važi na svakom računaru); nalozi koji su postojali pre
   prevoda ostaju na srpskom. Prevedeno: meni, prijava, zajedničke komponente, Dashboard, Serveri
   (spisak, forma, Monitoring, SSH ključevi, VM/kontejneri, terminal, procesi), Mrežni uređaji, UPS,
-  NAS — ostali moduli se prevode redom.
+  NAS, Skripte, Izvršavanje, Automatizacija, Zakazivanje (lista, kalendar, opis rasporeda rečima),
+  Patching — ostali moduli se prevode redom.
+- Ispravka: uključivanje/isključivanje pravila automatizacije brisalo je izabrani server na kome
+  se skripta izvršava (pravilo se vraćalo na „server događaja“).
 
 ### Izgled
 - Grafikoni istorije (Monitoring) sa površinom u gradijentu, linijom sa blagim sjajem i tooltipom
