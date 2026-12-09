@@ -92,6 +92,9 @@ Kod TrueNAS-a veličina, zauzeće i popunjenost pool-a su **upotrebljiv prostor*
 TrueNAS GUI-ju (Storage → Pools: Used / Available) — prostor za paritet nije uračunat. Na isti
 procenat se primenjuje i prag popunjenosti.
 
+Veličine na NAS stranici su u binarnim jedinicama (GiB, TiB — 1 TiB = 1024⁴ bajtova), kao u
+GUI-ju NAS-a. Zato disk koji proizvođač prodaje kao 8 TB stoji kao 7.28 TiB (NAS_IEC_V1).
+
 ## Statusi
 
 | Status | Značenje |

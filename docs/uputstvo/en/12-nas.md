@@ -92,6 +92,9 @@ For TrueNAS, pool size, used space and usage are **usable space**, the same as i
 (Storage → Pools: Used / Available) — parity space is not counted. The usage threshold applies to
 the same percentage.
 
+Sizes on the NAS page are in binary units (GiB, TiB — 1 TiB = 1024⁴ bytes), as in the NAS GUI.
+That is why a disk sold as 8 TB shows as 7.28 TiB (NAS_IEC_V1).
+
 ## Statuses
 
 | Status | Meaning |
