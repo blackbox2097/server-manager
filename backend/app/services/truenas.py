@@ -14,6 +14,9 @@
 # Napomene sa 12.0-U8:
 #   - disk.pool je prazan -- disk se vezuje za pool preko zfs_guid iz topologije
 #   - pool nema size/allocated na vrhu -- zbir stats iz data/special/dedup vdev-ova
+#     je SIROV (RAIDZ paritet uracunat), pa se za prikaz i prag koristi root dataset
+#     pool-a: velicina = used + available, zauzeto = used (TN_USABLE_V1, kao TrueNAS GUI);
+#     sirov zbir ostaje samo kao rezerva (boot pool, neuspesan dataset poziv)
 #   - disk/temperatures trazi {"names": [...]}
 #   - boot pool nije u GET /pool -- cita se iz GET /boot/get_state
 
@@ -139,7 +142,22 @@ def _prop(p: dict, name: str):
         return None
 
 
-def _parse_pool(p: dict, boot: bool = False) -> tuple[dict, list]:
+def _usable(ds) -> tuple[int, int] | None:
+    """TN_USABLE_V1: (used, available) iz root dataset-a pool-a ili None."""
+    if not isinstance(ds, dict):
+        return None
+    vals = []
+    for k in ("used", "available"):
+        v = ds.get(k)
+        v = v.get("parsed") if isinstance(v, dict) else v
+        try:
+            vals.append(int(v))
+        except (TypeError, ValueError):
+            return None
+    return (vals[0], vals[1]) if vals[0] + vals[1] > 0 else None
+
+
+def _parse_pool(p: dict, boot: bool = False, usable: tuple | None = None) -> tuple[dict, list]:
     # TN_BOOT_V1: boot/get_state na 12.0 ima topologiju pod 'groups'
     topo = p.get("topology") or p.get("groups") or {}
     leaves: list = []
@@ -159,6 +177,8 @@ def _parse_pool(p: dict, boot: bool = False) -> tuple[dict, list]:
         size, alloc = int(p["size"]), int(p.get("allocated") or alloc)
     elif _prop(p, "size"):                  # TN_BOOT_V1: properties (boot pool na 12.0)
         size, alloc = _prop(p, "size"), _prop(p, "allocated") or alloc
+    if usable:                              # TN_USABLE_V1: upotrebljiv prostor (kao GUI)
+        alloc, size = usable[0], usable[0] + usable[1]
     scan = p.get("scan") or {}
     pool = {
         "name": p.get("name"), "boot": boot,
@@ -188,6 +208,15 @@ async def fetch(nas: dict, api_key: str | None = None) -> dict:
             api.call("GET", "disk"),
             api.call("GET", "alert/list"),
         )
+        # TN_USABLE_V1: root dataset svakog pool-a (used/available); greska -> sirov zbir
+        async def _root_ds(name):
+            try:
+                return await api.call("GET", f"pool/dataset/id/{name}")
+            except TrueNASError as e:
+                logger.warning(f"TrueNAS {nas.get('name')}: dataset {name} nedostupan, sirova popunjenost: {e}")
+                return None
+        pnames = [p.get("name") for p in (pools_raw or []) if p.get("name")]
+        root_ds = dict(zip(pnames, await asyncio.gather(*(_root_ds(n) for n in pnames))))
         boot_raw = None
         try:
             boot_raw = await api.call("GET", "boot/get_state")
@@ -204,7 +233,7 @@ async def fetch(nas: dict, api_key: str | None = None) -> dict:
 
     pools, leaves = [], []
     for p in pools_raw or []:
-        pl, lv = _parse_pool(p)
+        pl, lv = _parse_pool(p, usable=_usable(root_ds.get(p.get("name"))))
         pools.append(pl); leaves.extend(lv)
     if isinstance(boot_raw, dict) and boot_raw.get("name"):
         pl, lv = _parse_pool(boot_raw, boot=True)

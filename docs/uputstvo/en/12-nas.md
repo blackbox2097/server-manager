@@ -87,8 +87,10 @@ shown as “—”:
   the source provides them: R/W/C, bad sectors…), Temperature;
 - active alerts from the NAS.
 
-Pool usage is raw, like `zpool list` (it includes the space for parity), so it is higher than the used
-space TrueNAS shows per dataset.
+<!-- TN_USABLE_V1 -->
+For TrueNAS, pool size, used space and usage are **usable space**, the same as in the TrueNAS GUI
+(Storage → Pools: Used / Available) — parity space is not counted. The usage threshold applies to
+the same percentage.
 
 ## Statuses
 

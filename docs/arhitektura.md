@@ -208,7 +208,10 @@ kao `snmp.py`).
 - `truenas.py` čita REST API `/api/v2.0` (Bearer API ključ, `httpx`, klijent se uvek zatvara):
   `system/info`, `pool`, `disk`, `alert/list`, `boot/get_state` i `POST disk/temperatures`
   (`{"names": [...]}`). Na 12.0 `disk.pool` je prazan, pa se disk vezuje za pool preko `zfs_guid`
-  iz topologije; popunjenost je zbir `stats.size/allocated` data/special/dedup vdev-ova.
+  iz topologije. Popunjenost data pool-a se čita iz root dataset-a (`GET pool/dataset/id/<pool>`):
+  veličina = `used + available`, zauzeto = `used` — upotrebljiv prostor kao u TrueNAS GUI-ju
+  (TN_USABLE_V1). Zbir `stats.size/allocated` data/special/dedup vdev-ova je sirov (RAIDZ paritet
+  uračunat) i koristi se samo kao rezerva: boot pool i neuspešan dataset poziv.
 - `evaluate()` (čista funkcija) daje status i razloge: problem sa pool-om (pool nije ONLINE ili
   `healthy=false`, disk u pool-u DEGRADED/FAULTED/OFFLINE/UNAVAIL/REMOVED), greške diska R/W/C,
   greške scrub-a, popunjenost ≥ praga, temperatura ≥ praga, aktivan alarm izvora (WARNING+, nije

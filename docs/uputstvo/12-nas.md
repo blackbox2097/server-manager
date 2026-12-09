@@ -87,8 +87,10 @@ Klik na NAS otvara detalje, isti za sve izvore. Podatak koji izvor ne daje prika
   Stanje, Greške (onako kako ih izvor daje: R/W/C, loši sektori…), Temperatura;
 - aktivni alarmi sa NAS-a.
 
-Popunjenost pool-a je sirova, kao `zpool list` (uključuje prostor za paritet), pa je veća od
-iskorišćenog prostora koji TrueNAS prikazuje po dataset-ovima.
+<!-- TN_USABLE_V1 -->
+Kod TrueNAS-a veličina, zauzeće i popunjenost pool-a su **upotrebljiv prostor**, isti kao u
+TrueNAS GUI-ju (Storage → Pools: Used / Available) — prostor za paritet nije uračunat. Na isti
+procenat se primenjuje i prag popunjenosti.
 
 ## Statusi
 
