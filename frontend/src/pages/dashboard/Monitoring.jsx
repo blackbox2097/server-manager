@@ -8,6 +8,7 @@ import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
 import { StatusBadge, MeterBar, Spinner, formatUptime, formatNetSpeed } from '../../components/ui';
 import ProcessListModal from '../../components/ProcessListModal';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 const METRIC_SERIES = [
   { key: 'cpu',  label: 'CPU',  color: CHART_COLORS[0] },
@@ -36,6 +37,7 @@ const netTick = v => v === 0 ? '0 KB/s'
   : v < 1024 ? `${Math.round(v)} KB/s` : `${(v / 1024).toFixed(1)} MB/s`;
 
 function ServerHistoryCard({ tenantId, serverId, title, refreshKey, children }) {
+  const { t: tr } = useTranslation();
   const [minutes, setMinutes] = useState(30);
   const [state, setState] = useState(null);   // { minutes, at, data } -- poslednje ucitano
   useEffect(() => {
@@ -61,7 +63,7 @@ function ServerHistoryCard({ tenantId, serverId, title, refreshKey, children }) 
         {!state || state.sid !== serverId
           ? <div className="flex items-center justify-center" style={{ height: 200 }}><Spinner size={16} /></div>
           : state.data.length > 1 ? children(state.data, range)
-          : <div className="text-xs text-gray-600 py-10 text-center">Nema podataka za izabrani period</div>}
+          : <div className="text-xs text-gray-600 py-10 text-center">{tr('monitoring.noDataPeriod')}</div>}
       </div>
     </div>
   );
@@ -70,6 +72,7 @@ function ServerHistoryCard({ tenantId, serverId, title, refreshKey, children }) 
 export default function Monitoring() {
   const { activeTenant, accessToken } = useAuthStore();
   const tenantId = activeTenant?.id;
+  const { t } = useTranslation();   // I18N_V1
 
   const [servers,  setServers]   = useState([]);
   const [selected, setSelected]  = useState(null);
@@ -118,7 +121,7 @@ export default function Monitoring() {
     } finally { setPolling(null); }
   };
 
-  if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
+  if (!tenantId) return <div className="text-gray-500 text-sm p-4">{t('common.selectTenant')}</div>;
   if (loading)   return <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>;
 
   const selServer = servers.find(s => s.id === selected);
@@ -127,13 +130,13 @@ export default function Monitoring() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold text-gray-100">Monitoring</h1>
-        <p className="text-sm text-gray-500">Live metrike — osvežava se automatski</p>
+        <p className="text-sm text-gray-500">{t('monitoring.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Server lista */}
         <div className="card p-0 overflow-hidden">
-          <div className="px-4 py-3 border-b border-gray-800 text-sm font-medium text-gray-400">Serveri</div>
+          <div className="px-4 py-3 border-b border-gray-800 text-sm font-medium text-gray-400">{t('monitoring.servers')}</div>
           <div className="divide-y divide-gray-800/50">
             {servers.map(s => (
               <div key={s.id}
@@ -143,7 +146,7 @@ export default function Monitoring() {
                   <div className="text-sm font-medium text-gray-200 truncate">{s.name}</div>
                   <StatusBadge status={s.status} />
                 </div>
-                <button className="text-gray-600 hover:text-gray-300 transition-colors" onClick={e => { e.stopPropagation(); handlePoll(s.id); }}>
+                <button className="text-gray-600 hover:text-gray-300 transition-colors" onClick={e => { e.stopPropagation(); handlePoll(s.id); }} title={t('monitoring.pollNow')}>
                   <RefreshCw size={13} className={polling === s.id ? 'animate-spin' : ''} />
                 </button>
               </div>
@@ -173,18 +176,18 @@ export default function Monitoring() {
                     <span className="text-gray-300">{formatUptime(selServer.uptime_seconds)}</span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-gray-500 flex-shrink-0">Mreža (down / up)</span>
+                    <span className="text-gray-500 flex-shrink-0">{t('monitoring.network')}</span>
                     <span className="text-gray-300 text-right">
                       {formatNetSpeed(selServer.net_rx_kbps)} / {formatNetSpeed(selServer.net_tx_kbps)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-gray-500">Aktivni procesi</span>
+                    <span className="text-gray-500">{t('monitoring.activeProcesses')}</span>
                     <button
                       className="text-brand-400 hover:text-brand-300 hover:underline font-medium disabled:cursor-not-allowed disabled:no-underline disabled:text-gray-300"
                       onClick={() => setProcModalServer(selServer)}
                       disabled={selServer.process_count == null}
-                      title={selServer.process_count == null ? 'Nema podataka' : 'Prikaži procese'}>
+                      title={selServer.process_count == null ? t('common.noData') : t('servers.showProcesses')}>
                       {selServer.process_count ?? '—'}
                     </button>
                   </div>
@@ -194,7 +197,7 @@ export default function Monitoring() {
               {/* Detaljan pregled diskova po drajvu — samo ako ih ima vise od jednog */}
               {Array.isArray(selServer.disks) && selServer.disks.length > 1 && (
                 <div className="card">
-                  <p className="text-xs font-medium text-gray-500 mb-3">Diskovi po drajvu — {selServer.name}</p>
+                  <p className="text-xs font-medium text-gray-500 mb-3">{t('monitoring.disksByDrive', { name: selServer.name })}</p>
                   <div className="space-y-2.5">
                     {selServer.disks
                       .slice()
@@ -214,7 +217,7 @@ export default function Monitoring() {
 
               {/* Grafik CPU/RAM/Disk -- CHARTS_V1 */}
               <ServerHistoryCard tenantId={tenantId} serverId={selServer.id} refreshKey={histKey}
-                title={`Istorija metrika — ${selServer.name}`}>
+                title={t('monitoring.metricHistory', { name: selServer.name })}>
                 {(data, range) => (
                   <AreaHistory data={data} range={range} series={METRIC_SERIES} height={200}
                     yDomain={[0, 100]} yTicks={[0, 25, 50, 75, 100]} yFormat={v => `${v}%`} valueFormat={v => `${v}%`} />
@@ -223,7 +226,7 @@ export default function Monitoring() {
 
               {/* Grafik mrezni saobracaj -- CHARTS_V1 */}
               <ServerHistoryCard tenantId={tenantId} serverId={selServer.id} refreshKey={histKey}
-                title={`Mrežni saobraćaj — ${selServer.name}`}>
+                title={t('monitoring.netTraffic', { name: selServer.name })}>
                 {(data, range) => (
                   <AreaHistory data={data} range={range} series={NET_SERIES} height={170}
                     yFormat={netTick} yWidth={64}

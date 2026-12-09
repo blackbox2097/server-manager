@@ -12,8 +12,9 @@ napraviti git tag `vX.Y.Z`.
 ### Jezik
 - Interfejs na **engleskom** (podrazumevano) i srpskom; izbor jezika u korisničkom meniju i na
   prijavi. Jezik se pamti po korisniku (važi na svakom računaru); nalozi koji su postojali pre
-  prevoda ostaju na srpskom. Prva faza: meni, prijava, zajedničke komponente i Dashboard — ostali
-  moduli se prevode redom.
+  prevoda ostaju na srpskom. Prevedeno: meni, prijava, zajedničke komponente, Dashboard, Serveri
+  (spisak, forma, Monitoring, SSH ključevi, VM/kontejneri, terminal, procesi), Mrežni uređaji, UPS,
+  NAS — ostali moduli se prevode redom.
 
 ### Izgled
 - Grafikoni istorije (Monitoring) sa površinom u gradijentu, linijom sa blagim sjajem i tooltipom

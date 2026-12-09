@@ -2,8 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { Modal, Alert, Spinner } from './ui';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 export default function ProcessListModal({ server, tenantId, onClose }) {
+  const { t } = useTranslation();
   const [procList,    setProcList]    = useState([]);
   const [osType,      setOsType]      = useState('linux');
   const [loading,     setLoading]     = useState(false);
@@ -25,7 +27,7 @@ export default function ProcessListModal({ server, tenantId, onClose }) {
        })
        .catch(err => {
          if (cancelled) return;
-         setError(err.response?.data?.detail || 'Greška pri dohvatanju procesa');
+         setError(err.response?.data?.detail || t('processes.loadError'));
        })
        .finally(() => { if (!cancelled) setLoading(false); });
 
@@ -36,7 +38,7 @@ export default function ProcessListModal({ server, tenantId, onClose }) {
     <Modal
       open={!!server}
       onClose={onClose}
-      title={`Procesi — ${server?.name || ''}`}>
+      title={t('processes.title', { name: server?.name || '' })}>
       {loading && (
         <div className="flex justify-center py-8">
           <Spinner size={24} className="text-brand-500" />
@@ -49,7 +51,7 @@ export default function ProcessListModal({ server, tenantId, onClose }) {
             <thead className="sticky top-0 bg-gray-900">
               <tr className="text-gray-500 border-b border-gray-800">
                 <th className="text-left py-1.5 pr-2">PID</th>
-                <th className="text-left py-1.5 pr-2">Naziv</th>
+                <th className="text-left py-1.5 pr-2">{t('processes.name')}</th>
                 <th className="text-right py-1.5 pr-2">
                   CPU %
                 </th>
@@ -68,7 +70,7 @@ export default function ProcessListModal({ server, tenantId, onClose }) {
                 </tr>
               ))}
               {procList.length === 0 && (
-                <tr><td colSpan={4} className="text-center text-gray-600 py-4">Nema podataka</td></tr>
+                <tr><td colSpan={4} className="text-center text-gray-600 py-4">{t('common.noData')}</td></tr>
               )}
             </tbody>
           </table>

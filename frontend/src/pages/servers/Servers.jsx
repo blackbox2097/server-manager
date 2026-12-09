@@ -11,25 +11,8 @@ import {
 } from '../../components/ui';
 import { getServerColumns } from '../../utils/serverColumns';
 import { openWebProxy } from '../../utils/openWebProxy';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
-const VIRT_LABELS = {
-  none: 'Fizička',
-  kvm: 'ProxMox VM',
-  vmware: 'ESXi VM',
-  microsoft: 'HyperV VM',
-  oracle: 'VirtualBox VM',
-  xen: 'Xen VM',
-  unknown: 'Nepoznato',
-};
-
-const VIRT_COLORS = {
-  kvm: 'purple',
-  vmware: 'orange',
-  microsoft: 'blue',
-  oracle: 'gray',
-  xen: 'gray',
-  unknown: 'gray',
-};
 import ProcessListModal from '../../components/ProcessListModal';
 
 // ── ServerForm je na nivou modula — nikad se ne re-kreira
@@ -42,6 +25,7 @@ function F({ label, children }) {
 const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClose, existingServers = [] }) {
   const server = serverRef.current;
   const isEdit = !!server?.id;
+  const { t } = useTranslation();   // I18N_V1
 
   const [form, setForm] = useState(() => ({
     name: '', description: '', hostname: '', ipAddress: '',
@@ -122,9 +106,9 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       set('sshAuthType', 'key');
       set('sshKeyId', data.sshKeyId);
       set('sshPassword', '');
-      setGenKeyMsg({ ok: true, text: 'Ključ generisan, instaliran i verifikovan — server je prebačen na SSH ključ, lozinka je obrisana.' });
+      setGenKeyMsg({ ok: true, text: t('servers.form.genKeyOk') });
     } catch (err) {
-      setGenKeyMsg({ ok: false, text: err.response?.data?.detail || 'Generisanje ključa nije uspelo — server ostaje na lozinci.' });
+      setGenKeyMsg({ ok: false, text: err.response?.data?.detail || t('servers.form.genKeyFail') });
     } finally {
       setGenKeyLoading(false);
     }
@@ -136,7 +120,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
     : null;
 
   const handleSave = async () => {
-    if (!form.name || !form.ipAddress) { setError('Naziv i IP adresa su obavezni'); return; }
+    if (!form.name || !form.ipAddress) { setError(t('servers.form.required')); return; }
     setSaving(true); setError('');
     try {
       const payload = {
@@ -159,7 +143,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       else        await api.post(`/tenants/${tenantId}/servers`, payload);
       onSave();
     } catch (err) {
-      setError(err.response?.data?.detail || err.response?.data?.error || 'Greška pri čuvanju');
+      setError(err.response?.data?.detail || err.response?.data?.error || t('servers.form.saveError'));
     } finally {
       setSaving(false);
     }
@@ -173,27 +157,27 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <F label="Naziv *">
+        <F label={t('servers.form.name')}>
           <input className="input" value={form.name}
             onChange={e => set('name', e.target.value)}
             placeholder="web-prod-01" />
         </F>
-        <F label="IP adresa *">
+        <F label={t('servers.form.ip')}>
           <input className="input" value={form.ipAddress}
             onChange={e => set('ipAddress', e.target.value)}
             placeholder="10.0.1.10" />
           {ipDuplicateServer && (
             <p className="text-xs text-yellow-500 mt-1">
-              ⚠ IP adresa već postoji na serveru "{ipDuplicateServer.name}" — dozvoljeno, ali proveri da nije greška.
+              {t('servers.form.ipDuplicate', { name: ipDuplicateServer.name })}
             </p>
           )}
         </F>
-        <F label="Hostname">
+        <F label={t('servers.form.hostname')}>
           <input className="input" value={form.hostname}
             onChange={e => set('hostname', e.target.value)}
             placeholder="web1.domena.local" />
         </F>
-        <F label="OS tip">
+        <F label={t('servers.form.osType')}>
           <Select className="input" value={form.osType}
             onChange={e => {
               const newType = e.target.value;
@@ -206,17 +190,17 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             }}>
             <option value="linux">Linux</option>
             <option value="windows">Windows</option>
-            <option value="proxmox">Proxmox (hipervizor)</option>
-            <option value="hyperv">Hyper-V (hipervizor)</option>
-            <option value="esxi">ESXi (hipervizor)</option>
+            <option value="proxmox">Proxmox {t('servers.form.hypervisorSuffix')}</option>
+            <option value="hyperv">Hyper-V {t('servers.form.hypervisorSuffix')}</option>
+            <option value="esxi">ESXi {t('servers.form.hypervisorSuffix')}</option>
           </Select>
         </F>
-        <F label="OS naziv">
+        <F label={t('servers.form.osName')}>
           <input className="input" value={form.osName}
             onChange={e => set('osName', e.target.value)}
             placeholder="Ubuntu 24.04" />
         </F>
-        <F label="Okruženje">
+        <F label={t('servers.form.environment')}>
           <Select className="input" value={form.environment}
             onChange={e => set('environment', e.target.value)}>
             <option value="production">Production</option>
@@ -224,17 +208,17 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             <option value="dev">Dev</option>
           </Select>
         </F>
-        <F label="Tagovi (odvojeni zarezom)">
+        <F label={t('servers.form.tags')}>
           <input className="input" value={form.tags}
             onChange={e => set('tags', e.target.value)}
             placeholder="web, nginx, prod" />
         </F>
-        <F label="Interval osvežavanja (s)">
+        <F label={t('servers.form.pollInterval')}>
           <input type="number" min="10" className="input" value={form.pollIntervalSec}
             onChange={e => set('pollIntervalSec', e.target.value)}
-            placeholder="podrazumevano (30s)" />
+            placeholder={t('servers.form.pollDefault')} />
         </F>
-        <F label="Opis">
+        <F label={t('servers.form.description')}>
           <input className="input" value={form.description}
             onChange={e => set('description', e.target.value)} />
         </F>
@@ -242,9 +226,9 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
 
       {/* VMLINK_V1: rucno povezivanje sa VM na hipervizoru */}
       {!['proxmox', 'hyperv', 'esxi'].includes(form.osType) && (
-        <F label="Hipervizor VM link:">
+        <F label={t('servers.form.vmLink')}>
           <Select className="input" value={form.vmLinkId} onChange={e => set('vmLinkId', e.target.value)}>
-            <option value="">Nije povezan</option>
+            <option value="">{t('servers.form.notLinked')}</option>
             {Object.entries(vmOptions
               .filter(v => !v.linked_server_id || v.linked_server_id === server?.id || v.id === form.vmLinkId)
               .reduce((acc, v) => { (acc[v.host_name] ||= []).push(v); return acc; }, {})
@@ -261,30 +245,30 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
 
       {/* NSRV_WARN_V1: pragovi upozorenja po serveru + mejl upozorenja */}
       <div className="border border-gray-800 rounded-lg p-3 space-y-3">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Pragovi upozorenja (%)</p>
+        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('servers.form.thresholds')}</p>
         <div className="grid grid-cols-3 gap-3">
           <F label="CPU">
             <input type="number" min="0" max="100" className="input" value={form.warnCpuPct}
-              onChange={e => set('warnCpuPct', e.target.value)} placeholder="globalni" />
+              onChange={e => set('warnCpuPct', e.target.value)} placeholder={t('servers.form.global')} />
           </F>
           <F label="RAM">
             <input type="number" min="0" max="100" className="input" value={form.warnRamPct}
-              onChange={e => set('warnRamPct', e.target.value)} placeholder="globalni" />
+              onChange={e => set('warnRamPct', e.target.value)} placeholder={t('servers.form.global')} />
           </F>
           <F label="Disk">
             <input type="number" min="0" max="100" className="input" value={form.warnDiskPct}
-              onChange={e => set('warnDiskPct', e.target.value)} placeholder="globalni" />
+              onChange={e => set('warnDiskPct', e.target.value)} placeholder={t('servers.form.global')} />
           </F>
         </div>
         <p className="text-xs text-gray-500">
-          Prazno = globalni prag, 0 = ne prati. CPU upozorenje tek posle 3 uzastopna merenja iznad praga.
+          {t('servers.form.thresholdsHint')}
         </p>
         <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
           <input type="checkbox" checked={!!form.emailAlerts} onChange={e => set('emailAlerts', e.target.checked)} />
-          Mejl za upozorenja
+          {t('servers.form.emailAlerts')}
         </label>
         <p className="text-xs text-gray-500 -mt-2 ml-6">
-          Upozorenja se u aplikaciji prikazuju uvek. Mejl za offline i oporavak ide po podešavanjima tenanta.
+          {t('servers.form.emailAlertsHint')}
         </p>
       </div>
 
@@ -294,73 +278,73 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       {(form.osType === 'proxmox' || form.osType === 'esxi') && (
         <div className="border border-gray-800 rounded-lg p-3 space-y-3">
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">
-            {form.osType === 'proxmox' ? 'Proxmox API pristup' : 'ESXi API pristup'}
+            {t('servers.form.apiAccess', { type: form.osType === 'proxmox' ? 'Proxmox' : 'ESXi' })}
           </p>
           <div className="grid grid-cols-2 gap-3">
-            <F label="API host">
+            <F label={t('servers.form.apiHost')}>
               <input className="input" value={form.hvApiHost}
                 onChange={e => set('hvApiHost', e.target.value)}
                 placeholder="10.0.0.5" />
             </F>
-            <F label="Port">
+            <F label={t('common.port')}>
               <input className="input" type="number" value={form.hvApiPort}
                 onChange={e => set('hvApiPort', parseInt(e.target.value) || (form.osType === 'proxmox' ? 8006 : 443))} />
             </F>
           </div>
-          <F label={form.osType === 'proxmox' ? 'Token ID' : 'Korisnik'}>
+          <F label={form.osType === 'proxmox' ? t('servers.form.tokenId') : t('common.user')}>
             <input className="input" value={form.hvAuthId}
               onChange={e => set('hvAuthId', e.target.value)}
               placeholder={form.osType === 'proxmox' ? 'root@pam!servermanager' : 'root'} />
           </F>
-          <F label={form.osType === 'proxmox' ? 'Token secret' : 'Lozinka'}>
+          <F label={form.osType === 'proxmox' ? t('servers.form.tokenSecret') : t('common.password')}>
             <input className="input" type="password" value={form.hvSecret}
               onChange={e => set('hvSecret', e.target.value)}
-              placeholder={isEdit ? '(ostavi prazno da zadržiš stari)' : ''} />
+              placeholder={isEdit ? t('common.keepPasswordM') : ''} />
           </F>
           <label className="flex items-center gap-2 text-sm text-gray-300">
             <input type="checkbox" checked={form.hvVerifyTls}
               onChange={e => set('hvVerifyTls', e.target.checked)} />
-            Verifikuj TLS sertifikat
+            {t('servers.form.verifyTls')}
           </label>
         </div>
       )}
       {(form.osType === 'linux' || form.osType === 'windows' || form.osType === 'hyperv') && (
         <div className="border border-gray-800 rounded-lg p-3 space-y-3">
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">
-            SSH konfiguracija{(form.osType === 'windows' || form.osType === 'hyperv') ? ' (zahteva OpenSSH Server na Windows mašini)' : ''}
+            {t('servers.form.sshConfig')}{(form.osType === 'windows' || form.osType === 'hyperv') ? t('servers.form.sshWindowsNote') : ''}
           </p>
           <div className="grid grid-cols-3 gap-3">
-            <F label="Port">
+            <F label={t('common.port')}>
               <input className="input" type="number" value={form.sshPort}
                 onChange={e => set('sshPort', parseInt(e.target.value) || 22)} />
             </F>
-            <F label="Korisnik">
+            <F label={t('common.user')}>
               <input className="input" value={form.sshUser}
                 onChange={e => set('sshUser', e.target.value)} />
             </F>
-            <F label="Auth tip">
+            <F label={t('servers.form.authType')}>
               <Select className="input" value={form.sshAuthType}
                 onChange={e => set('sshAuthType', e.target.value)}>
-                <option value="key">SSH ključ</option>
-                <option value="password">Lozinka</option>
-                <option value="key_and_password">Ključ + lozinka</option>
+                <option value="key">{t('servers.form.sshKey')}</option>
+                <option value="password">{t('common.password')}</option>
+                <option value="key_and_password">{t('servers.form.keyAndPassword')}</option>
               </Select>
             </F>
           </div>
           {(form.sshAuthType === 'key' || form.sshAuthType === 'key_and_password') && (
-            <F label="SSH ključ">
+            <F label={t('servers.form.sshKey')}>
               <Select className="input" value={form.sshKeyId}
                 onChange={e => set('sshKeyId', e.target.value)}>
-                <option value="">— Odaberi ključ —</option>
+                <option value="">{t('servers.form.chooseKey')}</option>
                 {sshKeys.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
               </Select>
             </F>
           )}
           {(form.sshAuthType === 'password' || form.sshAuthType === 'key_and_password') && (
-            <F label="SSH lozinka">
+            <F label={t('servers.form.sshPassword')}>
               <input className="input" type="password" value={form.sshPassword}
                 onChange={e => set('sshPassword', e.target.value)}
-                placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                placeholder={isEdit ? t('common.keepPasswordF') : ''} />
             </F>
           )}
           {isEdit && form.osType === 'linux' &&
@@ -369,12 +353,11 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
               <button type="button" className="btn btn-secondary text-sm"
                 onClick={handleGenerateKey} disabled={genKeyLoading}>
                 {genKeyLoading
-                  ? <><Spinner size={14} /> Generišem i testiram ključ…</>
-                  : 'Generiši SSH ključ automatski i pređi sa lozinke'}
+                  ? <><Spinner size={14} /> {t('servers.form.genKeyBusy')}</>
+                  : t('servers.form.genKey')}
               </button>
               <p className="text-xs text-gray-500 mt-1">
-                Generiše novi ključ, instalira ga na server i PROVERI da radi — tek onda briše lozinku.
-                Ako provera ne uspe, server ostaje netaknut na lozinci.
+                {t('servers.form.genKeyHint')}
               </p>
               {genKeyMsg && (
                 <p className={`text-xs mt-1 ${genKeyMsg.ok ? 'text-green-500' : 'text-red-500'}`}>
@@ -383,20 +366,19 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
               )}
             </div>
           )}
-          <F label="Sudo lozinka (opciono — za pokretanje skripti sa root pravima)">
+          <F label={t('servers.form.sudo')}>
             <input className="input" type="password" value={form.sudoPassword}
               onChange={e => set('sudoPassword', e.target.value)}
-              placeholder={isEdit && server?.has_sudo_password ? '(postavljena — ostavi prazno da zadržiš)' : '(prazno = bez sudo-a)'} />
+              placeholder={isEdit && server?.has_sudo_password ? t('servers.form.sudoSet') : t('servers.form.sudoNone')} />
           </F>
           {form.osType === 'linux' && (
             <label className="flex items-start gap-2 text-sm text-gray-300 cursor-pointer">
               <input type="checkbox" className="mt-0.5" checked={!!form.isDockerHost}
                 onChange={e => set('isDockerHost', e.target.checked)} />
               <span>
-                Docker host
+                {t('servers.form.dockerHost')}
                 <span className="block text-xs text-gray-500">
-                  Kontejneri se prikazuju u zasebnoj sekciji. Ako korisnik nije u docker grupi,
-                  za docker ps se koristi sudo lozinka iz polja iznad.
+                  {t('servers.form.dockerHostHint')}
                 </span>
               </span>
             </label>
@@ -408,33 +390,31 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       {(form.osType === 'windows' || form.osType === 'hyperv') && (
         <div className="space-y-3">
           <div className="border border-gray-800 rounded-lg p-3 space-y-3">
-            <F label="Metod konekcije">
+            <F label={t('servers.form.connMethod')}>
               <Select className="input" value={form.connectionMethod}
                 onChange={e => set('connectionMethod', e.target.value)}>
-                <option value="auto">Auto (preporuceno) - SSH, WinRM kao rezerva</option>
-                <option value="ssh">Samo SSH</option>
+                <option value="auto">{t('servers.form.connAuto')}</option>
+                <option value="ssh">{t('servers.form.connSsh')}</option>
                 {/* Hyper-V: lista VM-ova ide samo preko SSH-a, zato bez "Samo WinRM" */}
-                {form.osType === 'windows' && <option value="winrm">Samo WinRM</option>}
+                {form.osType === 'windows' && <option value="winrm">{t('servers.form.connWinrm')}</option>}
               </Select>
             </F>
           </div>
           <div className="border border-gray-800 rounded-lg p-3 space-y-3">
-          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">WinRM konfiguracija</p>
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('servers.form.winrmConfig')}</p>
           <p className="text-xs text-gray-600">
-            SSH je primarni metod konekcije. WinRM polja ispod su opciona -- koriste se samo kao
-            rezerva ako SSH konekcija ne uspe. Nije neophodno popuniti ih ako ste sigurni da je
-            OpenSSH server dostupan na ovom serveru.
+            {t('servers.form.winrmHint')}
           </p>
           <div className="grid grid-cols-3 gap-3">
-            <F label="Port">
+            <F label={t('common.port')}>
               <input className="input" type="number" value={form.winrmPort}
                 onChange={e => set('winrmPort', parseInt(e.target.value) || 5985)} />
             </F>
-            <F label="Auth tip">
+            <F label={t('servers.form.authType')}>
               <Select className="input" value={form.winrmAuthType}
                 onChange={e => set('winrmAuthType', e.target.value)}>
-                <option value="local">Lokalni nalog</option>
-                <option value="domain">Domenski nalog</option>
+                <option value="local">{t('servers.form.localAccount')}</option>
+                <option value="domain">{t('servers.form.domainAccount')}</option>
               </Select>
             </F>
             <F label="HTTPS">
@@ -446,24 +426,23 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
             </F>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <F label="Korisnik">
+            <F label={t('common.user')}>
               <input className="input" value={form.winrmUser}
                 onChange={e => set('winrmUser', e.target.value)}
-                placeholder={form.winrmAuthType === 'domain' ? 'DOMEN\\korisnik' : 'Administrator'} />
+                placeholder={form.winrmAuthType === 'domain' ? t('servers.form.domainUserPh') : 'Administrator'} />
               {form.winrmAuthType === 'domain' && (
-                <p className="text-xs text-gray-600 mt-1">Format: DOMEN\korisnik (NTLM autentifikacija)</p>
+                <p className="text-xs text-gray-600 mt-1">{t('servers.form.domainFormat')}</p>
               )}
             </F>
-            <F label="Lozinka">
+            <F label={t('common.password')}>
               <input className="input" type="password" value={form.winrmPassword}
                 onChange={e => set('winrmPassword', e.target.value)}
-                placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                placeholder={isEdit ? t('common.keepPasswordF') : ''} />
             </F>
           </div>
           {!form.winrmHttps && form.winrmAuthType === 'local' && (
             <p className="text-xs text-yellow-500">
-              Lokalni nalog preko HTTP-a koristi Basic autentifikaciju -- lozinka putuje mrezom
-              praktično nešifrovana. Preporuka: HTTPS (5986) ili domenski nalog (NTLM).
+              {t('servers.form.basicWarning')}
             </p>
           )}
           </div>
@@ -472,42 +451,42 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
 
       {/* WEBPROXY_SRV_V1: web interfejs kroz Server Manager */}
       <div className="border border-gray-800 rounded-lg p-3 space-y-3">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Web interfejs</p>
+        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('servers.form.web')}</p>
         <div className="grid grid-cols-2 gap-3">
-          <F label="Server">
+          <F label={t('servers.col.server')}>
             <Select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
-              <option value="">{['proxmox', 'esxi'].includes(form.osType) ? 'Podrazumevano (HTTPS)' : 'Automatski (ako je port upisan)'}</option>
+              <option value="">{['proxmox', 'esxi'].includes(form.osType) ? t('servers.form.webDefaultHttps') : t('servers.form.webAutoIfPort')}</option>
               <option value="https">HTTPS</option>
               <option value="http">HTTP</option>
             </Select>
           </F>
-          <F label="Port">
+          <F label={t('common.port')}>
             <input className="input" type="number" min={1} max={65535} value={form.webPort}
               onChange={e => set('webPort', e.target.value)}
-              placeholder={form.osType === 'proxmox' ? '8006' : form.osType === 'esxi' ? '443' : 'npr. 10000 (Webmin)'} />
+              placeholder={form.osType === 'proxmox' ? '8006' : form.osType === 'esxi' ? '443' : t('servers.form.webPortPh')} />
           </F>
         </div>
         <div className="grid grid-cols-3 gap-3">
           <F label="iLO / iDRAC / IPMI IP">
-            <input className="input" value={form.mgmtIp} onChange={e => set('mgmtIp', e.target.value)} placeholder="nije podešeno" />
+            <input className="input" value={form.mgmtIp} onChange={e => set('mgmtIp', e.target.value)} placeholder={t('common.notSet')} />
           </F>
-          <F label="Šema">
+          <F label={t('servers.form.scheme')}>
             <Select className="input" value={form.mgmtScheme} onChange={e => set('mgmtScheme', e.target.value)}>
-              <option value="">Automatski</option>
+              <option value="">{t('common.automatic')}</option>
               <option value="https">HTTPS</option>
               <option value="http">HTTP</option>
             </Select>
           </F>
-          <F label="Port">
+          <F label={t('common.port')}>
             <input className="input" type="number" min={1} max={65535} value={form.mgmtPort}
               onChange={e => set('mgmtPort', e.target.value)} placeholder="443 / 80" />
           </F>
         </div>
         <p className="text-xs text-gray-500">
           {['proxmox', 'esxi'].includes(form.osType)
-            ? 'Web hipervizora je uvek dostupan (API host i port iz desne kolone). '
-            : 'Za Linux/Windows dugme se pojavljuje tek kad upišeš port ili šemu. '}
-          Upravljačka kartica: dugme se pojavljuje kad je upisana IP adresa.
+            ? t('servers.form.webHintHv')
+            : t('servers.form.webHintOs')}
+          {t('servers.form.webHintMgmt')}
         </p>
       </div>
 
@@ -516,9 +495,9 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
         <div className="border border-gray-800 rounded-lg p-3">
           <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
             <input type="checkbox" checked={!!form.patchRequireApproval} onChange={e => set('patchRequireApproval', e.target.checked)} />
-            Patching: primenu ažuriranja odobrava superadmin
+            {t('servers.form.patchApproval')}
           </label>
-          <p className="text-xs text-gray-500 mt-1 ml-6">Proveru može da pokrene svako sa dozvolom za servere; primena čeka odobrenje.</p>
+          <p className="text-xs text-gray-500 mt-1 ml-6">{t('servers.form.patchApprovalHint')}</p>
         </div>
       )}
 
@@ -526,9 +505,9 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
       </div>
 
       <div className="flex justify-end gap-2 pt-2">
-        <button className="btn-secondary" onClick={onClose}>Otkaži</button>
+        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? <Spinner size={14} /> : (isEdit ? 'Sačuvaj izmene' : 'Dodaj server')}
+          {saving ? <Spinner size={14} /> : (isEdit ? t('common.saveChanges') : t('servers.add'))}
         </button>
       </div>
     </div>
@@ -539,6 +518,7 @@ const ServerForm = memo(function ServerForm({ serverRef, tenantId, onSave, onClo
 export default function Servers() {
   const { activeTenant, hasPerm } = useAuthStore();
   const navigate  = useNavigate();
+  const { t } = useTranslation();   // I18N_V1
   const tenantId  = activeTenant?.id;
   const canManage = hasPerm('perm_servers_manage');
   const canTerminal = hasPerm('perm_scripts_run');
@@ -548,7 +528,7 @@ export default function Servers() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading,    setLoading]    = useState(true);
   const [modalOpen,  setModalOpen]  = useState(false);
-  const [modalTitle, setModalTitle] = useState('Dodaj server');
+  const [editName, setEditName] = useState(null);   // I18N_V1: null = dodavanje
   const [delConfirm, setDelConfirm] = useState(null);
   const [restartConfirm, setRestartConfirm] = useState(null);
   const [restarting, setRestarting] = useState(null);
@@ -603,19 +583,19 @@ export default function Servers() {
 
   const openAdd = useCallback(() => {
     editServerRef.current = null;
-    setModalTitle('Dodaj server');
+    setEditName(null);
     setModalOpen(true);
   }, []);
 
   const openAddPrefilled = useCallback((prefill) => {
     editServerRef.current = prefill;
-    setModalTitle('Dodaj server');
+    setEditName(null);
     setModalOpen(true);
   }, []);
 
   const openEdit = useCallback((s) => {
     editServerRef.current = s;
-    setModalTitle(`Uredi: ${s.name}`);
+    setEditName(s.name);
     setModalOpen(true);
   }, []);
 
@@ -650,9 +630,9 @@ export default function Servers() {
     setRestartConfirm(null);
     try {
       await api.post(`/tenants/${tenantId}/servers/${server.id}/restart`);
-      alert(`Restart komanda poslata za "${server.name}" — server ce biti nedostupan par minuta.`);
+      alert(t('servers.restartSent', { name: server.name }));
     } catch (err) {
-      alert(err.response?.data?.detail || 'Restart nije uspeo');
+      alert(err.response?.data?.detail || t('servers.restartFailed'));
     } finally {
       setRestarting(null);
     }
@@ -687,15 +667,15 @@ export default function Servers() {
 
   const handleExport = async () => {
     const cols = [
-      { label: 'Naziv', get: s => s.name },
-      { label: 'IP adresa', get: s => s.ip_address },
-      { label: 'Tip OS', get: s => s.os_type },
-      { label: 'Status', get: s => s.status },
-      { label: 'Okruženje', get: s => s.environment },
-      { label: 'Tagovi', get: s => (s.tags || []).join('; ') },
-      { label: 'Opis', get: s => s.description },
+      { label: t('servers.col.name'), get: s => s.name },
+      { label: t('servers.col.ip'), get: s => s.ip_address },
+      { label: t('servers.col.osType'), get: s => s.os_type },
+      { label: t('servers.col.status'), get: s => s.status },
+      { label: t('servers.col.environment'), get: s => s.environment },
+      { label: t('servers.col.tags'), get: s => (s.tags || []).join('; ') },
+      { label: t('servers.col.description'), get: s => s.description },
     ];
-    await exportToXlsx(`serveri-${activeTenant?.name || 'export'}`, cols, [...filteredHypervisors, ...filteredDockerHosts, ...filteredRegularServers], 'Serveri');
+    await exportToXlsx(`${t('servers.exportFile')}-${activeTenant?.name || 'export'}`, cols, [...filteredHypervisors, ...filteredDockerHosts, ...filteredRegularServers], t('servers.title'));
   };
 
   const columns = getServerColumns({
@@ -707,16 +687,18 @@ export default function Servers() {
   const hypervisorColumns = columns.filter(c => c.key !== 'procs');
   const regularColumns = columns.filter(c => c.key !== 'vms');
 
-  if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
+  if (!tenantId) return <div className="text-gray-500 text-sm p-4">{t('common.selectTenant')}</div>;
   if (loading)   return <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>;
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between sticky top-0 z-10 py-2 page-bar">
         <div>
-          <h1 className="text-lg font-semibold text-gray-100">Serveri</h1>
+          <h1 className="text-lg font-semibold text-gray-100">{t('servers.title')}</h1>
           <p className="text-sm text-gray-500">
-            {(q || statusFilter) ? `${filteredHypervisors.length + filteredRegularServers.length} od ${servers.length}` : `${servers.length}`} servera u {activeTenant?.name}
+            {(q || statusFilter)
+              ? t('servers.filteredIn', { shown: filteredHypervisors.length + filteredDockerHosts.length + filteredRegularServers.length, count: servers.length, tenant: activeTenant?.name })
+              : t('servers.countIn', { count: servers.length, tenant: activeTenant?.name })}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -725,24 +707,24 @@ export default function Servers() {
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
           })}>
-            <option value="">Svi statusi</option>
-            <option value="online">Online</option>
-            <option value="warning">Upozorenje</option>
-            <option value="offline">Offline</option>
+            <option value="">{t('common.allStatuses')}</option>
+            <option value="online">{t('status.online')}</option>
+            <option value="warning">{t('status.warning')}</option>
+            <option value="offline">{t('status.offline')}</option>
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder={t('common.search')}
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           {servers.length > 0 && (
-            <button className="btn-secondary flex-shrink-0 glass" onClick={handleExport} title="Izvezi u CSV">
+            <button className="btn-secondary flex-shrink-0 glass" onClick={handleExport} title={t('common.exportXlsx')}>
               <Download size={16} />
             </button>
           )}
           {canManage && (
             <button className="btn-primary flex-shrink-0 whitespace-nowrap" onClick={openAdd}>
-              <Plus size={16} /> Dodaj server
+              <Plus size={16} /> {t('servers.add')}
             </button>
           )}
         </div>
@@ -750,20 +732,20 @@ export default function Servers() {
 
       {webError && <Alert type="error" message={webError} onClose={() => setWebError('')} />}
       {servers.length === 0 ? (
-        <Empty icon={Server} title="Nema servera"
-          subtitle="Dodaj prvi server u ovaj tenant"
+        <Empty icon={Server} title={t('servers.emptyTitle')}
+          subtitle={t('servers.emptySubtitle')}
           action={canManage && (
             <button className="btn-primary" onClick={openAdd}>
-              <Plus size={14} /> Dodaj server
+              <Plus size={14} /> {t('servers.add')}
             </button>
           )} />
       ) : (filteredHypervisors.length === 0 && filteredDockerHosts.length === 0 && filteredRegularServers.length === 0) ? (
-        <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan server ne odgovara izabranom filteru'} />
+        <Empty icon={Search} title={t('common.noResults')} subtitle={q ? t('servers.noMatchSearch', { q: searchQuery }) : t('servers.noMatchFilter')} />
       ) : (
         <div className="space-y-4">
           {filteredHypervisors.length > 0 && (
             <div>
-              <p className="section-title mb-2">Hipervizori</p>
+              <p className="section-title mb-2">{t('servers.hypervisors')}</p>
               <div className="card p-0 overflow-hidden">
                 <Table resizeKey="servers-hv" columns={hypervisorColumns} rows={filteredHypervisors} />
               </div>
@@ -771,7 +753,7 @@ export default function Servers() {
           )}
           {filteredDockerHosts.length > 0 && (
             <div>
-              <p className="section-title mb-2">Docker hostovi</p>
+              <p className="section-title mb-2">{t('servers.dockerHosts')}</p>
               <div className="card p-0 overflow-hidden">
                 <Table resizeKey="servers-docker" columns={columns} rows={filteredDockerHosts} />
               </div>
@@ -780,7 +762,7 @@ export default function Servers() {
           {filteredRegularServers.length > 0 && (
             <div>
               {(filteredHypervisors.length > 0 || filteredDockerHosts.length > 0) && (
-                <p className="section-title mb-2">Serveri</p>
+                <p className="section-title mb-2">{t('servers.title')}</p>
               )}
               <div className="card p-0 overflow-hidden">
                 <Table resizeKey="servers" columns={regularColumns} rows={filteredRegularServers} />
@@ -790,7 +772,7 @@ export default function Servers() {
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={closeModal} title={modalTitle} size="xl">
+      <Modal open={modalOpen} onClose={closeModal} title={editName ? t('common.editTitle', { name: editName }) : t('servers.add')} size="xl">
         <ServerForm
           serverRef={editServerRef}
           tenantId={tenantId}
@@ -808,8 +790,8 @@ export default function Servers() {
 
       <ConfirmDialog
         open={!!delConfirm}
-        title="Obriši server"
-        message={`Da li si siguran da hoćeš da obrišeš "${delConfirm?.name}"?`}
+        title={t('servers.deleteTitle')}
+        message={t('servers.deleteMsg', { name: delConfirm?.name })}
         danger
         onConfirm={() => handleDelete(delConfirm.id)}
         onCancel={() => setDelConfirm(null)}
@@ -817,8 +799,8 @@ export default function Servers() {
 
       <ConfirmDialog
         open={!!restartConfirm}
-        title="Restartuj server"
-        message={`Da li si siguran da hoćeš da restartuješ "${restartConfirm?.name}"? Ovo će prekinuti sve trenutne konekcije i procese na serveru, i server će biti nedostupan par minuta.`}
+        title={t('servers.restartTitle')}
+        message={t('servers.restartMsg', { name: restartConfirm?.name })}
         danger
         onConfirm={() => handleRestart(restartConfirm)}
         onCancel={() => setRestartConfirm(null)}

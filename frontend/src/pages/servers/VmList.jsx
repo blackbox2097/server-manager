@@ -5,6 +5,7 @@ import { ArrowLeft, RefreshCw, Server, Plus, ChevronDown, ChevronRight, AlertTri
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { Table, Spinner, Empty } from '../../components/ui';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 // "8000->8000/tcp" -> "8000/tcp (8000)" -- port kontejnera, u zagradi port na hostu
 function fmtContainerPort(p) {
@@ -22,18 +23,13 @@ function formatMb(mb) {
   return `${mb} MB`;
 }
 
-const POWER_LABELS = {
-  running: 'Aktivan',
-  stopped: 'Zaustavljen',
-  paused: 'Pauziran',
-  unhealthy: 'Nezdrav',
-  restarting: 'Restartuje se',
-  unknown: 'Nepoznato',
-};
+// I18N_V1: nazivi stanja su u vms.power.*
+const POWER_STATES = ['running', 'stopped', 'paused', 'unhealthy', 'restarting', 'unknown'];
 
 export default function VmList() {
   const { serverId } = useParams();
   const navigate = useNavigate();
+  const { t } = useTranslation();   // I18N_V1
   const [searchParams] = useSearchParams();
   const vmType = searchParams.get('type'); // 'vm' | 'container' | null (sve)
   const { activeTenant, hasPerm } = useAuthStore();
@@ -73,7 +69,7 @@ export default function VmList() {
       await api.put(`/tenants/${tenantId}/servers/${serverId}/docker/stack-monitor`, { stackName: stack, enabled });
       fetchVms();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri čuvanju praćenja stack-a');
+      setError(err.response?.data?.detail || t('vms.monError'));
     }
   };
   const setVmMonitor = async (vm, enabled) => {
@@ -81,7 +77,7 @@ export default function VmList() {
       await api.put(`/tenants/${tenantId}/servers/${serverId}/vms/${vm.id}/monitor`, { enabled });
       fetchVms();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri čuvanju praćenja kontejnera');
+      setError(err.response?.data?.detail || t('vms.monError'));
     }
   };
 
@@ -103,11 +99,11 @@ export default function VmList() {
       const rows = map.get(k);
       const running = rows.filter(v => v.power_state === 'running').length;
       return {
-        key: k, label: k === '__none__' ? 'Bez stack-a' : k, rows, showHeader: true,
+        key: k, label: k === '__none__' ? t('vms.noStack') : k, rows, showHeader: true,
         running, total: rows.length, warn: running < rows.length, monitored: !!stackMon[k],
       };
     });
-  }, [vms, stackMon]);
+  }, [vms, stackMon, t]);
 
   // Docker kontejneri nemaju CPU/RAM/disk -- te kolone se za Docker hostove ne prikazuju.
   const hiddenCols = isDockerHost ? new Set(['cpu', 'ram', 'disk']) : new Set();
@@ -126,7 +122,7 @@ export default function VmList() {
       setVms(data.vms);
       setError('');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri učitavanju liste');
+      setError(err.response?.data?.detail || t('vms.loadError'));
     } finally {
       setLoading(false);
     }
@@ -134,7 +130,7 @@ export default function VmList() {
 
   useEffect(() => { fetchVms(); }, [fetchVms]);
 
-  if (!tenantId) return <div className="text-gray-500 text-sm p-4">Odaberi tenant.</div>;
+  if (!tenantId) return <div className="text-gray-500 text-sm p-4">{t('common.selectTenant')}</div>;
 
   return (
     <div className="space-y-4">
@@ -145,15 +141,15 @@ export default function VmList() {
           </button>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-gray-100 truncate">
-              {vmType === 'container' ? 'Kontejneri' : vmType === 'vm' ? 'Virtuelne mašine' : 'Virtuelne mašine'} {hypervisorName && `— ${hypervisorName}`}
+              {vmType === 'container' ? t('vms.containers') : t('vms.vms')} {hypervisorName && `— ${hypervisorName}`}
             </h1>
             <p className="text-xs text-gray-500">
-              {vms.length} {vmType === 'container' ? 'kontejnera' : vmType === 'vm' ? 'VM' : 'VM/kontejnera'}
-              {isDockerHost && hypervisorIp ? ` · objavljeni portovi dostupni na ${hypervisorIp}` : ''}
+              {vmType === 'container' ? t('vms.countContainers', { count: vms.length }) : vmType === 'vm' ? t('vms.countVms', { count: vms.length }) : t('vms.countAll', { count: vms.length })}
+              {isDockerHost && hypervisorIp ? t('vms.publishedOn', { ip: hypervisorIp }) : ''}
             </p>
           </div>
         </div>
-        <button className="btn-ghost py-1.5 px-2" onClick={fetchVms} title="Osveži" disabled={loading}>
+        <button className="btn-ghost py-1.5 px-2" onClick={fetchVms} title={t('common.refresh')} disabled={loading}>
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
@@ -163,8 +159,8 @@ export default function VmList() {
       ) : error ? (
         <div className="text-red-400 text-sm p-4">{error}</div>
       ) : vms.length === 0 ? (
-        <Empty icon={Server} title={vmType === 'container' ? 'Nema kontejnera' : 'Nema VM-ova'}
-          subtitle="Ovaj hipervizor trenutno nema stavki ovog tipa, ili sinhronizacija još nije prošla (osvežava se svakih 5 min)." />
+        <Empty icon={Server} title={vmType === 'container' ? t('vms.noContainers') : t('vms.noVms')}
+          subtitle={t('vms.emptySubtitle')} />
       ) : (
         <div className="space-y-4">
           {groups.map(g => (
@@ -180,18 +176,16 @@ export default function VmList() {
                   </span>
                   <span className={`flex items-center gap-1.5 text-xs ${g.warn ? 'text-yellow-500' : 'text-gray-500'}`}>
                     {g.warn && <AlertTriangle size={12} />}
-                    {g.running}/{g.total} aktivnih
+                    {t('vms.running', { running: g.running, total: g.total })}
                   </span>
                 </button>
                 {g.key !== '__none__' && (
                   <button type="button" disabled={!canManage}
                     onClick={() => setStackMonitor(g.key, !g.monitored)}
-                    title={g.monitored
-                      ? 'Praćenje stack-a je uključeno (klik isključuje sve kontejnere)'
-                      : 'Praćenje stack-a je isključeno (klik uključuje sve kontejnere)'}
+                    title={g.monitored ? t('vms.stackMonOn') : t('vms.stackMonOff')}
                     className={`flex-shrink-0 flex items-center gap-1.5 px-3 text-xs border-b border-gray-800 hover:bg-gray-900 disabled:cursor-default ${g.monitored ? 'text-green-500' : 'text-gray-500'}`}>
                     {g.monitored ? <Bell size={13} /> : <BellOff size={13} />}
-                    {g.monitored ? 'Praćenje' : 'Ne prati se'}
+                    {g.monitored ? t('vms.monitoring') : t('vms.notMonitored')}
                   </button>
                 )}
                 </div>
@@ -200,7 +194,7 @@ export default function VmList() {
           <Table
             resizeKey="vms"
             columns={[
-              { key: 'name', label: 'Naziv', render: v => (
+              { key: 'name', label: t('vms.col.name'), render: v => (
                 <div>
                   <div className="font-medium text-gray-200 truncate" title={v.name}>{v.name}</div>
                   {!isDockerHost && (
@@ -213,16 +207,16 @@ export default function VmList() {
               ...(isDockerHost ? [{ key: 'image', label: 'Image', sortValue: v => v.guest_os, render: v => (
                 <span className="block truncate text-xs text-gray-400 font-mono" title={v.guest_os || ''}>{v.guest_os || '—'}</span>
               )}] : []),
-              { key: 'power', label: 'Stanje', sortKey: 'power_state', render: v => (
+              { key: 'power', label: t('vms.col.state'), sortKey: 'power_state', render: v => (
                 <span className={
                   v.power_state === 'running' ? 'text-green-500' :
                   v.power_state === 'stopped' ? 'text-gray-500' : 'text-yellow-500'
                 }>
-                  {POWER_LABELS[v.power_state] || v.power_state}
+                  {POWER_STATES.includes(v.power_state) ? t(`vms.power.${v.power_state}`) : v.power_state}
                 </span>
               )},
               { key: 'cpu', label: 'CPU', sortValue: v => v.cpu_cores, render: v => (
-                <span className="text-xs text-gray-400">{v.cpu_cores ?? '—'} jezgara</span>
+                <span className="text-xs text-gray-400">{v.cpu_cores != null ? t('vms.cores', { count: v.cpu_cores }) : '—'}</span>
               )},
               { key: 'ram', label: 'RAM', sortValue: v => v.ram_mb, render: v => (
                 <span className="text-xs text-gray-400">{formatMb(v.ram_mb)}</span>
@@ -234,7 +228,7 @@ export default function VmList() {
                     : (v.disk_gb != null ? `${v.disk_gb} GB` : '—')}
                 </span>
               )},
-              { key: 'ip', label: isDockerHost ? 'Docker IP' : 'IP adresa', sortable: false, render: v => (
+              { key: 'ip', label: isDockerHost ? 'Docker IP' : t('vms.col.ip'), sortable: false, render: v => (
                 <span className="text-xs text-gray-500">{v.ip_address || '—'}</span>
               )},
               ...(isDockerHost ? [{ key: 'ports', label: 'Port (host)', sortable: false, render: v => (
@@ -244,26 +238,26 @@ export default function VmList() {
                     ))}</div>
                   : <span className="text-xs text-gray-600">—</span>
               )}] : []),
-              ...(isDockerHost ? [{ key: 'monitor', label: 'Praćenje', sortable: false, render: v => (
+              ...(isDockerHost ? [{ key: 'monitor', label: t('vms.col.monitor'), sortable: false, render: v => (
                 <button type="button" disabled={!canManage}
                   onClick={() => setVmMonitor(v, !v.monitored)}
                   title={v.monitor_override == null
-                    ? (v.monitored ? 'Nasleđeno od stack-a (klik isključuje samo ovaj kontejner)' : 'Isključeno (klik uključuje samo ovaj kontejner)')
-                    : (v.monitored ? 'Ručno uključeno' : 'Ručno isključeno')}
+                    ? (v.monitored ? t('vms.inherited') : t('vms.offClick'))
+                    : (v.monitored ? t('vms.manualOn') : t('vms.manualOff'))}
                   className={`flex items-center gap-1.5 text-xs disabled:cursor-default ${v.monitored ? 'text-green-500' : 'text-gray-600 hover:text-gray-400'}`}>
                   {v.monitored ? <Bell size={13} /> : <BellOff size={13} />}
-                  {v.monitored ? 'Uključeno' : 'Isključeno'}
+                  {v.monitored ? t('common.on') : t('common.off')}
                 </button>
               )}] : []),
               ...(canManage && !isDockerHost ? [{
                 key: 'actions', label: '', sortable: false, render: v => (
                   v.linked_server_id ? (
-                    <span className="text-xs text-gray-400" title="Povezano u formi servera (Hipervizor VM link)">⤷ {v.linked_server_name || 'Povezan'}</span>
+                    <span className="text-xs text-gray-400" title={t('vms.linkedTitle')}>⤷ {v.linked_server_name || t('vms.linked')}</span>
                   ) : (
                     <button className="btn-ghost text-xs py-1 px-2 flex items-center gap-1 flex-shrink-0"
-                      onClick={() => handleAddAsServer(v)} title="Dodaj kao server">
+                      onClick={() => handleAddAsServer(v)} title={t('vms.addAsServer')}>
                       <Plus size={12} />
-                      Dodaj kao server
+                      {t('vms.addAsServer')}
                     </button>
                   )
                 )

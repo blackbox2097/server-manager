@@ -8,21 +8,22 @@ import useAuthStore from '../../store/authStore';
 import { Spinner, Empty, Table } from '../../components/ui';
 import { getServerColumns } from '../../utils/serverColumns';
 import { getNetworkDeviceColumns } from '../../utils/networkDeviceColumns';
-
-const STATUS_LABELS = { online: 'online', warning: 'upozorenje', offline: 'offline' };
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 export default function StatusOverview() {
   const { type } = useParams(); // 'servers' | 'network-devices'
   const [searchParams] = useSearchParams();
   const status = searchParams.get('status') || 'warning';
   const navigate = useNavigate();
+  const { t } = useTranslation();   // I18N_V1
+  const statusLabel = ['online', 'warning', 'offline'].includes(status) ? t(`status.${status}`) : status;
   const { tenants, setActiveTenant } = useAuthStore();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const isServers = type === 'servers';
   const endpoint = isServers ? '/dashboard/servers-by-status' : '/dashboard/network-devices-by-status';
-  const title = isServers ? 'Serveri' : 'Mrežni uređaji';
+  const title = isServers ? t('nav.servers') : t('nav.networkDevices');
 
   const fetchItems = useCallback(async () => {
     setLoading(true);
@@ -113,18 +114,18 @@ export default function StatusOverview() {
         </button>
         <div>
           <h1 className="text-lg font-semibold text-gray-100">
-            {title} — {STATUS_LABELS[status] || status}
+            {title} — {statusLabel}
           </h1>
           <p className="text-xs text-gray-500">
-            {items.length} {isServers ? 'servera' : 'uređaja'} preko svih tenanta
+            {t(isServers ? 'statusOverview.subtitleServers' : 'statusOverview.subtitleDevices', { count: items.length })}
           </p>
         </div>
       </div>
       {loading ? (
         <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>
       ) : items.length === 0 ? (
-        <Empty icon={isServers ? Server : Router} title="Nema rezultata"
-          subtitle={`Nijedan ${isServers ? 'server' : 'uređaj'} nije u statusu "${STATUS_LABELS[status] || status}"`} />
+        <Empty icon={isServers ? Server : Router} title={t('common.noResults')}
+          subtitle={t(isServers ? 'statusOverview.noneServer' : 'statusOverview.noneDevice', { status: statusLabel })} />
       ) : (
         <div className="space-y-4">
           {groups.map(group => (

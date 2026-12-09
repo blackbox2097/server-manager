@@ -7,6 +7,7 @@
 //   fill: false -> samo linija (npr. upload uz download povrsinu)
 import React, { useId } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts';
+import { dateLocale } from '../../i18n';   // I18N_V1
 
 // boje serija: indigo / cijan / fuksija / zelena / plava (dekorativne -- stanje nose trake i prstenovi)
 export const CHART_COLORS = ['#818cf8', '#22d3ee', '#e879f9', '#34d399', '#60a5fa'];
@@ -30,9 +31,9 @@ function timeFmt(span) {
   const o = span <= 26 * 3600000 ? { hour: '2-digit', minute: '2-digit' }
     : span <= 8 * 86400000 ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
     : { day: '2-digit', month: '2-digit' };
-  return t => new Date(t).toLocaleString('sr-RS', o);
+  return t => new Date(t).toLocaleString(dateLocale(), o);   // I18N_V1
 }
-const tooltipFmt = t => new Date(t).toLocaleString('sr-RS', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const tooltipFmt = t => new Date(t).toLocaleString(dateLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // izbor perioda u gornjem desnom uglu kartice grafikona; options = [[vrednost, 'oznaka'], ...]
 export function RangePicker({ value, options, onChange, busy }) {

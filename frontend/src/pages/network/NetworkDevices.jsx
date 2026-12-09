@@ -9,7 +9,8 @@ import {
   StatusBadge, Modal, ConfirmDialog,
   Alert, Spinner, Empty, formatNetSpeed, exportToXlsx, Select, useClosing, useColumnWidths, ColumnResizer, ExpandPanel, COL_SPACER, withSpacer
 } from '../../components/ui';
-import { getNetworkDeviceColumns, DEVICE_TYPES } from '../../utils/networkDeviceColumns';
+import { getNetworkDeviceColumns, DEVICE_TYPES, deviceTypeLabel } from '../../utils/networkDeviceColumns';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 import { openWebProxy } from '../../utils/openWebProxy';
 
 function F({ label, children }) {
@@ -19,6 +20,7 @@ function F({ label, children }) {
 const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, onSave, onClose }) {
   const device = deviceRef.current;
   const isEdit = !!device?.id;
+  const { t } = useTranslation();   // I18N_V1
 
   const [form, setForm] = useState(() => ({
     name: '', description: '', ipAddress: '', deviceType: 'other', vendor: '', model: '', location: '',
@@ -44,7 +46,7 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const handleSave = async () => {
-    if (!form.name || !form.ipAddress) { setError('Naziv i IP adresa su obavezni'); return; }
+    if (!form.name || !form.ipAddress) { setError(t('network.form.required')); return; }
     setSaving(true); setError('');
     try {
       const payload = {
@@ -59,7 +61,7 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       else        await api.post(`/tenants/${tenantId}/network-devices`, payload);
       onSave();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri čuvanju');
+      setError(err.response?.data?.detail || t('network.form.saveError'));
     } finally {
       setSaving(false);
     }
@@ -72,23 +74,23 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <F label="Naziv"><input className="input" value={form.name} onChange={e => set('name', e.target.value)} /></F>
-        <F label="IP adresa"><input className="input" value={form.ipAddress} onChange={e => set('ipAddress', e.target.value)} /></F>
+        <F label={t('network.form.name')}><input className="input" value={form.name} onChange={e => set('name', e.target.value)} /></F>
+        <F label={t('network.form.ip')}><input className="input" value={form.ipAddress} onChange={e => set('ipAddress', e.target.value)} /></F>
       </div>
-      <F label="Opis"><input className="input" value={form.description} onChange={e => set('description', e.target.value)} /></F>
+      <F label={t('network.form.description')}><input className="input" value={form.description} onChange={e => set('description', e.target.value)} /></F>
       <div className="grid grid-cols-2 gap-3">
-        <F label="Tip uređaja">
+        <F label={t('network.form.deviceType')}>
           <Select className="input" value={form.deviceType} onChange={e => set('deviceType', e.target.value)}>
-            {DEVICE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+            {DEVICE_TYPES.map(dt => <option key={dt.value} value={dt.value}>{deviceTypeLabel(dt.value)}</option>)}
           </Select>
         </F>
-        <F label="Proizvođač (opciono)"><input className="input" value={form.vendor} onChange={e => set('vendor', e.target.value)} placeholder="MikroTik, Cisco, Aruba..." /></F>
+        <F label={t('network.form.vendor')}><input className="input" value={form.vendor} onChange={e => set('vendor', e.target.value)} placeholder="MikroTik, Cisco, Aruba..." /></F>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <F label="Model (opciono)"><input className="input" value={form.model} onChange={e => set('model', e.target.value)} placeholder="RB4011, Catalyst 2960..." /></F>
-        <F label="Lokacija (opciono)">
+        <F label={t('network.form.model')}><input className="input" value={form.model} onChange={e => set('model', e.target.value)} placeholder="RB4011, Catalyst 2960..." /></F>
+        <F label={t('network.form.location')}>
           <input className="input" list="location-suggestions" value={form.location}
-            onChange={e => set('location', e.target.value)} placeholder="npr. Zemun, Banovci..." />
+            onChange={e => set('location', e.target.value)} placeholder={t('network.form.locationPh')} />
           <datalist id="location-suggestions">
             {locations.map(loc => <option key={loc} value={loc} />)}
           </datalist>
@@ -96,14 +98,14 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       </div>
       {/* WEBPROXY_V1: web interfejs kroz Server Manager */}
       <div className="grid grid-cols-2 gap-3">
-        <F label="Web interfejs">
+        <F label={t('network.form.web')}>
           <Select className="input" value={form.webScheme} onChange={e => set('webScheme', e.target.value)}>
-            <option value="">Automatski (HTTPS pa HTTP)</option>
+            <option value="">{t('network.form.webAuto')}</option>
             <option value="https">HTTPS</option>
             <option value="http">HTTP</option>
           </Select>
         </F>
-        <F label="Web port (opciono)">
+        <F label={t('network.form.webPort')}>
           <input className="input" type="number" min={1} max={65535} value={form.webPort}
             onChange={e => set('webPort', e.target.value)}
             placeholder={form.webScheme === 'http' ? '80' : form.webScheme === 'https' ? '443' : '443 / 80'} />
@@ -113,10 +115,10 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       </div>
       <div className="space-y-4">
       <div className="border border-gray-800 rounded-lg p-3 space-y-3">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">SNMP konfiguracija</p>
+        <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('network.form.snmp')}</p>
         <div className="grid grid-cols-2 gap-3">
-          <F label="Port"><input className="input" type="number" value={form.snmpPort} onChange={e => set('snmpPort', parseInt(e.target.value) || 161)} /></F>
-          <F label="Verzija">
+          <F label={t('common.port')}><input className="input" type="number" value={form.snmpPort} onChange={e => set('snmpPort', parseInt(e.target.value) || 161)} /></F>
+          <F label={t('network.form.version')}>
             <Select className="input" value={form.snmpVersion} onChange={e => set('snmpVersion', e.target.value)}>
               <option value="v2c">v2c</option>
               <option value="v3">v3</option>
@@ -126,13 +128,13 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
         {form.snmpVersion === 'v2c' && (
           <F label="Community string">
             <input className="input" type="password" value={form.community} onChange={e => set('community', e.target.value)}
-              placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : 'public'} />
+              placeholder={isEdit ? t('common.keepPasswordF') : 'public'} />
           </F>
         )}
         {form.snmpVersion === 'v3' && (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <F label="Korisnik"><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
+              <F label={t('common.user')}><input className="input" value={form.v3Username} onChange={e => set('v3Username', e.target.value)} /></F>
               <F label="Security level">
                 <Select className="input" value={form.v3SecurityLevel} onChange={e => set('v3SecurityLevel', e.target.value)}>
                   <option value="noAuthNoPriv">noAuthNoPriv</option>
@@ -143,35 +145,35 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
             </div>
             {form.v3SecurityLevel !== 'noAuthNoPriv' && (
               <div className="grid grid-cols-2 gap-3">
-                <F label="Auth protokol">
+                <F label={t('network.form.authProtocol')}>
                   <Select className="input" value={form.v3AuthProtocol} onChange={e => set('v3AuthProtocol', e.target.value)}>
                     <option value="SHA">SHA</option><option value="MD5">MD5</option>
                     <option value="SHA256">SHA256</option><option value="SHA384">SHA384</option><option value="SHA512">SHA512</option>
                   </Select>
                 </F>
-                <F label="Auth lozinka">
+                <F label={t('network.form.authPassword')}>
                   <input className="input" type="password" value={form.v3AuthPassword} onChange={e => set('v3AuthPassword', e.target.value)}
-                    placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                    placeholder={isEdit ? t('common.keepPasswordF') : ''} />
                 </F>
               </div>
             )}
             {form.v3SecurityLevel === 'authPriv' && (
               <div className="grid grid-cols-2 gap-3">
-                <F label="Priv protokol">
+                <F label={t('network.form.privProtocol')}>
                   <Select className="input" value={form.v3PrivProtocol} onChange={e => set('v3PrivProtocol', e.target.value)}>
                     <option value="AES">AES128</option><option value="AES192">AES192</option>
                     <option value="AES256">AES256</option><option value="DES">DES</option><option value="3DES">3DES</option>
                   </Select>
                 </F>
-                <F label="Priv lozinka">
+                <F label={t('network.form.privPassword')}>
                   <input className="input" type="password" value={form.v3PrivPassword} onChange={e => set('v3PrivPassword', e.target.value)}
-                    placeholder={isEdit ? '(ostavi prazno da zadržiš staru)' : ''} />
+                    placeholder={isEdit ? t('common.keepPasswordF') : ''} />
                 </F>
               </div>
             )}
           </>
         )}
-        <F label="Interval osvežavanja (sekunde)">
+        <F label={t('network.form.pollInterval')}>
           <input className="input" type="number" min={10} value={form.pollIntervalSec}
             onChange={e => set('pollIntervalSec', parseInt(e.target.value) || 60)} />
         </F>
@@ -180,16 +182,16 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       <div>
         <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
           <input type="checkbox" checked={form.emailAlerts} onChange={e => set('emailAlerts', e.target.checked)} />
-          Mejl za upozorenja (greške na portovima)
+          {t('network.form.emailAlerts')}
         </label>
         <p className="text-xs text-gray-500 mt-1 ml-6">
-          Upozorenja se u aplikaciji prikazuju uvek. Mejl za offline i oporavak ide po podešavanjima tenanta.
+          {t('network.form.emailAlertsHint')}
         </p>
       </div>
 
       <button type="button" className="text-xs text-blue-400 hover:underline"
         onClick={() => setShowAdvanced(v => !v)}>
-        {showAdvanced ? 'Sakrij' : 'Prikaži'} napredna retention podešavanja
+        {showAdvanced ? t('network.form.hideAdvanced') : t('network.form.showAdvanced')}
       </button>
       {showAdvanced && (
         <div className="grid grid-cols-3 gap-3 border border-gray-800 rounded-lg p-3">
@@ -197,7 +199,7 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
             onChange={e => set('rawRetentionHours', parseInt(e.target.value) || 72)} /></F>
           <F label="Rollup bucket (min)"><input className="input" type="number" value={form.rollupBucketMinutes}
             onChange={e => set('rollupBucketMinutes', parseInt(e.target.value) || 60)} /></F>
-          <F label="Rollup retention (dana)"><input className="input" type="number" value={form.rollupRetentionDays}
+          <F label={t('network.form.rollupDays')}><input className="input" type="number" value={form.rollupRetentionDays}
             onChange={e => set('rollupRetentionDays', parseInt(e.target.value) || 90)} /></F>
         </div>
       )}
@@ -206,9 +208,9 @@ const DeviceForm = memo(function DeviceForm({ deviceRef, tenantId, locations, on
       </div>
 
       <div className="flex justify-end gap-2 pt-2">
-        <button className="btn btn-secondary" onClick={onClose}>Otkaži</button>
+        <button className="btn btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
         <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? <Spinner size={14} /> : (isEdit ? 'Sačuvaj izmene' : 'Dodaj uređaj')}
+          {saving ? <Spinner size={14} /> : (isEdit ? t('common.saveChanges') : t('network.add'))}
         </button>
       </div>
     </div>
@@ -225,15 +227,16 @@ function formatLinkSpeed(bps) {
 }
 
 function InterfaceRow({ iface }) {
+  const { t } = useTranslation();   // I18N_V1
   const linkSpeed = iface.oper_status === 'up' ? formatLinkSpeed(iface.if_speed_bps) : null;
   return (
     <div className={`flex items-center justify-between py-2 px-3 border-b border-gray-800/30 last:border-b-0 ${
       iface.warning === 'errors' ? 'bg-red-950/30' : iface.warning === 'discards' ? 'bg-yellow-950/30' : ''}`}>
       <div>
-        <div className="text-sm font-medium">{iface.if_name} <span className="text-gray-500 text-xs">#{iface.if_index}</span>{linkSpeed && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 align-middle" title="Brzina linka">{linkSpeed}</span>}
+        <div className="text-sm font-medium">{iface.if_name} <span className="text-gray-500 text-xs">#{iface.if_index}</span>{linkSpeed && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 align-middle" title={t('network.iface.linkSpeed')}>{linkSpeed}</span>}
           {/* NW_WARN_V1: upozorenje porta (greske u 2 od 3 walka / discardi >= 100/min u 15 min) */}
-          {iface.warning === 'errors' && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-red-900/60 text-red-300 align-middle" title="Greške u bar 2 od poslednja 3 merenja (15 min)">greške</span>}
-          {iface.warning === 'discards' && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-yellow-900/60 text-yellow-300 align-middle" title="Prosečno ≥ 100 odbačenih paketa/min u poslednjih 15 min">discards</span>}
+          {iface.warning === 'errors' && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-red-900/60 text-red-300 align-middle" title={t('network.iface.errorsTitle')}>{t('network.iface.errors')}</span>}
+          {iface.warning === 'discards' && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-yellow-900/60 text-yellow-300 align-middle" title={t('network.iface.discardsTitle')}>{t('network.iface.discards')}</span>}
         </div>
         {iface.if_alias && <div className="text-xs text-gray-500">{iface.if_alias}</div>}
         {iface.mac_address && <div className="text-xs text-gray-600">{iface.mac_address}</div>}
@@ -258,11 +261,11 @@ function InterfaceRow({ iface }) {
           const wn = Number(iface.win_n) || 0, wd = Number(iface.win_disc_per_min) || 0;
           return (
             <div className="text-[11px] flex gap-3 justify-end">
-              <span title="Greške (in/out) u poslednjem pollu; 15 min: ukupno grešaka u poslednja 3 merenja (u koliko merenja ih je bilo)">
+              <span title={t('network.iface.errTitle')}>
                 <span className={ie + oe > 0 ? 'text-red-400' : 'text-gray-600'}>err {ie}/{oe}</span>
                 {we > 0 && <span className="text-red-400/80"> · 15 min: {we} ({wp}/{wn})</span>}
               </span>
-              <span title="Odbačeni paketi (in/out) u poslednjem pollu; 15 min: prosek po minutu">
+              <span title={t('network.iface.discTitle')}>
                 <span className={id + od > 0 ? 'text-yellow-500' : 'text-gray-600'}>disc {id}/{od}</span>
                 {wd > 0 && <span className="text-yellow-500/80"> · 15 min: {wd}/min</span>}
               </span>
@@ -284,6 +287,7 @@ const NET_COL_WIDTHS = {
 
 // EXPAND_V3: detalji otvorenog reda -- memo, da ga ne crta ponovo svaka promena liste
 const DeviceDetails = memo(function DeviceDetails({ sysDescr, loading, ifaces }) {
+  const { t } = useTranslation();   // I18N_V1
   return (
     <>
       {sysDescr && (
@@ -294,7 +298,7 @@ const DeviceDetails = memo(function DeviceDetails({ sysDescr, loading, ifaces })
       {loading ? (
         <div className="py-3"><Spinner size={14} /></div>
       ) : !ifaces?.length ? (
-        <div className="text-xs text-gray-500 py-2">Nema interfejsa — uređaj još nije uspešno poll-ovan</div>
+        <div className="text-xs text-gray-500 py-2">{t('network.noInterfaces')}</div>
       ) : (
         <div className="rounded-lg border border-gray-800 divide-y divide-gray-800/30 overflow-hidden">
           {ifaces.map(i => <InterfaceRow key={i.id} iface={i} />)}
@@ -308,13 +312,14 @@ export default function NetworkDevices() {
   const { activeTenant, hasPerm } = useAuthStore();
   const tenantId  = activeTenant?.id;
   const canManage = hasPerm('perm_network_manage');
+  const { t } = useTranslation();   // I18N_V1
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [devices, setDevices] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalTitle, setModalTitle] = useState('Dodaj uređaj');
+  const [editName, setEditName] = useState(null);   // I18N_V1: null = dodavanje
   const [delConfirm, setDelConfirm] = useState(null);
   const [testing, setTesting] = useState(null);
   const [testResult, setTestResult] = useState({});
@@ -368,8 +373,8 @@ export default function NetworkDevices() {
     }
   };
 
-  const openAdd = () => { editDeviceRef.current = null; setModalTitle('Dodaj uređaj'); setModalOpen(true); };
-  const openEdit = (d) => { editDeviceRef.current = d; setModalTitle(`Izmeni — ${d.name}`); setModalOpen(true); };
+  const openAdd = () => { editDeviceRef.current = null; setEditName(null); setModalOpen(true); };
+  const openEdit = (d) => { editDeviceRef.current = d; setEditName(d.name); setModalOpen(true); };
   const handleSaved = () => { setModalOpen(false); fetchDevices(); };
 
   const handleDelete = async () => {
@@ -442,24 +447,24 @@ export default function NetworkDevices() {
     }
     const locKeys = Object.keys(groups).filter(k => k !== '__none__').sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
     const ordered = locKeys.map(k => [k, groups[k]]);
-    if (groups.__none__) ordered.push(['Bez lokacije', groups.__none__]);
+    if (groups.__none__) ordered.push([t('network.noLocation'), groups.__none__]);
     for (const [, list] of ordered) list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     return ordered;
-  }, [filteredDevices]);
+  }, [filteredDevices, t]);
 
   const handleExport = async () => {
     const cols = [
-      { label: 'Naziv', get: d => d.name },
-      { label: 'IP adresa', get: d => d.ip_address },
-      { label: 'Tip', get: d => DEVICE_TYPES.find(t => t.value === d.device_type)?.label || d.device_type },
-      { label: 'Uređaj (proizvođač)', get: d => d.vendor },
-      { label: 'Model', get: d => d.model },
-      { label: 'Lokacija', get: d => d.location },
-      { label: 'Status', get: d => d.status },
-      { label: 'Broj interfejsa', get: d => d.interface_count },
-      { label: 'Interval osvežavanja (s)', get: d => d.poll_interval_sec },
+      { label: t('network.col.name'), get: d => d.name },
+      { label: t('network.col.ip'), get: d => d.ip_address },
+      { label: t('network.col.type'), get: d => deviceTypeLabel(d.device_type) },
+      { label: t('network.col.vendorExport'), get: d => d.vendor },
+      { label: t('network.col.model'), get: d => d.model },
+      { label: t('network.col.location'), get: d => d.location },
+      { label: t('network.col.status'), get: d => d.status },
+      { label: t('network.col.interfaceCount'), get: d => d.interface_count },
+      { label: t('network.col.intervalExport'), get: d => d.poll_interval_sec },
     ];
-    await exportToXlsx(`mrezni-uredjaji-${activeTenant?.name || 'export'}`, cols, filteredDevices, 'Mrežni uređaji');
+    await exportToXlsx(`${t('network.exportFile')}-${activeTenant?.name || 'export'}`, cols, filteredDevices, t('network.title'));
   };
 
   // COLRESIZE_V1: sirine kolona (ponovo se meri kad se promeni sadrzaj liste ili otvori/zatvori red)
@@ -479,36 +484,36 @@ export default function NetworkDevices() {
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center sticky top-0 z-10 py-2 page-bar">
-        <h1 className="text-xl font-semibold">Mrežni uređaji</h1>
+        <h1 className="text-xl font-semibold">{t('network.title')}</h1>
         <div className="flex items-center gap-2">
           <Select className="input py-1.5 text-sm w-32 flex-shrink-0 glass" value={statusFilter} onChange={e => setSearchParams(prev => {
             const next = new URLSearchParams(prev);
             if (e.target.value) next.set('status', e.target.value); else next.delete('status');
             return next;
           })}>
-            <option value="">Svi statusi</option>
-            <option value="online">Online</option>
-            <option value="warning">Upozorenje</option>
-            <option value="offline">Offline</option>
+            <option value="">{t('common.allStatuses')}</option>
+            <option value="online">{t('status.online')}</option>
+            <option value="warning">{t('status.warning')}</option>
+            <option value="offline">{t('status.offline')}</option>
           </Select>
           <div className="relative">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder="Pretraga..."
+            <input className="input pl-8 py-1.5 text-sm w-48 glass" placeholder={t('common.search')}
               value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
           </div>
           {devices.length > 0 && (
-            <button className="btn btn-secondary flex-shrink-0 glass" onClick={handleExport} title="Izvezi u CSV">
+            <button className="btn btn-secondary flex-shrink-0 glass" onClick={handleExport} title={t('common.exportXlsx')}>
               <Download size={16} />
             </button>
           )}
           {colw.customized && (
-            <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title="Vrati podrazumevane širine kolona">
+            <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title={t('ui.resetColumns')}>
               <Columns3 size={16} />
             </button>
           )}
           {canManage && (
             <button className="btn btn-primary flex-shrink-0 whitespace-nowrap" onClick={openAdd}>
-              <Plus size={16} /> Dodaj uređaj
+              <Plus size={16} /> {t('network.add')}
             </button>
           )}
         </div>
@@ -516,11 +521,11 @@ export default function NetworkDevices() {
 
       {webError && <Alert type="error" message={webError} onClose={() => setWebError('')} />}
       {devices.length === 0 ? (
-        <Empty icon={Router} title="Nema mrežnih uređaja"
-          subtitle="Dodaj ruter, svič ili AP za SNMP monitoring"
-          action={canManage && <button className="btn btn-primary" onClick={openAdd}><Plus size={16} /> Dodaj uređaj</button>} />
+        <Empty icon={Router} title={t('network.emptyTitle')}
+          subtitle={t('network.emptySubtitle')}
+          action={canManage && <button className="btn btn-primary" onClick={openAdd}><Plus size={16} /> {t('network.add')}</button>} />
       ) : filteredDevices.length === 0 ? (
-        <Empty icon={Search} title="Nema rezultata" subtitle={q ? `Ništa ne odgovara pretrazi "${searchQuery}"` : 'Nijedan uređaj ne odgovara izabranom filteru'} />
+        <Empty icon={Search} title={t('common.noResults')} subtitle={q ? t('servers.noMatchSearch', { q: searchQuery }) : t('network.noMatchFilter')} />
       ) : (
         <div className="space-y-5" ref={colw.rootRef}>   {/* NET_GROUPS_V1: svaka lokacija u svojoj kartici, kao Serveri */}
           {groupedDevices.map(([locName, list]) => {
@@ -531,8 +536,8 @@ export default function NetworkDevices() {
                 <div className="section-title flex items-center gap-2 mb-2">
                   <span>{locName}</span>
                   <span className="chip">{list.length}</span>
-                  {off > 0 && <span className="chip chip-red">{off} offline</span>}
-                  {warn > 0 && <span className="chip chip-yellow">{warn} upoz.</span>}
+                  {off > 0 && <span className="chip chip-red">{t('network.offlineChip', { count: off })}</span>}
+                  {warn > 0 && <span className="chip chip-yellow">{t('network.warnChip', { count: warn })}</span>}
                 </div>
                 <div className="card p-0 overflow-hidden"><div className="overflow-x-auto">
                   <table className="w-full text-sm table-fixed" style={{ minWidth: colw.tableMinWidth }}>
@@ -586,12 +591,12 @@ export default function NetworkDevices() {
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={modalTitle} size="xl">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editName ? t('network.editTitle', { name: editName }) : t('network.add')} size="xl">
         <DeviceForm deviceRef={editDeviceRef} tenantId={tenantId} locations={knownLocations} onSave={handleSaved} onClose={() => setModalOpen(false)} />
       </Modal>
 
-      <ConfirmDialog open={!!delConfirm} title="Obriši uređaj"
-        message={`Da li si siguran da želiš da obrišeš "${delConfirm?.name}"?`}
+      <ConfirmDialog open={!!delConfirm} title={t('network.deleteTitle')}
+        message={t('network.deleteMsg', { name: delConfirm?.name })}
         onConfirm={handleDelete} onCancel={() => setDelConfirm(null)} danger />
     </div>
   );

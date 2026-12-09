@@ -8,10 +8,12 @@ import 'xterm/css/xterm.css';
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { Spinner } from '../../components/ui';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 export default function TerminalPage() {
   const { serverId } = useParams();
   const navigate      = useNavigate();
+  const { t } = useTranslation();   // I18N_V1
   const { accessToken, activeTenant } = useAuthStore();
 
   const containerRef = useRef(null);
@@ -78,7 +80,7 @@ export default function TerminalPage() {
 
     ws.onclose = (e) => {
       setStatus('closed');
-      if (e.reason) term.write(`\r\n\x1b[33m[Konekcija zatvorena: ${e.reason}]\x1b[0m\r\n`);
+      if (e.reason) term.write(`\r\n\x1b[33m[${t('terminal.closedReason', { reason: e.reason })}]\x1b[0m\r\n`);
     };
     ws.onerror = () => setStatus('error');
 
@@ -136,16 +138,13 @@ export default function TerminalPage() {
                 status === 'connecting' ? 'w-2 h-2 rounded-full bg-yellow-500 animate-pulse flex-shrink-0' :
                 'w-2 h-2 rounded-full bg-red-500 flex-shrink-0'
               } />
-              {status === 'connected'  && 'Povezano'}
-              {status === 'connecting' && 'Povezivanje...'}
-              {status === 'closed'     && 'Konekcija zatvorena'}
-              {status === 'error'      && 'Greška konekcije'}
+              {t(`terminal.${status}`)}
             </p>
           </div>
         </div>
         {(status === 'closed' || status === 'error') && (
           <button className="btn-secondary flex-shrink-0" onClick={reconnect}>
-            <RotateCcw size={14} /> Poveži ponovo
+            <RotateCcw size={14} /> {t('terminal.reconnect')}
           </button>
         )}
       </div>
