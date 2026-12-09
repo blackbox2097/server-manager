@@ -247,7 +247,7 @@ function detailsExpanded(log) {
     const servers = (d.serverNames || []).join(', ');
     return (
       <div className="text-xs text-gray-400 bg-gray-900 rounded-lg p-3 space-y-1">
-        {d.scriptName && <div>{t('logs.d.script')}: <span className="text-gray-300">{d.scriptName}</span></div>}
+        {d.scriptName && <div>{t('logs.d.script')}: <span className="text-gray-300">{msgT(d.scriptName)}</span></div>}
         {servers && <div>{t('logs.d.server', { count: d.serverNames?.length || 1 })}: {servers}</div>}
         {(d.successCount != null || d.errorCount != null) && (
           <div>

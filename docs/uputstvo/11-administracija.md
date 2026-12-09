@@ -43,7 +43,8 @@ je zajedničko za sve tenante.
 - **SMTP host**, **Port**, **Korisničko ime** i lozinka (prazno pri izmeni = ostaje stara).
 - **Šalje sa (email)** i **Šalje kao (naziv)** — adresa i ime pošiljaoca.
 - **Koristi TLS** (preporučeno, port 587).
-- **Test slanje** — upiši svoju adresu i pošalji test mejl, da proveriš podešavanje.
+- **Test slanje** — upiši svoju adresu i pošalji test mejl, da proveriš podešavanje. Test mejl je
+  na jeziku tvog interfejsa.
 
 ## Logovi (svi tenanti)
 
@@ -76,7 +77,7 @@ Oznake u listi:
 5. Upiši `RESTORE` i potvrdi.
 
 Restore **briše sve trenutne podatke**. Dok traje, aplikacija je zaključana za sve korisnike i
-prikazuje napredak. Ako restore ne uspe, automatski se vraća stanje od pre restore-a.
+prikazuje napredak (na jeziku interfejsa svakog korisnika). Ako restore ne uspe, automatski se vraća stanje od pre restore-a.
 
 Restore radi i na novoj instalaciji (npr. prelazak na drugi server): instaliraj aplikaciju, prijavi
 se kao superadmin i vrati backup.
@@ -91,3 +92,5 @@ Infrastruktura → **Modeli uređaja** (samo superadmin):
 
 Modeli se dodaju kao definicije u kodu aplikacije (`backend/app/device_models/`). Kada uređaj nema
 odgovarajući model, javi to administratoru aplikacije, uz model uređaja i sliku prednje ploče.
+Nazivi modela u biblioteci su onakvi kako su upisani u definicijama (neki pasivni modeli imaju
+srpske nazive).

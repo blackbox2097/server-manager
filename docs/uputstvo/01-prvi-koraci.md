@@ -11,6 +11,18 @@ Aplikacija se otvara u browseru na adresi servera na kome je instalirana (npr.
 - Posle instalacije postoji samo nalog `superadmin` sa lozinkom `ChangeMe123!`. Lozinku treba
   promeniti odmah.
 
+## Jezik
+
+Interfejs je na **engleskom** (podrazumevano) i **srpskom**. Jezik se bira u korisničkom meniju
+(EN / SR) ili na stranici za prijavu. Pamti se po korisniku, pa važi na svakom računaru. Superadmin
+može da podesi i jezik operatera (Admin → Operateri).
+
+- Format datuma i vremena je isti na oba jezika (`9. 12. 2026. 14:05`); po jeziku se menjaju samo
+  nazivi dana i meseci.
+- Poruke o greškama, razlozi upozorenja (npr. „CPU 95% (prag 90%)“) i dijagnoze patchinga
+  prikazuju se na jeziku korisnika, i za starije zapise.
+- Mejlovi se šalju na jeziku izabranom za svakog primaoca (poglavlje „Alarmi, mejlovi i logovi“).
+
 ## Tenanti
 
 Tenant je jedan klijent ili jedna celina (firma, lokacija). Serveri, mrežni uređaji, UPS-ovi, NAS-ovi,

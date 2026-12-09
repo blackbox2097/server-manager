@@ -5,6 +5,7 @@ import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n from '../../i18n';
+import msgT from '../../utils/msgText';   // I18N_V1
 
 // I18N_V1: nazivi su u automation.trigger.*
 const TRIGGER_TYPES = ['offline', 'recovery', 'cpu_high', 'ram_high', 'disk_high', 'exec_failed', 'scheduled_exec_failed'];
@@ -332,7 +333,7 @@ export default function Automation() {
                   </div>
                 )},
                 { key: 'script', label: t('automation.col.script'), render: h => (
-                  <span className="text-xs text-gray-400">{h.script_name}</span>
+                  <span className="text-xs text-gray-400">{msgT(h.script_name)}</span>
                 )},
                 { key: 'status', label: t('automation.col.status'), render: h => (
                   <span className={

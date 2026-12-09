@@ -30,7 +30,11 @@ napraviti git tag `vX.Y.Z`.
   napomene po serveru u istoriji zakazanog patchinga prikazuju se na jeziku korisnika.
 - Mejlovi (sažetak promena statusa, izveštaj o izvršavanju, zakazani patching, test SMTP-a) šalju
   se na jeziku primaoca; jezik se bira za svaku adresu na strani Alarmi. Postojeći primaoci
-  dobijaju srpski, novi podrazumevano engleski. U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
+  dobijaju srpski, novi podrazumevano engleski.
+- Ekran tokom vraćanja backup-a: koraci i poruke o grešci restore skripte na jeziku korisnika.
+- Nazivi izvršavanja koje pokreće automatizacija („[Automatizacija] …“) na jeziku korisnika i u
+  mejlu; stranica „Web interfejs nije dostupan“ (web proxy) na oba jezika.
+- Korisničko uputstvo na engleskom (`docs/uputstvo/en/`); u srpskom uputstvu dodat deo o jeziku. U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
   otkazivanje skripte, automatski SSH ključ, blokirana prijava).
 - Ispravka: uključivanje/isključivanje pravila automatizacije brisalo je izabrani server na kome
   se skripta izvršava (pravilo se vraćalo na „server događaja“).

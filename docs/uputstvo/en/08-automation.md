@@ -1,0 +1,60 @@
+# 8. Automation
+
+The **Operations → Automation** page contains rules that run a script by themselves when something
+happens on a server. Examples: when the disk goes over 90 %, run a cleanup; when a server recovers,
+run a service check.
+
+Creating and editing rules requires the “Managing scripts” permission.
+
+## Rule
+
+Automation → **New rule**:
+- **Rule name**.
+- **Event on server** — one server or **All servers** of the tenant.
+- **Trigger** — the event that triggers the rule (see the table).
+- **Threshold (%)** — for CPU, RAM and disk (90 by default).
+- **Script** from the library.
+- **Run the script on** — the server the script runs on:
+  - **the server where the event happened** (default), e.g. a disk cleanup on the server whose disk
+    is full
+  - **a selected server**, e.g. when a server goes offline, a script on another server checks the
+    network, sends a notification to another system or starts a backup service
+- **Cooldown (minutes)** — the shortest time between two runs of the same rule on the same server
+  (15 by default).
+
+| Trigger | When it fires |
+|---|---|
+| Server went offline | A confirmed change of the server to offline |
+| Server recovered | The server came back from warning or offline |
+| CPU high / RAM high / Disk high | The measured value is at or above the threshold |
+| Ad-hoc execution failed | A manually started script failed on the server |
+| Scheduled execution failed | A scheduled script failed on the server |
+
+For the trigger **“Server went offline”**, choose another server in the field “Run the script on”:
+the server that went down is usually not reachable for a script either.
+
+When another server is chosen, the execution name in the history and logs also contains the server
+where the event happened, e.g. “[Automation] Network check (event: web-01)”.
+
+If the server the rule runs on or the server whose event is watched is deleted, the rule is deleted
+together with it.
+
+## Behaviour rules
+
+- Rules for CPU, RAM and disk are checked at every measurement, regardless of the server status.
+  While the value is above the threshold, the rule repeats at most once per cooldown.
+- The cooldown is counted per server where the event happened: a rule for “All servers” can fire for
+  several servers in a row, even when the script runs on the same selected server.
+- An execution started by automation cannot trigger another rule (no loops).
+- During patching of a server, the rules for that server are not triggered: neither “offline” and
+  “recovered” (restart after the update), nor CPU, RAM and disk (higher usage during an update is
+  expected).
+- A rule can be temporarily **turned off** and **turned on** again without deleting it.
+
+## History
+
+In the rule list, the columns **Event on** and **Runs on** show which server is watched and where
+the script runs.
+
+The **History** tab shows executions started by rules: rule, script, time and outcome. These
+executions are also shown in the Logs, with the label “[Automation]” in the script name.

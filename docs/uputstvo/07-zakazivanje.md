@@ -92,5 +92,5 @@ narednih 30 minuta, primena ažuriranja i restart čekaju da ona prođe.
 
 ## Mejlovi
 
-Mejlovi rasporeda idu primaocima sa stranice **Alarmi** i samo ako su email alarmi tenanta
-uključeni (glavni prekidač).
+Mejlovi rasporeda idu primaocima sa stranice **Alarmi**, svakom na jeziku izabranom za tog
+primaoca, i samo ako su email alarmi tenanta uključeni (glavni prekidač).

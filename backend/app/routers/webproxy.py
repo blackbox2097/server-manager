@@ -16,9 +16,11 @@ router = APIRouter(prefix="/api/webproxy", tags=["webproxy"], include_in_schema=
 
 _DENIED = """<!doctype html><html><head><meta charset="utf-8"><title>Server Manager</title></head>
 <body style="font-family:sans-serif;background:#111;color:#ddd;padding:40px">
-<h2>Web interfejs nije dostupan</h2>
-<p>Sesija je istekla ili je otvorena sa druge adrese. Otvori web interfejs ponovo iz Server Managera.</p>
-</body></html>"""
+<h2>Web interface not available</h2>
+<p>The session has expired or was opened from another address. Open the web interface again from Server Manager.</p>
+<h3 style="margin-top:32px;color:#999">Web interfejs nije dostupan</h3>
+<p style="color:#999">Sesija je istekla ili je otvorena sa druge adrese. Otvori web interfejs ponovo iz Server Managera.</p>
+</body></html>"""   # I18N_V1: stranica je van aplikacije (jezik korisnika nije poznat) -> oba jezika
 
 
 def _ctx(req: Request) -> tuple[int, str]:

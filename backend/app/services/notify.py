@@ -683,10 +683,11 @@ async def send_execution_email(exec_row, recipients: list[str], lang: str = "sr"
         for r in results
     )
 
-    subject = mt(lang, "exec.subject", s=exec_row['script_name'], ok=exec_row['success_count'], err=exec_row['error_count'])
+    sname = translate_text(exec_row['script_name'], lang)   # npr. "[Automatizacija] …"
+    subject = mt(lang, "exec.subject", s=sname, ok=exec_row['success_count'], err=exec_row['error_count'])
     body = f"""
     <div style="font-family: -apple-system, sans-serif; max-width: 600px;">
-      <h2 style="color:{status_color};">{mt(lang, "exec.title", s=exec_row['script_name'])}</h2>
+      <h2 style="color:{status_color};">{mt(lang, "exec.title", s=sname)}</h2>
       <p><strong>Status:</strong> {exec_row['status']} | <strong>{mt(lang, "exec.ok")}:</strong> {exec_row['success_count']} |
          <strong>{mt(lang, "exec.errors")}:</strong> {exec_row['error_count']} | <strong>{mt(lang, "exec.total")}:</strong> {exec_row['server_count']}</p>
       <table style="border-collapse:collapse; width:100%; font-size:13px; margin-top:12px;">

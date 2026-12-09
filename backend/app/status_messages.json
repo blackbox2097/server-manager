@@ -376,6 +376,90 @@
   "trajanje nepoznato": [
    null,
    "duration unknown"
+  ],
+  "Pripremam restore": [
+   null,
+   "Preparing the restore"
+  ],
+  "Zaustavljam aplikaciju": [
+   null,
+   "Stopping the application"
+  ],
+  "Pripremam backup fajl": [
+   null,
+   "Preparing the backup file"
+  ],
+  "Postavljam ključ za šifrovanje iz backup-a": [
+   null,
+   "Setting the encryption key from the backup"
+  ],
+  "Pravim sigurnosnu kopiju trenutne baze": [
+   null,
+   "Creating a safety copy of the current database"
+  ],
+  "Praznim bazu": [
+   null,
+   "Emptying the database"
+  ],
+  "Vraćam podatke": [
+   null,
+   "Restoring data"
+  ],
+  "Ažuriram šemu baze na trenutnu verziju": [
+   null,
+   "Updating the database schema to the current version"
+  ],
+  "Pokrećem aplikaciju": [
+   null,
+   "Starting the application"
+  ],
+  "Restore je završen": [
+   null,
+   "Restore finished"
+  ],
+  "Restore nije uspeo": [
+   null,
+   "Restore failed"
+  ],
+  "Restore nije uspeo — vraćam prethodno stanje baze": [
+   null,
+   "Restore failed — returning the previous state of the database"
+  ],
+  "Backup fajl ne postoji": [
+   null,
+   "The backup file does not exist"
+  ],
+  "fajl sa ključem ne postoji": [
+   null,
+   "the key file does not exist"
+  ],
+  "ključ iz backup-a nije ispravan": [
+   null,
+   "the key in the backup is not valid"
+  ],
+  "arhiva ne sadrži db.dump": [
+   null,
+   "the archive does not contain db.dump"
+  ],
+  "backup nije ispravan pg_dump fajl": [
+   null,
+   "the backup is not a valid pg_dump file"
+  ],
+  "sigurnosna kopija trenutne baze nije uspela": [
+   null,
+   "the safety copy of the current database failed"
+  ],
+  "pražnjenje baze nije uspelo": [
+   null,
+   "emptying the database failed"
+  ],
+  "ažuriranje šeme nije uspelo": [
+   null,
+   "the schema update failed"
+  ],
+  "aplikacija se nije podigla posle restore-a": [
+   null,
+   "the application did not start after the restore"
   ]
  },
  "words": {
@@ -701,6 +785,41 @@
    "Kratak prekid napajanja: (.+) – (.+) \\((.+)\\)",
    "Kratak prekid napajanja: {0} – {1} ({t2})",
    "Short power outage: {0} – {1} ({t2})"
+  ],
+  [
+   "Sigurnosna kopija prethodnog stanja: (.+)",
+   "Sigurnosna kopija prethodnog stanja: {0}",
+   "Safety copy of the previous state: {0}"
+  ],
+  [
+   "neočekivana greška \\(linija (\\d+)\\)",
+   "neočekivana greška (linija {0})",
+   "unexpected error (line {0})"
+  ],
+  [
+   "ENCRYPTION_KEY nije nadjen tacno jednom u (.+)",
+   "ENCRYPTION_KEY nije nađen tačno jednom u {0}",
+   "ENCRYPTION_KEY was not found exactly once in {0}"
+  ],
+  [
+   "nema (/.+)",
+   "nema {0}",
+   "{0} is missing"
+  ],
+  [
+   "pg_restore je prijavio grešaka: (\\d+) \\(detalji u restore\\.log\\)",
+   "pg_restore je prijavio grešaka: {0} (detalji u restore.log)",
+   "pg_restore reported errors: {0} (details in restore.log)"
+  ],
+  [
+   "\\[Automatizacija\\] (.+) \\(događaj: (.+)\\)",
+   "[Automatizacija] {0} (događaj: {1})",
+   "[Automation] {0} (event: {1})"
+  ],
+  [
+   "\\[Automatizacija\\] (.+)",
+   "[Automatizacija] {0}",
+   "[Automation] {0}"
   ]
  ]
 }

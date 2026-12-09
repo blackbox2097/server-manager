@@ -7,6 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Server, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';   // I18N_V1
+import msgT from '../utils/msgText';
 
 const STALE_MS = 10 * 60 * 1000;   // "running" bez promene duze od 10 min = zaostao fajl
 
@@ -87,7 +88,7 @@ export default function RestoreGate({ children }) {
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-gray-200">
               <Loader2 size={18} className="animate-spin text-brand-400" />
-              <span className="font-medium">{st.phase}</span>
+              <span className="font-medium">{msgT(st.phase)}</span>
             </div>
             <div className="h-2.5 rounded-full bg-gray-800 overflow-hidden">
               <div className="h-full bg-brand-500 transition-all duration-700" style={{ width: `${st.percent}%` }} />
@@ -96,7 +97,7 @@ export default function RestoreGate({ children }) {
               <span>{t('admin.restore.step', { step: st.step, steps: st.steps, pct: st.percent })}</span>
               <span>{t('admin.restore.duration', { t: elapsed(st.started_at) })}</span>
             </div>
-            {st.detail && <div className="text-xs text-gray-500 font-mono truncate">{st.detail}</div>}
+            {st.detail && <div className="text-xs text-gray-500 font-mono truncate">{msgT(st.detail)}</div>}
             <p className="text-sm text-gray-400 pt-2">
               {t('admin.restore.unavailable')}
             </p>
@@ -107,7 +108,7 @@ export default function RestoreGate({ children }) {
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-green-400 font-medium"><CheckCircle2 size={20} /> {t('admin.restore.done')}</div>
             <p className="text-sm text-gray-400">{t('admin.restore.doneText')}</p>
-            {st.detail && <p className="text-xs text-gray-500">{st.detail}</p>}
+            {st.detail && <p className="text-xs text-gray-500">{msgT(st.detail)}</p>}
             <button className="btn-primary" onClick={toLogin}>{t('admin.restore.toLogin')}</button>
           </div>
         )}
@@ -115,7 +116,7 @@ export default function RestoreGate({ children }) {
         {finished && st.state === 'failed' && (
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-red-400 font-medium"><XCircle size={20} /> {t('admin.restore.failed')}</div>
-            <p className="text-sm text-gray-300">{st.detail}</p>
+            <p className="text-sm text-gray-300">{msgT(st.detail)}</p>
             <p className="text-sm text-gray-400">{t('admin.restore.failedText')}</p>
             {st.log_tail?.length > 0 && (
               <pre className="text-[11px] leading-snug text-gray-400 bg-gray-900 border border-gray-800 rounded-lg p-3 max-h-56 overflow-auto whitespace-pre-wrap">

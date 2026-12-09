@@ -2,11 +2,11 @@
 
 Uputstvo je namenjeno korisnicima aplikacije: superadminima i operaterima. Opisuje šta koja
 stranica radi i kako se obavljaju uobičajeni poslovi. Instalacija je opisana u `README.md` u
-korenu projekta.
+korenu projekta. Uputstvo na engleskom je u `docs/uputstvo/en/`.
 
 ## Sadržaj
 
-1. [Prvi koraci](01-prvi-koraci.md) — prijava, tenanti, Dashboard, statusi
+1. [Prvi koraci](01-prvi-koraci.md) — prijava, jezik, tenanti, Dashboard, statusi
 2. [Serveri](02-serveri.md) — dodavanje, nadzor, terminal, procesi, pragovi, web interfejs, SSH ključevi
 3. [Mrežni uređaji](03-mrezni-uredjaji.md) — SNMP, upozorenja po portu, web interfejs uređaja
 4. [UPS](04-ups.md) — NUT i ViewPower, statusi, hitna obaveštenja

@@ -575,7 +575,7 @@ export default function Dashboard() {
               {executions.map(exec => (
                 <div key={exec.id} className="px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm text-gray-200 truncate">{exec.script_name}</span>
+                    <span className="text-sm text-gray-200 truncate">{msgT(exec.script_name)}</span>
                     <ExecStatusBadge status={exec.status} />
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">

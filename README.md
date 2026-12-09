@@ -169,6 +169,7 @@ scripts/
 docs/
   arhitektura.md    kako je aplikacija napravljena (za razvoj i održavanje)
   ui-obrasci.md     pravila korisničkog interfejsa
+  uputstvo/         korisničko uputstvo (srpski); uputstvo/en/ -- isto na engleskom
 install.sh          instalacija i nadogradnja
 ```
 
@@ -193,5 +194,6 @@ i pravi se git tag `vX.Y.Z`.
 
 - `docs/arhitektura.md` — komponente, tokovi podataka, baza, bezbednost, pravila za izmene
 - `docs/ui-obrasci.md` — komponente i pravila interfejsa
+- `docs/uputstvo/` — korisničko uputstvo na srpskom, `docs/uputstvo/en/` — isto na engleskom
 
-Uz svaku izmenu funkcionalnosti ažuriraju se i ovi dokumenti.
+Uz svaku izmenu funkcionalnosti ažuriraju se i ovi dokumenti; korisničko uputstvo u obe verzije.
