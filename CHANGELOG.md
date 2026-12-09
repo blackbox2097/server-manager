@@ -9,6 +9,12 @@ napraviti git tag `vX.Y.Z`.
 
 ## [Neobjavljeno]
 
+### Jezik
+- Interfejs na **engleskom** (podrazumevano) i srpskom; izbor jezika u korisničkom meniju i na
+  prijavi. Jezik se pamti po korisniku (važi na svakom računaru); nalozi koji su postojali pre
+  prevoda ostaju na srpskom. Prva faza: meni, prijava, zajedničke komponente i Dashboard — ostali
+  moduli se prevode redom.
+
 ### Izgled
 - Grafikoni istorije (Monitoring) sa površinom u gradijentu, linijom sa blagim sjajem i tooltipom
   sa svim serijama; zajednička komponenta za sve buduće grafikone.
@@ -55,6 +61,9 @@ napraviti git tag `vX.Y.Z`.
   kasni za njim.
 - Font aplikacije je **Outfit** (ide uz aplikaciju, bez CDN-a). Ranije zadati Inter se nije
   učitavao, pa se prikazivao sistemski font.
+- Interfejsi mrežnih uređaja imaju bedž **Up / Down** (umesto Online / Offline), istog izgleda.
+- Ispravka: tačka u bedžu Offline / Down nije treptala (animacija nije postojala u CSS-u); bedževi
+  na Dashboard-u sada koriste isti `StatusBadge` kao liste (treptanje i sjaj).
 
 ### UPS
 - Novi izvor podataka **SNMP** (RFC 1628 UPS-MIB, v2c i v3): mrežne kartice UPS-ova i MikroTik

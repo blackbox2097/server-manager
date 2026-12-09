@@ -188,6 +188,11 @@
   }
 }
 
+/* BADGE_BLINK_V1: .badge-dot-blink je pozivao animaciju koja nije postojala -- sporo gasenje/paljenje */
+@keyframes badge-blink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.2; }
+}
 @keyframes card-rise {
   from { opacity: 0; transform: translateY(14px); }
   to   { opacity: 1; transform: none; }

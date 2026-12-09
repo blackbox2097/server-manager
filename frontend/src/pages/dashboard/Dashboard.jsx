@@ -8,10 +8,13 @@ import {
 import api from '../../services/api';
 import ws from '../../services/ws';
 import useAuthStore from '../../store/authStore';
-import { MeterBar, DiskCell, Spinner, formatUptime } from '../../components/ui';
+import { MeterBar, DiskCell, Spinner, formatUptime, StatusBadge } from '../../components/ui';   // DASH_BADGE_V1
 import { LogRow } from '../servers/Logs';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n, { dateLocale } from '../../i18n';
 
 function HostStatusBar() {
+  const { t } = useTranslation();
   const [now, setNow] = useState(new Date());
   const [host, setHost] = useState(null);
 
@@ -27,8 +30,8 @@ function HostStatusBar() {
     return () => clearInterval(t);
   }, []);
 
-  const timeStr = now.toLocaleTimeString('sr-Latn-RS');
-  const dateStr = now.toLocaleDateString('sr-Latn-RS', { weekday: 'long', day: 'numeric', month: 'long' });
+  const timeStr = now.toLocaleTimeString(dateLocale());
+  const dateStr = now.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="card flex items-center justify-between flex-wrap gap-4 py-3">
@@ -40,13 +43,13 @@ function HostStatusBar() {
         <div className="flex items-center gap-4">
           <div className="w-36">
             <div className="flex justify-between text-xs text-gray-500 mb-1">
-              <span>CPU (app server)</span><span className="w-7 text-right tabular-nums">{Math.round(host.cpuPercent)}%</span>
+              <span>CPU ({t('dashboard.appServer')})</span><span className="w-7 text-right tabular-nums">{Math.round(host.cpuPercent)}%</span>
             </div>
             <MeterBar value={host.cpuPercent} />
           </div>
           <div className="w-36">
             <div className="flex justify-between text-xs text-gray-500 mb-1">
-              <span>RAM (app server)</span><span className="w-7 text-right tabular-nums">{Math.round(host.ramPercent)}%</span>
+              <span>RAM ({t('dashboard.appServer')})</span><span className="w-7 text-right tabular-nums">{Math.round(host.ramPercent)}%</span>
             </div>
             <MeterBar value={host.ramPercent} />
           </div>
@@ -71,7 +74,7 @@ function StatCard({ icon: Icon, label, value, color = 'text-gray-100', valueColo
 }
 
 const NET_TYPE_ORDER = ['router', 'switch', 'ap', 'other'];
-const NET_TYPE_CHIP_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: 'Ostalo' };
+const NET_TYPE_CHIP_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: 'dashboard.other' };   // I18N_V1: other je kljuc
 
 const STAT_ACCENTS = {
   sky:    { bar: 'bg-sky-500',    icon: 'text-sky-400' },
@@ -96,13 +99,16 @@ function StatRow({ icon: Icon, title, accent = 'sky', footer, children }) {
 }
 
 function ExecStatusBadge({ status }) {
+  const { t } = useTranslation();
   const map = {
-    running:   { cls: 'badge-yellow', label: 'U toku',   Icon: Loader2 },
-    done:      { cls: 'badge-green',  label: 'Zavrseno', Icon: CheckCircle2 },
-    failed:    { cls: 'badge-red',    label: 'Neuspesno',Icon: XCircle },
-    cancelled: { cls: 'badge-gray',   label: 'Otkazano', Icon: XCircle },
+    running:   { cls: 'badge-yellow', Icon: Loader2 },
+    done:      { cls: 'badge-green',  Icon: CheckCircle2 },
+    failed:    { cls: 'badge-red',    Icon: XCircle },
+    cancelled: { cls: 'badge-gray',   Icon: XCircle },
   };
-  const { cls, label, Icon } = map[status] || map.done;
+  const key = map[status] ? status : 'done';
+  const { cls, Icon } = map[key];
+  const label = t(`dashboard.exec.${key}`);
   return (
     <span className={cls}>
       <Icon size={11} className={`inline-block mr-1 ${status === 'running' ? 'animate-spin' : ''}`} />
@@ -114,10 +120,11 @@ function ExecStatusBadge({ status }) {
 function timeAgo(iso) {
   if (!iso) return '';
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (diff < 60)   return `pre ${diff}s`;
-  if (diff < 3600) return `pre ${Math.floor(diff / 60)}m`;
-  if (diff < 86400)return `pre ${Math.floor(diff / 3600)}h`;
-  return `pre ${Math.floor(diff / 86400)}d`;
+  const ago = (value) => i18n.t('common.ago', { value });   // I18N_V1
+  if (diff < 60)   return ago(`${diff}s`);
+  if (diff < 3600) return ago(`${Math.floor(diff / 60)}m`);
+  if (diff < 86400)return ago(`${Math.floor(diff / 3600)}h`);
+  return ago(`${Math.floor(diff / 86400)}d`);
 }
 
 export default function Dashboard() {
@@ -128,6 +135,7 @@ export default function Dashboard() {
     navigate(isServerItem ? '/servers' : '/network-devices');
   };
   const navigate = useNavigate();
+  const { t } = useTranslation();   // I18N_V1
 
   const [stats,       setStats]       = useState({ total: 0, online: 0, warning: 0, offline: 0, envCounts: {}, osCounts: {} });
   const [problems,    setProblems]    = useState([]);
@@ -212,7 +220,7 @@ export default function Dashboard() {
     try {
       await api.post(`/tenants/${tenantId}/executions/${execId}/send-report`);
     } catch (err) {
-      alert(err.response?.data?.detail || 'Slanje izveštaja nije uspelo — proveri da li su podešeni primaoci u sekciji Alarmi');
+      alert(err.response?.data?.detail || t('dashboard.sendReportFailed'));
     } finally {
       setSendingReport(null);
     }
@@ -315,13 +323,13 @@ export default function Dashboard() {
     networkGroups[networkGroupIndex.get(p.tenant_id)].items.push(p);
   }
 
-  const DEVICE_TYPE_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: 'Uređaj' };
+  const DEVICE_TYPE_LABELS = { router: 'Router', switch: 'Switch', ap: 'Access Point', other: t('dashboard.device') };
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-lg font-semibold text-gray-100">Dashboard</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Pregled infrastrukture — svi tenanti</p>
+        <p className="text-sm text-gray-500 mt-0.5">{t('dashboard.subtitle')}</p>
       </div>
 
       <HostStatusBar />
@@ -330,7 +338,7 @@ export default function Dashboard() {
       <div className="space-y-3">
         <StatRow
           icon={Server}
-          title="Serveri"
+          title={t('dashboard.servers')}
           accent="sky"
           footer={stats.total > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -347,16 +355,16 @@ export default function Dashboard() {
             </div>
           )}
         >
-          <StatCard icon={Server}        label="Ukupno"     value={stats.total}   onClick={() => navigate('/servers')} />
-          <StatCard icon={Wifi}          label="Online"     value={stats.online}  color="text-green-400" onClick={() => navigate('/status-overview/servers?status=online')} />
-          <StatCard icon={AlertTriangle} label="Upozorenje" value={stats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/status-overview/servers?status=warning')} />
-          <StatCard icon={WifiOff}       label="Offline"    value={stats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/status-overview/servers?status=offline')} />
+          <StatCard icon={Server}        label={t('dashboard.total')}     value={stats.total}   onClick={() => navigate('/servers')} />
+          <StatCard icon={Wifi}          label={t('status.online')}     value={stats.online}  color="text-green-400" onClick={() => navigate('/status-overview/servers?status=online')} />
+          <StatCard icon={AlertTriangle} label={t('status.warning')} value={stats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/status-overview/servers?status=warning')} />
+          <StatCard icon={WifiOff}       label={t('status.offline')}    value={stats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/status-overview/servers?status=offline')} />
         </StatRow>
 
         {networkStats.total > 0 && (
           <StatRow
             icon={Router}
-            title="Mrežni uređaji"
+            title={t('dashboard.networkDevices')}
             accent="violet"
             footer={Object.keys(networkStats.typeCounts || {}).length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -365,16 +373,16 @@ export default function Dashboard() {
                     const ia = NET_TYPE_ORDER.indexOf(a), ib = NET_TYPE_ORDER.indexOf(b);
                     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
                   })
-                  .map(([t, count]) => (
-                    <span key={t} className="badge-gray">{NET_TYPE_CHIP_LABELS[t] || t}: {count}</span>
+                  .map(([tp, count]) => (
+                    <span key={tp} className="badge-gray">{t(NET_TYPE_CHIP_LABELS[tp] || tp)}: {count}</span>
                   ))}
               </div>
             )}
           >
-            <StatCard icon={Router}        label="Ukupno"     value={networkStats.total}   onClick={() => navigate('/network-devices')} />
-            <StatCard icon={Wifi}          label="Online"     value={networkStats.online}  color="text-green-400" onClick={() => navigate('/status-overview/network-devices?status=online')} />
-            <StatCard icon={AlertTriangle} label="Upozorenje" value={networkStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/status-overview/network-devices?status=warning')} />
-            <StatCard icon={WifiOff}       label="Offline"    value={networkStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/status-overview/network-devices?status=offline')} />
+            <StatCard icon={Router}        label={t('dashboard.total')}     value={networkStats.total}   onClick={() => navigate('/network-devices')} />
+            <StatCard icon={Wifi}          label={t('status.online')}     value={networkStats.online}  color="text-green-400" onClick={() => navigate('/status-overview/network-devices?status=online')} />
+            <StatCard icon={AlertTriangle} label={t('status.warning')} value={networkStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/status-overview/network-devices?status=warning')} />
+            <StatCard icon={WifiOff}       label={t('status.offline')}    value={networkStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/status-overview/network-devices?status=offline')} />
           </StatRow>
         )}
 
@@ -385,15 +393,15 @@ export default function Dashboard() {
             accent="teal"
             footer={(upsStats.onBattery > 0 || upsStats.replaceBattery > 0) && (
               <div className="flex flex-wrap gap-1.5">
-                {upsStats.onBattery > 0 && <span className="badge-orange">Na bateriji: {upsStats.onBattery}</span>}
-                {upsStats.replaceBattery > 0 && <span className="badge-orange">Zameni bateriju: {upsStats.replaceBattery}</span>}
+                {upsStats.onBattery > 0 && <span className="badge-orange">{t('dashboard.onBattery', { count: upsStats.onBattery })}</span>}
+                {upsStats.replaceBattery > 0 && <span className="badge-orange">{t('dashboard.replaceBattery', { count: upsStats.replaceBattery })}</span>}
               </div>
             )}
           >
-            <StatCard icon={BatteryCharging} label="Ukupno"     value={upsStats.total}   onClick={() => navigate('/ups')} />
-            <StatCard icon={Wifi}            label="Online"     value={upsStats.online}  color="text-green-400" onClick={() => navigate('/ups?status=online')} />
-            <StatCard icon={AlertTriangle}   label="Upozorenje" value={upsStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/ups')} />
-            <StatCard icon={WifiOff}         label="Offline"    value={upsStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/ups?status=offline')} />
+            <StatCard icon={BatteryCharging} label={t('dashboard.total')}     value={upsStats.total}   onClick={() => navigate('/ups')} />
+            <StatCard icon={Wifi}            label={t('status.online')}     value={upsStats.online}  color="text-green-400" onClick={() => navigate('/ups?status=online')} />
+            <StatCard icon={AlertTriangle}   label={t('status.warning')} value={upsStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/ups')} />
+            <StatCard icon={WifiOff}         label={t('status.offline')}    value={upsStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/ups?status=offline')} />
           </StatRow>
         )}
 
@@ -404,14 +412,14 @@ export default function Dashboard() {
             accent="amber"
             footer={nasStats.poolProblem > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                <span className="badge-red">Problem sa pool-om: {nasStats.poolProblem}</span>
+                <span className="badge-red">{t('dashboard.poolProblem', { count: nasStats.poolProblem })}</span>
               </div>
             )}
           >
-            <StatCard icon={HardDrive}     label="Ukupno"     value={nasStats.total}   onClick={() => navigate('/nas')} />
-            <StatCard icon={Wifi}          label="Online"     value={nasStats.online}  color="text-green-400" onClick={() => navigate('/nas?status=online')} />
-            <StatCard icon={AlertTriangle} label="Upozorenje" value={nasStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/nas?status=warning')} />
-            <StatCard icon={WifiOff}       label="Offline"    value={nasStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/nas?status=offline')} />
+            <StatCard icon={HardDrive}     label={t('dashboard.total')}     value={nasStats.total}   onClick={() => navigate('/nas')} />
+            <StatCard icon={Wifi}          label={t('status.online')}     value={nasStats.online}  color="text-green-400" onClick={() => navigate('/nas?status=online')} />
+            <StatCard icon={AlertTriangle} label={t('status.warning')} value={nasStats.warning} color="text-yellow-400" valueColor="text-yellow-400" mutedWhenZero onClick={() => navigate('/nas?status=warning')} />
+            <StatCard icon={WifiOff}       label={t('status.offline')}    value={nasStats.offline} color="text-red-400"    valueColor="text-red-400"    mutedWhenZero onClick={() => navigate('/nas?status=offline')} />
           </StatRow>
         )}
       </div>
@@ -423,12 +431,12 @@ export default function Dashboard() {
         <div className="lg:col-span-2 space-y-4">
         <div className="card p-0 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-800">
-            <h2 className="text-sm font-medium text-gray-300">Problematični serveri</h2>
+            <h2 className="text-sm font-medium text-gray-300">{t('dashboard.problemServers')}</h2>
           </div>
           {groups.length === 0 ? (
             <div className="py-8 text-center text-gray-600 text-sm flex flex-col items-center gap-2">
               <CheckCircle2 size={24} className="text-green-600" />
-              Sve je u redu — nema aktivnih problema
+              {t('dashboard.allGood')}
             </div>
           ) : (
             <div className="h-72 overflow-y-auto">
@@ -447,10 +455,7 @@ export default function Dashboard() {
                             <span className="text-xs text-gray-600">{server.ip_address}</span>
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
-                            <span className={server.status === 'offline' ? 'badge-red' : 'badge-yellow'}>
-                              <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
-                              {server.status === 'offline' ? 'Offline' : 'Upozorenje'}
-                            </span>
+                            <StatusBadge status={server.status === 'offline' ? 'offline' : 'warning'} />
                             <span className="text-xs text-gray-600">{server.os_type === 'windows' ? '🪟 Windows' : server.os_type === 'proxmox' ? '🖥️ Proxmox' : server.os_type === 'hyperv' ? '🖥️ Hyper-V' : server.os_type === 'esxi' ? '🖥️ ESXi' : '🐧 Linux'}</span>
                             {server.uptime_seconds != null && server.status !== 'offline' && (
                               <span className="text-xs text-gray-600">↑ {formatUptime(server.uptime_seconds)}</span>
@@ -473,14 +478,14 @@ export default function Dashboard() {
                           </div>
                         ) : (
                           <span className="text-xs text-gray-600 max-w-[220px] truncate">
-                            {server.last_error?.slice(0, 40) || 'Nedostupan'}
+                            {server.last_error?.slice(0, 40) || t('common.unavailable')}
                           </span>
                         )}
                         <button
                           className="btn-ghost py-1.5 px-1.5 text-gray-600 hover:text-gray-300 flex-shrink-0"
                           disabled={dismissing === server.id}
                           onClick={(e) => { e.stopPropagation(); handleDismiss(server.id); }}
-                          title="Sakrij (ponovo se pojavljuje pri sledecoj promeni statusa)">
+                          title={t('dashboard.dismiss')}>
                           {dismissing === server.id ? <Spinner size={14} /> : <X size={14} />}
                         </button>
                       </div>
@@ -494,12 +499,12 @@ export default function Dashboard() {
 
         <div className="card p-0 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-800">
-            <h2 className="text-sm font-medium text-gray-300">Problematični mrežni uređaji</h2>
+            <h2 className="text-sm font-medium text-gray-300">{t('dashboard.problemDevices')}</h2>
           </div>
           {networkGroups.length === 0 ? (
             <div className="py-8 text-center text-gray-600 text-sm flex flex-col items-center gap-2">
               <CheckCircle2 size={24} className="text-green-600" />
-              Sve je u redu — nema aktivnih problema
+              {t('dashboard.allGood')}
             </div>
           ) : (
             <div className="h-72 overflow-y-auto">
@@ -518,10 +523,7 @@ export default function Dashboard() {
                             <span className="text-xs text-gray-600">{device.ip_address}</span>
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
-                            <span className={device.status === 'offline' ? 'badge-red' : 'badge-yellow'}>
-                              <span className="w-1.5 h-1.5 rounded-full bg-current inline-block mr-1" />
-                              {device.status === 'offline' ? 'Offline' : 'Upozorenje'}
-                            </span>
+                            <StatusBadge status={device.status === 'offline' ? 'offline' : 'warning'} />
                             <span className="text-xs text-gray-600">
                               <Router size={10} className="inline -mt-0.5 mr-0.5" />
                               {DEVICE_TYPE_LABELS[device.device_type] || device.device_type}
@@ -530,13 +532,13 @@ export default function Dashboard() {
                           </div>
                         </div>
                         <span className="text-xs text-gray-600 max-w-[220px] truncate">
-                          {device.last_error?.slice(0, 40) || (device.vendor ? `${device.vendor}${device.model ? ' ' + device.model : ''}` : 'Nedostupan')}
+                          {device.last_error?.slice(0, 40) || (device.vendor ? `${device.vendor}${device.model ? ' ' + device.model : ''}` : t('common.unavailable'))}
                         </span>
                         <button
                           className="btn-ghost py-1.5 px-1.5 text-gray-600 hover:text-gray-300 flex-shrink-0"
                           disabled={dismissingDevice === device.id}
                           onClick={(e) => { e.stopPropagation(); handleDismissDevice(device.id); }}
-                          title="Sakrij (ponovo se pojavljuje pri sledecoj promeni statusa)">
+                          title={t('dashboard.dismiss')}>
                           {dismissingDevice === device.id ? <Spinner size={14} /> : <X size={14} />}
                         </button>
                       </div>
@@ -554,18 +556,18 @@ export default function Dashboard() {
         <div className="card p-0 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
             <h2 className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-              <TerminalIcon size={14} /> Poslednja izvršavanja
+              <TerminalIcon size={14} /> {t('dashboard.recentExecutions')}
             </h2>
             {canRunScripts && (
               <button className="text-xs text-brand-400 hover:text-brand-300" onClick={() => navigate('/execute')}>
-                Pokreni skriptu
+                {t('dashboard.runScript')}
               </button>
             )}
           </div>
           {executions.length === 0 ? (
             <div className="py-10 text-center text-gray-600 text-sm px-4">
               <PlayCircle size={24} className="mx-auto mb-2 text-gray-700" />
-              Još nema izvršavanja skripti
+              {t('dashboard.noExecutions')}
             </div>
           ) : (
             <div className="divide-y divide-gray-800/50">
@@ -580,16 +582,16 @@ export default function Dashboard() {
                   </div>
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-xs text-gray-600">
-                      {exec.server_count} server{exec.server_count === 1 ? '' : 'a'}
+                      {t('dashboard.serverCount', { count: exec.server_count })}
                       {exec.status !== 'running' && (
-                        <> · <span className="text-green-500">{exec.success_count} ok</span>
-                        {exec.error_count > 0 && <> · <span className="text-red-500">{exec.error_count} greška</span></>}</>
+                        <> · <span className="text-green-500">{t('dashboard.okCount', { count: exec.success_count })}</span>
+                        {exec.error_count > 0 && <> · <span className="text-red-500">{t('dashboard.errorCount', { count: exec.error_count })}</span></>}</>
                       )}
                     </span>
                     <span className="text-xs text-gray-600">{timeAgo(exec.started_at)}</span>
                   </div>
                   {exec.started_by_name && (
-                    <p className="text-xs text-gray-700 mt-0.5">od {exec.started_by_name}</p>
+                    <p className="text-xs text-gray-700 mt-0.5">{t('dashboard.by', { name: exec.started_by_name })}</p>
                   )}
                   {exec.status !== 'running' && (
                     <button
@@ -597,7 +599,7 @@ export default function Dashboard() {
                       disabled={sendingReport === exec.id}
                       onClick={() => handleSendReport(exec.id, exec.tenant_id)}>
                       {sendingReport === exec.id ? <Loader2 size={11} className="animate-spin" /> : <Mail size={11} />}
-                      Pošalji izveštaj mejlom
+                      {t('dashboard.sendReport')}
                     </button>
                   )}
                 </div>
@@ -610,16 +612,16 @@ export default function Dashboard() {
         <div className="card p-0 overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
             <h2 className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
-              <FileText size={14} /> Poslednje aktivnosti
+              <FileText size={14} /> {t('dashboard.recentActivity')}
             </h2>
             <button className="text-xs text-brand-400 hover:text-brand-300" onClick={() => navigate('/logs')}>
-              Svi logovi
+              {t('dashboard.allLogs')}
             </button>
           </div>
           {recentLogs.length === 0 ? (
             <div className="py-10 text-center text-gray-600 text-sm px-4">
               <FileText size={24} className="mx-auto mb-2 text-gray-700" />
-              Još nema zabeleženih aktivnosti
+              {t('dashboard.noActivity')}
             </div>
           ) : (
             <div>

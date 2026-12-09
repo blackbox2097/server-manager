@@ -11,8 +11,8 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 
 ## 1. Osnovna pravila
 
-- **Jezik interfejsa:** srpski, latinica sa dijakriticima, ekavica. Komentari u kodu su bez
-  dijakritika.
+- **Jezik interfejsa:** engleski (podrazumevani) i srpski (latinica sa dijakriticima, ekavica),
+  po izboru korisnika — vidi poglavlje 14. Komentari u kodu su na srpskom, bez dijakritika.
 - **Tema:** tamna. Pozadina stranice je `bg-gray-950`, kartice `bg-gray-900`, ivice
   `border-gray-800`, akcentna boja `brand-*` (Tailwind konfiguracija).
 - **Font:** Outfit (`@fontsource-variable/outfit`, učitava se u `main.jsx`, ide uz aplikaciju —
@@ -53,7 +53,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | Komponenta | Upotreba |
 |---|---|
 | `Spinner` | Učitavanje. Za celu stranicu: centriran, `size={28}`, `text-brand-500` |
-| `StatusBadge` | Status `online` / `warning` / `offline` / `unknown` sa tačkom (Online, Upozorenje, Offline, Nepoznato) |
+| `StatusBadge` | Status `online` / `warning` / `offline` / `unknown` sa tačkom (Online, Upozorenje, Offline, Nepoznato). Opcioni `label` menja samo tekst — interfejsi mrežnih uređaja: `Up` / `Down` (IFACE_UPDOWN_V1) |
 | `Badge` | Svaki drugi bedž: tip uređaja, način veze, stanje opcije |
 | `MeterBar`, `MetricCell`, `DiskCell` | CPU/RAM/disk. Boje: < 75 % zeleno, 75–89 % žuto, ≥ 90 % crveno (gradijent u boji stanja sa blagim sjajem; iste nijanse kao `green-400`/`yellow-400`/`red-400` u ostatku aplikacije). `status="ok|warn|bad"` za drugačije pragove (baterija UPS-a: < 50 % žuto, < 20 % crveno). `DiskCell` prikazuje sistemski disk i upozorava kad je neki drugi disk kritičan |
 | `Alert` | Poruka u stranici ili formi: `info`, `success`, `warning`, `error` |
@@ -185,8 +185,9 @@ Svaka lista ima isti raspored:
 ## 9. Pomoć u interfejsu
 
 - `<HelpBox topic="…" />` prikazuje sklopivi blok „ⓘ <naslov>“, podrazumevano zatvoren.
-- Svi tekstovi su u `utils/helpTexts.js` (`HELP[topic] = { title, items }`); `**tekst**` je
-  podebljano. Tekst se ne piše direktno u stranicu.
+- Svi tekstovi su u `utils/helpTexts.js` (srpski, `HELP[topic] = { title, items }`) i
+  `utils/helpTexts.en.js` (engleski, `HELP_EN`); `**tekst**` je podebljano. Tekst se ne piše
+  direktno u stranicu. Tema bez engleskog teksta prikazuje se na srpskom.
 - Pomoć dobija svaka funkcija čija pravila nisu očigledna iz same forme (zakazivanje, obuhvat
   patching politika, uvoz CA sertifikata). Ti tekstovi su osnova korisničke dokumentacije i
   menjaju se zajedno sa ponašanjem funkcije.
@@ -245,9 +246,31 @@ visina prelazi 0fr ↔ 1fr; zatvorena grupa je `inert`. Stanje se pamti u pregle
 - [ ] Liste: lepljivo zaglavlje, brojač, pretraga/filter (ako lista može da bude dugačka), sva
       stanja (tenant, učitavanje, prazno, filter)
 - [ ] Dugmad su sakrivena prema dozvolama, a backend proverava iste dozvole
-- [ ] Greške sa servera su na srpskom i prikazane u formi
+- [ ] Svi tekstovi idu kroz `t()` i postoje u `en.json` i `sr.json` (poglavlje 14)
+- [ ] Greške sa servera su prikazane u formi
 - [ ] Akcije se upisuju u audit, imaju naziv u Logovima i, ako treba, filter dugme
 - [ ] Događaji koji treba da obaveste korisnika idu kroz postojeći digest i tenant prekidače
 - [ ] Zakazani poslovi su kategorija objedinjenog zakazivanja
 - [ ] Ako pravila nisu očigledna, postoji `HelpBox` sa tekstom u `helpTexts.js`
 - [ ] Ažurirani su `docs/arhitektura.md`, ovaj dokument i, ako se menja instalacija, `README.md`
+
+## 14. Prevod (i18n)
+
+Interfejs je na engleskom (podrazumevano) i srpskom (I18N_V1, `i18next` + `react-i18next`).
+
+- Tekstovi su u `src/i18n/locales/en.json` i `sr.json`, sa **ključevima po značenju**, grupisanim
+  po modulu (`nav.*`, `dashboard.*`, `status.*`, `common.*` …). Novi tekst se dodaje u oba fajla.
+- U komponenti: `const { t } = useTranslation();` pa `t('dashboard.total')`. Van komponente
+  (pomoćne funkcije): `i18n.t(...)` iz `src/i18n`. Svaka stranica i komponenta koja prikazuje tekst
+  koristi `useTranslation()`, da bi se ponovo iscrtala pri promeni jezika.
+- Promenljivi deo: `t('dashboard.by', { name })` sa `{{name}}` u tekstu.
+- Množina: `t('dashboard.serverCount', { count })` i ključevi `_one` / `_few` / `_other` (srpski
+  ima tri oblika: 1 server, 2 servera, 5 servera; engleski `_one` / `_other`).
+- Datumi i brojevi: `toLocaleString(dateLocale())` (`sr-Latn-RS` ili `en-GB`), ne fiksni `'sr'`.
+- Nazivi koji su isti na oba jezika (Online, Offline, Dashboard, UPS, NAS, Switch/Router) ipak
+  idu kroz ključ, da bi se mogli promeniti na jednom mestu.
+- Jezik korisnika je u bazi (`users.language`, menja se u korisničkom meniju — `PUT
+  /api/auth/language`) i važi na svakom računaru; pre prijave važi poslednji izabrani u
+  pregledaču (`localStorage` `sm-lang`). Svaki API zahtev nosi `Accept-Language`.
+- Stavke sidebar-a imaju ključ prevoda kao `label`; grupe imaju i stalan `id` (pamćenje
+  otvoreno/zatvoreno ne zavisi od jezika).

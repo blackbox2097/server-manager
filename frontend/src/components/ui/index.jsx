@@ -5,6 +5,8 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from
 import { createPortal } from 'react-dom';
 import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown, Columns3 } from 'lucide-react';
 import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import i18n from '../../i18n';
 
 // ── Spinner ───────────────────────────────────────────────────────────────────
 export function Spinner({ size = 16, className }) {
@@ -12,18 +14,20 @@ export function Spinner({ size = 16, className }) {
 }
 
 // ── Status badge za server ────────────────────────────────────────────────────
-export function StatusBadge({ status }) {
+// IFACE_UPDOWN_V1: label (opciono) menja samo tekst, izgled ostaje isti (npr. Up/Down za interfejse)
+export function StatusBadge({ status, label: labelOverride }) {
+  const { t } = useTranslation();   // I18N_V1
   const map = {
-    online:  { cls: 'badge-green',  label: 'Online'      },
-    offline: { cls: 'badge-red',    label: 'Offline'     },
-    warning: { cls: 'badge-yellow', label: 'Upozorenje'  },
-    unknown: { cls: 'badge-gray',   label: 'Nepoznato'   },
+    online:  { cls: 'badge-green',  label: t('status.online')  },
+    offline: { cls: 'badge-red',    label: t('status.offline') },
+    warning: { cls: 'badge-yellow', label: t('status.warning') },
+    unknown: { cls: 'badge-gray',   label: t('status.unknown') },
   };
   const { cls, label } = map[status] || map.unknown;
   return (
     <span className={cls}>
       <span className={clsx('w-1.5 h-1.5 rounded-full bg-current inline-block mr-1 badge-dot', status === 'offline' && 'badge-dot-blink')} />
-      {label}
+      {labelOverride ?? label}
     </span>
   );
 }
@@ -77,6 +81,7 @@ export function MetricCell({ value, label }) {
 // sa upozorenjem ako je NEKI DRUGI drajv kritičan. Detalji po drajvu preko hover
 // popup-a koji se renderuje u portalu (van tabele), da ga tabela ne bi sekla.
 export function DiskCell({ value, disks }) {
+  const { t } = useTranslation();   // I18N_V1
   const [hover, setHover] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const triggerRef = useRef(null);
@@ -107,7 +112,7 @@ export function DiskCell({ value, disks }) {
       <div className="flex items-center justify-between mb-1">
         <span className="text-xs text-gray-500 flex items-center gap-1">
           Disk{displayName && <span className="text-gray-600 font-mono">({displayName})</span>}
-          {hiddenCritical && <AlertTriangle size={11} className="text-red-500" title="Drugi disk je kritičan — pogledaj detalje" />}
+          {hiddenCritical && <AlertTriangle size={11} className="text-red-500" title={t('ui.diskCritical')} />}
         </span>
         <span className="text-xs font-medium">{Math.round(displayValue)}%</span>
       </div>
@@ -174,11 +179,12 @@ export function Modal({ open, onClose, title, children, footer, size = 'lg' }) {
 
 // ── Confirm dialog ────────────────────────────────────────────────────────────
 export function ConfirmDialog({ open, title, message, onConfirm, onCancel, danger }) {
+  const { t } = useTranslation();   // I18N_V1
   return (
     <Modal open={open} onClose={onCancel} title={title}
       footer={<>
-        <button className="btn-secondary" onClick={onCancel}>Otkaži</button>
-        <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm}>Potvrdi</button>
+        <button className="btn-secondary" onClick={onCancel}>{t('common.cancel')}</button>
+        <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm}>{t('common.confirm')}</button>
       </>}>
       <p className="text-sm text-gray-300">{message}</p>
     </Modal>
@@ -342,7 +348,7 @@ export function formatNetSpeed(kbps) {
 
 // ── XLSX export (ExcelJS, lenjo ucitan da ne uvecava pocetni bundle) ─────────
 // columns: [{ label: 'Naziv', get: row => row.name }, ...]
-export async function exportToXlsx(filename, columns, rows, sheetName = 'List1') {
+export async function exportToXlsx(filename, columns, rows, sheetName = i18n.t('ui.sheet')) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName);
@@ -640,8 +646,9 @@ export function useColumnWidths(storageKey, defaults = {}, { filler, fixed = [],
 
 // rucka na desnoj ivici zaglavlja (th mora biti `relative`)
 export function ColumnResizer({ onStart, onAutoFit }) {
+  const { t } = useTranslation();   // I18N_V1
   return (
-    <span role="separator" aria-orientation="vertical" title="Prevuci za širinu · dupli klik: najmanja širina"
+    <span role="separator" aria-orientation="vertical" title={t('ui.resizeColumn')}
       onPointerDown={onStart} onDoubleClick={e => { e.stopPropagation(); onAutoFit(); }} onClick={e => e.stopPropagation()}
       className="absolute right-0 top-0 h-full w-2.5 cursor-col-resize group select-none touch-none">
       <span className="absolute right-1 top-1/4 h-1/2 w-px bg-gray-700 group-hover:bg-brand-400 group-active:bg-brand-400 transition-colors" />
@@ -703,9 +710,10 @@ export function ResizeTh({ colw, k, className, children }) {
 
 // dugme "vrati sirine" za traku iznad liste (prikazuje se samo kad je nesto pomereno)
 export function ColumnsResetButton({ colw }) {
+  const { t } = useTranslation();   // I18N_V1
   if (!colw.customized) return null;
   return (
-    <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title="Vrati podrazumevane širine kolona">
+    <button className="btn btn-secondary flex-shrink-0 glass" onClick={colw.reset} title={t('ui.resetColumns')}>
       <Columns3 size={16} />
     </button>
   );
@@ -713,9 +721,10 @@ export function ColumnsResetButton({ colw }) {
 
 // mala ikonica "vrati sirine" u zaglavlju poslednje kolone (generička <Table>)
 function ColumnsResetIcon({ colw }) {
+  const { t } = useTranslation();   // I18N_V1
   if (!colw.customized) return null;
   return (
-    <button type="button" title="Vrati podrazumevane širine kolona"
+    <button type="button" title={t('ui.resetColumns')}
       onClick={e => { e.stopPropagation(); colw.reset(); }}
       className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded text-gray-500 hover:text-gray-200 hover:bg-gray-800 normal-case">
       <Columns3 size={13} />

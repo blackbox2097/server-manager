@@ -10,6 +10,8 @@ api.interceptors.request.use((config) => {
   // Importuj store dinamički da izbegnemo circular dependency
   const token = JSON.parse(localStorage.getItem('sm-auth') || '{}')?.state?.accessToken;
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // I18N_V1: backend poruke (greske, testovi) na jeziku interfejsa
+  config.headers['Accept-Language'] = document.documentElement.lang || 'en';
   return config;
 });
 

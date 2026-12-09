@@ -42,6 +42,11 @@ class ChangePwReq(BaseModel):
     currentPassword: str
     newPassword: str
 
+class LanguageReq(BaseModel):   # I18N_V1
+    language: str
+
+LANGUAGES = ("en", "sr")
+
 
 @router.post("/login")
 async def login(body: LoginReq, req: Request):
@@ -58,7 +63,7 @@ async def login(body: LoginReq, req: Request):
         raise HTTPException(429, "Previse neuspesnih pokusaja prijave. Pokusaj ponovo za 15 minuta.")
 
     user = await fetchrow(
-        "SELECT id, username, password_hash, full_name, role, auth_type, active FROM users WHERE username=$1",
+        "SELECT id, username, password_hash, full_name, role, auth_type, active, language FROM users WHERE username=$1",
         body.username)
 
     if not user or not user["active"]:
@@ -88,7 +93,8 @@ async def login(body: LoginReq, req: Request):
     return {
         "accessToken": access, "refreshToken": refresh,
         "user": {"id": str(user["id"]), "username": user["username"],
-                 "fullName": user["full_name"], "role": user["role"]},
+                 "fullName": user["full_name"], "role": user["role"],
+                 "language": user["language"] or "en"},   # I18N_V1
         "tenants": tenants,
     }
 
@@ -142,8 +148,17 @@ async def change_pw(body: ChangePwReq, req: Request, user: dict = Depends(get_cu
 @router.get("/me")
 async def me(user: dict = Depends(get_current_user)):
     row = await fetchrow(
-        "SELECT id, username, full_name, email, role, last_login_at FROM users WHERE id=$1", user["id"])
+        "SELECT id, username, full_name, email, role, last_login_at, language FROM users WHERE id=$1", user["id"])
     if not row:
         raise HTTPException(404, "Korisnik nije pronadjen")
     tenants = await _tenants_for(str(row["id"]), row["role"])
     return {"user": dict(row), "tenants": tenants}
+
+
+# I18N_V1: jezik interfejsa korisnika (cuva se u bazi, vazi na svakom racunaru)
+@router.put("/language")
+async def set_language(body: LanguageReq, user: dict = Depends(get_current_user)):
+    if body.language not in LANGUAGES:
+        raise HTTPException(400, "Nepodrzan jezik")
+    await execute("UPDATE users SET language=$1 WHERE id=$2", body.language, user["id"])
+    return {"ok": True, "language": body.language}

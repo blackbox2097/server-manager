@@ -1,0 +1,126 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "save": "Save",
+    "close": "Close",
+    "ago": "{{value}} ago",
+    "unavailable": "Unavailable"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "warning": "Warning",
+    "unknown": "Unknown"
+  },
+  "lang": {
+    "label": "Language"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "servers": "Servers",
+    "serverList": "Server list",
+    "monitoring": "Monitoring",
+    "sshKeys": "SSH keys",
+    "networkDevices": "Network devices",
+    "ups": "UPS",
+    "nas": "NAS",
+    "operations": "Operations",
+    "scripts": "Scripts",
+    "execute": "Execution",
+    "patching": "Patching",
+    "scheduling": "Scheduling",
+    "automation": "Automation",
+    "alerts": "Alerts",
+    "logs": "Logs",
+    "infrastructure": "Infrastructure",
+    "sites": "Sites & racks",
+    "deviceModels": "Device models",
+    "admin": "Admin",
+    "tenants": "Tenants",
+    "operators": "Operators",
+    "smtp": "SMTP",
+    "logsAll": "Logs (all tenants)",
+    "backup": "Backup",
+    "version": "Application version"
+  },
+  "user": {
+    "superadmin": "Superadmin",
+    "operator": "Operator",
+    "changePassword": "Change password",
+    "caCert": "CA certificate for web interfaces",
+    "logout": "Log out"
+  },
+  "password": {
+    "title": "Change password",
+    "current": "Current password",
+    "new": "New password (minimum 10 characters)",
+    "confirmNew": "Confirm new password",
+    "allRequired": "All fields are required",
+    "minLength": "The new password must be at least 10 characters long",
+    "mismatch": "The new passwords do not match",
+    "changed": "Password changed successfully!",
+    "error": "Error changing the password"
+  },
+  "ca": {
+    "intro": "Import the Server Manager CA certificate once, and device web interfaces on https (ESXi, Proxmox, iLO…) will open without warnings.",
+    "download": "Download ServerManager-CA.crt",
+    "unavailable": "The CA certificate is not available"
+  },
+  "tenant": {
+    "label": "Tenant:",
+    "choose": "— Choose a tenant —",
+    "none": "No tenants — create one in the Admin panel",
+    "refresh": "Refresh the tenant list"
+  },
+  "login": {
+    "subtitle": "Sign in to the platform",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "fillBoth": "Fill in both fields",
+    "error": "Sign-in error"
+  },
+  "ui": {
+    "diskCritical": "Another disk is critical — see details",
+    "resizeColumn": "Drag to resize · double-click: minimum width",
+    "resetColumns": "Reset default column widths",
+    "sheet": "Sheet1"
+  },
+  "dashboard": {
+    "subtitle": "Infrastructure overview — all tenants",
+    "appServer": "app server",
+    "total": "Total",
+    "servers": "Servers",
+    "networkDevices": "Network devices",
+    "other": "Other",
+    "device": "Device",
+    "onBattery": "On battery: {{count}}",
+    "replaceBattery": "Replace battery: {{count}}",
+    "poolProblem": "Pool problem: {{count}}",
+    "problemServers": "Servers with problems",
+    "problemDevices": "Network devices with problems",
+    "allGood": "All good — no active problems",
+    "dismiss": "Hide (shows up again on the next status change)",
+    "recentExecutions": "Recent executions",
+    "runScript": "Run a script",
+    "noExecutions": "No script executions yet",
+    "serverCount_one": "{{count}} server",
+    "serverCount_other": "{{count}} servers",
+    "okCount": "{{count}} ok",
+    "errorCount_one": "{{count}} error",
+    "errorCount_other": "{{count}} errors",
+    "by": "by {{name}}",
+    "sendReport": "Send report by email",
+    "sendReportFailed": "Sending the report failed — check that recipients are set in the Alerts section",
+    "recentActivity": "Recent activity",
+    "allLogs": "All logs",
+    "noActivity": "No recorded activity yet",
+    "exec": {
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    }
+  }
+}

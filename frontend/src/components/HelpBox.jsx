@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { Info, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { HELP } from '../utils/helpTexts';
+import { HELP_EN } from '../utils/helpTexts.en';   // I18N_V1
+import { useTranslation } from 'react-i18next';
 
 function rich(text) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
@@ -12,7 +14,9 @@ function rich(text) {
 
 export default function HelpBox({ topic, className }) {
   const [open, setOpen] = useState(false);
-  const h = HELP[topic];
+  const { i18n } = useTranslation();
+  // I18N_V1: engleski tekst ako postoji, inace srpski (dok se modul ne prevede)
+  const h = (i18n.language === 'en' && HELP_EN[topic]) || HELP[topic];
   if (!h) return null;
   return (
     <div className={clsx('text-xs', className)}>

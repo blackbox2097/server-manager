@@ -1364,3 +1364,16 @@ END $$;
 DROP TABLE IF EXISTS scheduled_jobs_old;
 DROP TABLE IF EXISTS patch_schedule_runs_old;
 DROP TABLE IF EXISTS patch_schedules_old;
+
+-- I18N_V1 (9.12.2026): jezik interfejsa po korisniku ('en' podrazumevano, 'sr').
+-- Nalozi koji su postojali pre prevoda radili su na srpskom -> pri dodavanju kolone dobijaju 'sr'
+-- (vazi i za vracanje starijeg backup-a); novi nalozi dobijaju 'en'.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'users' AND column_name = 'language') THEN
+        ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'
+            CONSTRAINT users_language_check CHECK (language IN ('en', 'sr'));
+        UPDATE users SET language = 'sr';
+    END IF;
+END $$;

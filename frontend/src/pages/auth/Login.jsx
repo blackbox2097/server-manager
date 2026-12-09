@@ -4,6 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { Server, Eye, EyeOff } from 'lucide-react';
 import useAuthStore from '../../store/authStore';
 import { Alert, Spinner } from '../../components/ui';
+import { useTranslation } from 'react-i18next';   // I18N_V1
+import clsx from 'clsx';
+import { LANGUAGES } from '../../i18n';
 
 export default function Login() {
   const [form, setForm]     = useState({ username: '', password: '' });
@@ -12,16 +15,17 @@ export default function Login() {
   const [error, setError]   = useState('');
   const { login }   = useAuthStore();
   const navigate    = useNavigate();
+  const { t, i18n } = useTranslation();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.username || !form.password) { setError('Popuni oba polja'); return; }
+    if (!form.username || !form.password) { setError(t('login.fillBoth')); return; }
     setError(''); setLoading(true);
     try {
       await login(form.username, form.password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Greška pri prijavi');
+      setError(err.response?.data?.detail || t('login.error'));
     } finally {
       setLoading(false);
     }
@@ -36,14 +40,14 @@ export default function Login() {
             <Server size={24} className="text-white" />
           </div>
           <h1 className="text-xl font-semibold text-gray-100">Server Manager</h1>
-          <p className="text-sm text-gray-500 mt-1">Prijavi se na platformu</p>
+          <p className="text-sm text-gray-500 mt-1">{t('login.subtitle')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card space-y-4">
           {error && <Alert type="error" message={error} onClose={() => setError('')} />}
 
           <div>
-            <label className="label">Korisničko ime</label>
+            <label className="label">{t('login.username')}</label>
             <input className="input" type="text" autoFocus autoComplete="username"
               placeholder="superadmin"
               value={form.username}
@@ -51,7 +55,7 @@ export default function Login() {
           </div>
 
           <div>
-            <label className="label">Lozinka</label>
+            <label className="label">{t('login.password')}</label>
             <div className="relative">
               <input className="input pr-10" type={showPw ? 'text' : 'password'}
                 autoComplete="current-password"
@@ -66,11 +70,22 @@ export default function Login() {
           </div>
 
           <button type="submit" className="btn-primary w-full justify-center py-2.5" disabled={loading}>
-            {loading ? <Spinner size={16} /> : 'Prijavi se'}
+            {loading ? <Spinner size={16} /> : t('login.submit')}
           </button>
         </form>
 
-        <p className="text-center text-xs text-gray-700 mt-6">
+        {/* I18N_V1: jezik pre prijave (posle prijave vazi jezik iz korisnickog naloga) */}
+        <div className="flex justify-center gap-1 mt-6">
+          {LANGUAGES.map(l => (
+            <button key={l.code} type="button" title={l.label}
+              className={clsx('px-2 py-0.5 rounded text-xs font-medium uppercase transition-colors',
+                i18n.language === l.code ? 'bg-gray-800 text-gray-200' : 'text-gray-600 hover:text-gray-300')}
+              onClick={() => i18n.changeLanguage(l.code)}>
+              {l.code}
+            </button>
+          ))}
+        </div>
+        <p className="text-center text-xs text-gray-700 mt-3">
           Server Manager v{__APP_VERSION__}
         </p>
       </div>

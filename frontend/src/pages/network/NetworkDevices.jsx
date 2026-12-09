@@ -239,7 +239,10 @@ function InterfaceRow({ iface }) {
         {iface.mac_address && <div className="text-xs text-gray-600">{iface.mac_address}</div>}
       </div>
       <div className="text-right space-y-1">
-        <StatusBadge status={iface.oper_status === 'up' ? 'online' : (iface.oper_status === 'down' ? 'offline' : 'unknown')} />
+        {/* IFACE_UPDOWN_V1: isti bedz kao status uredjaja, ali tekst Up/Down */}
+        {iface.oper_status === 'up'   ? <StatusBadge status="online"  label="Up" />
+         : iface.oper_status === 'down' ? <StatusBadge status="offline" label="Down" />
+         : <StatusBadge status="unknown" />}
         {iface.last_metric_at && (
           <div className="text-xs text-gray-500 flex gap-2 justify-end">
             <span className="flex items-center gap-1"><ArrowDown size={12} />{formatNetSpeed(iface.in_kbps)}</span>

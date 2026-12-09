@@ -442,7 +442,10 @@ React + Vite + Tailwind; build se kopira u `/opt/servermanager/frontend/dist`.
 - `src/App.jsx` — rute, zaštita ruta (`superadminOnly`), jedini `ws.connect()`.
 - `src/store/authStore.js` — zustand sa `persist` (`localStorage` ključ `sm-auth`): korisnik,
   tokeni, tenanti, aktivni tenant.
-- `src/services/api.js` — axios (`/api`), dodaje JWT, na 401 osvežava token i ponavlja zahtev.
+- `src/services/api.js` — axios (`/api`), dodaje JWT i `Accept-Language` (jezik interfejsa), na
+  401 osvežava token i ponavlja zahtev.
+- `src/i18n/` — prevod interfejsa (i18next): `locales/en.json`, `locales/sr.json`; jezik korisnika
+  je u `users.language` (podrazumevano `en`), menja se preko `PUT /api/auth/language`.
 - `src/services/ws.js` — WebSocket sa ponovnim povezivanjem (eksponencijalno, do 30 s) i
   pretplatom `on(event, cb)`.
 - `src/pages/<oblast>/` — stranice po modulima; `src/components/` — deljene komponente (`ui/`,

@@ -1,0 +1,128 @@
+{
+  "common": {
+    "cancel": "Otkaži",
+    "confirm": "Potvrdi",
+    "save": "Sačuvaj",
+    "close": "Zatvori",
+    "ago": "pre {{value}}",
+    "unavailable": "Nedostupan"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "warning": "Upozorenje",
+    "unknown": "Nepoznato"
+  },
+  "lang": {
+    "label": "Jezik"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "servers": "Serveri",
+    "serverList": "Spisak servera",
+    "monitoring": "Monitoring",
+    "sshKeys": "SSH ključevi",
+    "networkDevices": "Mrežni uređaji",
+    "ups": "UPS",
+    "nas": "NAS",
+    "operations": "Operacije",
+    "scripts": "Skripte",
+    "execute": "Izvršavanje",
+    "patching": "Patching",
+    "scheduling": "Zakazivanje",
+    "automation": "Automatizacija",
+    "alerts": "Alarmi",
+    "logs": "Logovi",
+    "infrastructure": "Infrastruktura",
+    "sites": "Lokacije i rackovi",
+    "deviceModels": "Modeli uređaja",
+    "admin": "Admin",
+    "tenants": "Tenanti",
+    "operators": "Operateri",
+    "smtp": "SMTP",
+    "logsAll": "Logovi (svi tenanti)",
+    "backup": "Backup",
+    "version": "Verzija aplikacije"
+  },
+  "user": {
+    "superadmin": "Superadmin",
+    "operator": "Operater",
+    "changePassword": "Promeni lozinku",
+    "caCert": "CA sertifikat za web interfejse",
+    "logout": "Odjava"
+  },
+  "password": {
+    "title": "Promeni lozinku",
+    "current": "Trenutna lozinka",
+    "new": "Nova lozinka (minimum 10 karaktera)",
+    "confirmNew": "Potvrdi novu lozinku",
+    "allRequired": "Sva polja su obavezna",
+    "minLength": "Nova lozinka mora imati minimum 10 karaktera",
+    "mismatch": "Nove lozinke se ne poklapaju",
+    "changed": "Lozinka je uspešno promenjena!",
+    "error": "Greška pri promeni lozinke"
+  },
+  "ca": {
+    "intro": "Uvezi CA sertifikat Server Managera jednom, i web interfejsi uređaja na https (ESXi, Proxmox, iLO…) otvaraće se bez upozorenja.",
+    "download": "Preuzmi ServerManager-CA.crt",
+    "unavailable": "CA sertifikat nije dostupan"
+  },
+  "tenant": {
+    "label": "Tenant:",
+    "choose": "— Odaberi tenant —",
+    "none": "Nema tenanata — kreiraj u Admin panelu",
+    "refresh": "Osveži listu tenanata"
+  },
+  "login": {
+    "subtitle": "Prijavi se na platformu",
+    "username": "Korisničko ime",
+    "password": "Lozinka",
+    "submit": "Prijavi se",
+    "fillBoth": "Popuni oba polja",
+    "error": "Greška pri prijavi"
+  },
+  "ui": {
+    "diskCritical": "Drugi disk je kritičan — pogledaj detalje",
+    "resizeColumn": "Prevuci za širinu · dupli klik: najmanja širina",
+    "resetColumns": "Vrati podrazumevane širine kolona",
+    "sheet": "List1"
+  },
+  "dashboard": {
+    "subtitle": "Pregled infrastrukture — svi tenanti",
+    "appServer": "app server",
+    "total": "Ukupno",
+    "servers": "Serveri",
+    "networkDevices": "Mrežni uređaji",
+    "other": "Ostalo",
+    "device": "Uređaj",
+    "onBattery": "Na bateriji: {{count}}",
+    "replaceBattery": "Zameni bateriju: {{count}}",
+    "poolProblem": "Problem sa pool-om: {{count}}",
+    "problemServers": "Problematični serveri",
+    "problemDevices": "Problematični mrežni uređaji",
+    "allGood": "Sve je u redu — nema aktivnih problema",
+    "dismiss": "Sakrij (ponovo se pojavljuje pri sledećoj promeni statusa)",
+    "recentExecutions": "Poslednja izvršavanja",
+    "runScript": "Pokreni skriptu",
+    "noExecutions": "Još nema izvršavanja skripti",
+    "serverCount_one": "{{count}} server",
+    "serverCount_few": "{{count}} servera",
+    "serverCount_other": "{{count}} servera",
+    "okCount": "{{count}} ok",
+    "errorCount_one": "{{count}} greška",
+    "errorCount_few": "{{count}} greške",
+    "errorCount_other": "{{count}} grešaka",
+    "by": "od {{name}}",
+    "sendReport": "Pošalji izveštaj mejlom",
+    "sendReportFailed": "Slanje izveštaja nije uspelo — proveri da li su podešeni primaoci u sekciji Alarmi",
+    "recentActivity": "Poslednje aktivnosti",
+    "allLogs": "Svi logovi",
+    "noActivity": "Još nema zabeleženih aktivnosti",
+    "exec": {
+      "running": "U toku",
+      "done": "Završeno",
+      "failed": "Neuspešno",
+      "cancelled": "Otkazano"
+    }
+  }
+}

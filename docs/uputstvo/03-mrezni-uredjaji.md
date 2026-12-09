@@ -51,7 +51,7 @@ akcije (testiraj, web interfejs, izmeni, obriši).
 
 Klik na uređaj otvara njegove detalje:
 - opis uređaja (`sysDescr`)
-- interfejse sa stanjem, brzinom linka (samo za aktivne portove), MAC adresom, greškama i
+- interfejse sa stanjem (Up / Down), brzinom linka (samo za aktivne portove), MAC adresom, greškama i
   odbačenim paketima (discards)
 
 Pretraga, filter po statusu i izvoz u CSV su gore desno.
