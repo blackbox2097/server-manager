@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import { Modal, Alert, Spinner, ConfirmDialog, Badge } from '../../components/ui';
+import { Trans, useTranslation } from 'react-i18next';   // I18N_V1
 
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -15,13 +16,15 @@ function formatSize(bytes) {
 
 // BACKUP_KEY_V1: backup lozinka stiti ENCRYPTION_KEY koji ide u svaki *.smbak backup
 function KeyBadge({ b }) {
-  if (b.format === 'dump') return <span title="Stari format: samo baza, bez kljuca za sifrovanje"><Badge color="gray">samo baza</Badge></span>;
-  if (b.format === 'invalid') return <Badge color="red">neispravan</Badge>;
-  if (b.keyMatches === false) return <span title="Napravljen sa drugim kljucem za sifrovanje -- restore trazi backup lozinku iz tog vremena"><Badge color="yellow">drugi ključ</Badge></span>;
-  return <span title="Sadrzi bazu i kljuc za sifrovanje (zasticen backup lozinkom)"><Badge color="green">ključ uključen</Badge></span>;
+  const { t } = useTranslation();   // I18N_V1
+  if (b.format === 'dump') return <span title={t('admin.backup.kOld')}><Badge color="gray">{t('admin.backup.kOldBadge')}</Badge></span>;
+  if (b.format === 'invalid') return <Badge color="red">{t('admin.backup.kInvalid')}</Badge>;
+  if (b.keyMatches === false) return <span title={t('admin.backup.kOther')}><Badge color="yellow">{t('admin.backup.kOtherBadge')}</Badge></span>;
+  return <span title={t('admin.backup.kOk')}><Badge color="green">{t('admin.backup.kOkBadge')}</Badge></span>;
 }
 
 function PassphraseModal({ isSet, onClose, onDone }) {
+  const { t } = useTranslation();   // I18N_V1
   const [acc, setAcc] = useState('');
   const [p1, setP1] = useState('');
   const [p2, setP2] = useState('');
@@ -34,38 +37,37 @@ function PassphraseModal({ isSet, onClose, onDone }) {
       await api.put('/admin/backup/settings', { accountPassword: acc, passphrase: p1 });
       onDone();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Čuvanje nije uspelo');
+      setError(err.response?.data?.detail || t('admin.backup.saveFailed'));
       setSaving(false);
     }
   };
   return (
-    <Modal open={true} onClose={onClose} title={isSet ? 'Promeni backup lozinku' : 'Podesi backup lozinku'}>
+    <Modal open={true} onClose={onClose} title={isSet ? t('admin.backup.pwChange') : t('admin.backup.pwSetTitle')}>
       <div className="space-y-3">
         {error && <Alert type="error" message={error} />}
         <div className="bg-yellow-900/20 border border-yellow-800/50 rounded-lg p-3 text-xs text-yellow-300 space-y-1">
-          <p>Backup lozinka štiti ključ za šifrovanje koji ide u svaki backup. Aplikacija je ne čuva —
-            sačuvaj je u password manageru. Bez nje se backup ne može vratiti na drugoj instalaciji.</p>
-          {isSet && <p>Promena važi za nove backup-e. Postojeći backup-i ostaju zaštićeni lozinkom koja je važila kad su napravljeni.</p>}
+          <p>{t('admin.backup.pwInfo')}</p>
+          {isSet && <p>{t('admin.backup.pwInfoChange')}</p>}
         </div>
         <div>
-          <label className="label">Lozinka tvog naloga</label>
+          <label className="label">{t('admin.backup.accountPw')}</label>
           <input className="input" type="password" value={acc} onChange={e => setAcc(e.target.value)} autoComplete="current-password" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label">Backup lozinka (min. 12 karaktera)</label>
+            <label className="label">{t('admin.backup.bpw')}</label>
             <input className="input" type="password" value={p1} onChange={e => setP1(e.target.value)} autoComplete="new-password" />
           </div>
           <div>
-            <label className="label">Ponovi backup lozinku</label>
+            <label className="label">{t('admin.backup.bpw2')}</label>
             <input className="input" type="password" value={p2} onChange={e => setP2(e.target.value)} autoComplete="new-password" />
           </div>
         </div>
-        {p2 && p1 !== p2 && <p className="text-xs text-red-400">Lozinke se ne poklapaju</p>}
+        {p2 && p1 !== p2 && <p className="text-xs text-red-400">{t('admin.backup.pwMismatch')}</p>}
         <div className="flex justify-end gap-2 pt-2">
-          <button className="btn-secondary" onClick={onClose} disabled={saving}>Otkaži</button>
+          <button className="btn-secondary" onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={save} disabled={!valid || saving}>
-            {saving ? <Spinner size={14} /> : 'Sačuvaj'}
+            {saving ? <Spinner size={14} /> : t('common.save')}
           </button>
         </div>
       </div>
@@ -74,6 +76,7 @@ function PassphraseModal({ isSet, onClose, onDone }) {
 }
 
 function RestoreModal({ backup, onClose, onDone }) {
+  const { t } = useTranslation();   // I18N_V1
   const [summary, setSummary]     = useState(null);
   const [loading, setLoading]     = useState(true);
   const [confirmText, setConfirmText] = useState('');
@@ -86,7 +89,7 @@ function RestoreModal({ backup, onClose, onDone }) {
   useEffect(() => {
     api.get('/admin/backup/summary')
        .then(({ data }) => setSummary(data))
-       .catch(() => setError('Ne mogu da učitam trenutno stanje baze'))
+       .catch(() => setError(t('admin.backup.stateError')))
        .finally(() => setLoading(false));
   }, []);
 
@@ -100,19 +103,19 @@ function RestoreModal({ backup, onClose, onDone }) {
       window.dispatchEvent(new Event('sm-restore-started'));
       setInitiated(true);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Restore nije uspeo');
+      setError(err.response?.data?.detail || t('admin.backup.restoreFailed'));
       setRestoring(false);
     }
   };
 
   return (
-    <Modal open={true} onClose={initiated ? () => {} : onClose} title="Vrati bazu iz backup-a">
+    <Modal open={true} onClose={initiated ? () => {} : onClose} title={t('admin.backup.restoreTitle')}>
       {loading ? (
         <div className="flex justify-center py-8"><Spinner size={24} className="text-brand-500" /></div>
       ) : initiated ? (
         <div className="text-center py-6 space-y-3">
           <Loader2 size={32} className="mx-auto text-brand-500 animate-spin" />
-          <p className="text-sm text-gray-300">Restore je pokrenut — za koji trenutak se prikazuje napredak.</p>
+          <p className="text-sm text-gray-300">{t('admin.backup.restoreStarted')}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -121,31 +124,29 @@ function RestoreModal({ backup, onClose, onDone }) {
           <div className="bg-red-900/20 border border-red-800/50 rounded-lg p-3 flex gap-2">
             <AlertTriangle size={18} className="text-red-500 flex-shrink-0 mt-0.5" />
             <div className="text-sm text-red-300">
-              <p className="font-medium">Ovo će OBRISATI sve trenutne podatke i zameniti ih sadržajem iz backup fajla.</p>
-              <p className="text-xs text-red-400/80 mt-1">Ova akcija se ne može poništiti. Aplikacija će biti nedostupna dok se restore ne završi.</p>
+              <p className="font-medium">{t('admin.backup.wipe')}</p>
+              <p className="text-xs text-red-400/80 mt-1">{t('admin.backup.wipeSub')}</p>
             </div>
           </div>
 
           <div className="text-sm">
-            <p className="text-gray-400 mb-1">Backup fajl:</p>
+            <p className="text-gray-400 mb-1">{t('admin.backup.file')}</p>
             <p className="font-mono text-xs text-gray-300">{backup.filename}</p>
             <p className="text-xs text-gray-600">{new Date(backup.createdAt).toLocaleString('sr')} · {formatSize(backup.sizeBytes)}{backup.appVersion ? ` · v${backup.appVersion}` : ''}</p>
           </div>
 
           {backup.format === 'dump' && (
             <p className="text-xs text-yellow-400">
-              Stari format (samo baza, bez ključa za šifrovanje). Sačuvane lozinke će raditi samo ako je
-              ENCRYPTION_KEY isti kao kad je backup napravljen.
+              {t('admin.backup.oldFormat')}
             </p>
           )}
           {needsPass && (
             <div className="space-y-2">
               <p className="text-xs text-yellow-400">
-                Ovaj backup je napravljen sa drugim ključem za šifrovanje. Ključ iz backup-a zameniće
-                trenutni u /etc/servermanager/.env (stari .env se čuva kao .env.bak-…).
+                {t('admin.backup.otherKey')}
               </p>
               <div>
-                <label className="label">Backup lozinka iz vremena kad je backup napravljen</label>
+                <label className="label">{t('admin.backup.oldPw')}</label>
                 <input className="input" type="password" value={passphrase}
                   onChange={e => setPassphrase(e.target.value)} autoComplete="off" />
               </div>
@@ -154,28 +155,28 @@ function RestoreModal({ backup, onClose, onDone }) {
 
           {summary && (
             <div className="text-sm">
-              <p className="text-gray-400 mb-1.5">Trenutno u bazi (biće zamenjeno):</p>
+              <p className="text-gray-400 mb-1.5">{t('admin.backup.current')}</p>
               <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">Tenanti:</span> <span className="text-gray-200">{summary.tenants ?? '—'}</span></div>
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">Serveri:</span> <span className="text-gray-200">{summary.servers ?? '—'}</span></div>
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">Korisnici:</span> <span className="text-gray-200">{summary.users ?? '—'}</span></div>
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">Skripte:</span> <span className="text-gray-200">{summary.scripts ?? '—'}</span></div>
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">Izvršavanja:</span> <span className="text-gray-200">{summary.executions ?? '—'}</span></div>
-                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">SSH ključevi:</span> <span className="text-gray-200">{summary.sshKeys ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sTenants')}</span> <span className="text-gray-200">{summary.tenants ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sServers')}</span> <span className="text-gray-200">{summary.servers ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sUsers')}</span> <span className="text-gray-200">{summary.users ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sScripts')}</span> <span className="text-gray-200">{summary.scripts ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sExec')}</span> <span className="text-gray-200">{summary.executions ?? '—'}</span></div>
+                <div className="bg-gray-800/50 rounded-lg px-2 py-1.5"><span className="text-gray-500">{t('admin.backup.sKeys')}</span> <span className="text-gray-200">{summary.sshKeys ?? '—'}</span></div>
               </div>
             </div>
           )}
 
           <div>
-            <label className="label">Da bi potvrdio, upiši <span className="font-mono text-red-400">RESTORE</span> ispod:</label>
+            <label className="label"><Trans i18nKey="admin.backup.confirm" components={{ b: <span className="font-mono text-red-400" /> }} /></label>
             <input className="input" value={confirmText} onChange={e => setConfirmText(e.target.value)}
               placeholder="RESTORE" autoComplete="off" />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button className="btn-secondary" onClick={onClose} disabled={restoring}>Otkaži</button>
+            <button className="btn-secondary" onClick={onClose} disabled={restoring}>{t('common.cancel')}</button>
             <button className="btn-danger" onClick={handleRestore} disabled={confirmText !== 'RESTORE' || (needsPass && !passphrase) || restoring}>
-              {restoring ? <Spinner size={14} /> : 'Vrati bazu (nepovratno)'}
+              {restoring ? <Spinner size={14} /> : t('admin.backup.restoreBtn')}
             </button>
           </div>
         </div>
@@ -185,6 +186,7 @@ function RestoreModal({ backup, onClose, onDone }) {
 }
 
 export default function Backup() {
+  const { t } = useTranslation();   // I18N_V1
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -216,10 +218,10 @@ export default function Backup() {
     setCreating(true); setError(''); setSuccess('');
     try {
       await api.post('/admin/backup');
-      setSuccess('Backup uspešno kreiran.');
+      setSuccess(t('admin.backup.created'));
       fetchBackups();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Backup nije uspeo');
+      setError(err.response?.data?.detail || t('admin.backup.createFailed'));
     } finally {
       setCreating(false);
     }
@@ -236,7 +238,7 @@ export default function Backup() {
       a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (err) {
-      setError(`Preuzimanje nije uspelo${err.response?.status ? ` (HTTP ${err.response.status})` : ''}`);
+      setError(t('admin.backup.downloadFailed', { code: err.response?.status ? ` (HTTP ${err.response.status})` : '' }));
     } finally {
       setDownloading(null);
     }
@@ -249,7 +251,7 @@ export default function Backup() {
       setDelConfirm(null);
     } catch (err) {
       setDelConfirm(null);
-      setError(err.response?.data?.detail || 'Brisanje nije uspelo');
+      setError(err.response?.data?.detail || t('admin.backup.deleteFailed'));
     }
   };
 
@@ -261,10 +263,10 @@ export default function Backup() {
       const fd = new FormData();
       fd.append('file', file);
       await api.post('/admin/backup/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      setSuccess('Backup fajl otpremljen.');
+      setSuccess(t('admin.backup.uploaded'));
       fetchBackups();
     } catch (err) {
-      setError(err.response?.data?.detail || 'Otpremanje nije uspelo');
+      setError(err.response?.data?.detail || t('admin.backup.uploadFailed'));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -275,9 +277,9 @@ export default function Backup() {
     <div className="space-y-4 max-w-2xl">
       <div>
         <h1 className="text-lg font-semibold text-gray-100 flex items-center gap-2">
-          <Database size={18} /> Backup i restore baze
+          <Database size={18} /> {t('admin.backup.title')}
         </h1>
-        <p className="text-sm text-gray-500">Ručno pravljenje i vraćanje kompletne baze podataka</p>
+        <p className="text-sm text-gray-500">{t('admin.backup.subtitle')}</p>
       </div>
 
       {error   && <Alert type="error"   message={error}   onClose={() => setError('')} />}
@@ -286,56 +288,56 @@ export default function Backup() {
       <div className="card flex items-center justify-between">
         <div>
           <p className="text-sm font-medium text-gray-200 flex items-center gap-2">
-            <KeyRound size={14} /> Backup lozinka
+            <KeyRound size={14} /> {t('admin.backup.bpwTitle')}
             {keySettings && (passOk
-              ? <Badge color="green">podešena</Badge>
+              ? <Badge color="green">{t('admin.backup.bpwOk')}</Badge>
               : keySettings.passphraseSet
-                ? <Badge color="yellow">podešena za drugi ključ</Badge>
-                : <Badge color="red">nije podešena</Badge>)}
+                ? <Badge color="yellow">{t('admin.backup.bpwOther')}</Badge>
+                : <Badge color="red">{t('admin.backup.bpwNone')}</Badge>)}
           </p>
           <p className="text-xs text-gray-500">
-            Štiti ključ za šifrovanje (ENCRYPTION_KEY) koji ide u svaki backup
-            {keySettings?.updatedAt ? ` · menjana ${new Date(keySettings.updatedAt).toLocaleString('sr')}${keySettings.updatedBy ? ` (${keySettings.updatedBy})` : ''}` : ''}
+            {t('admin.backup.bpwDesc')}
+            {keySettings?.updatedAt ? `${t('admin.backup.changed', { when: new Date(keySettings.updatedAt).toLocaleString('sr') })}${keySettings.updatedBy ? ` (${keySettings.updatedBy})` : ''}` : ''}
           </p>
         </div>
         <button className="btn-secondary" onClick={() => setPassOpen(true)}>
-          {keySettings?.passphraseSet ? 'Promeni' : 'Podesi'}
+          {keySettings?.passphraseSet ? t('admin.backup.change') : t('admin.backup.set')}
         </button>
       </div>
 
       <div className="card flex items-center justify-between">
         <div>
-          <p className="text-sm font-medium text-gray-200">Napravi backup sada</p>
+          <p className="text-sm font-medium text-gray-200">{t('admin.backup.createNow')}</p>
           <p className="text-xs text-gray-500">
             {passOk
-              ? 'Kompletna kopija baze (pg_dump) + ključ za šifrovanje zaštićen backup lozinkom'
-              : 'Prvo podesi backup lozinku -- bez nje backup ne bi mogao da se vrati na drugoj instalaciji'}
+              ? t('admin.backup.createDesc')
+              : t('admin.backup.createNeedPw')}
           </p>
         </div>
         <button className="btn-primary" onClick={handleCreate} disabled={creating || !passOk}>
-          {creating ? <Spinner size={14} /> : <><Database size={14} /> Backup sada</>}
+          {creating ? <Spinner size={14} /> : <><Database size={14} /> {t('admin.backup.backupNow')}</>}
         </button>
       </div>
 
       <div className="card flex items-center justify-between">
         <div>
-          <p className="text-sm font-medium text-gray-200">Otpremi backup fajl</p>
-          <p className="text-xs text-gray-500">Za vraćanje backup-a preuzetog ranije ili sa drugog servera</p>
+          <p className="text-sm font-medium text-gray-200">{t('admin.backup.upload')}</p>
+          <p className="text-xs text-gray-500">{t('admin.backup.uploadDesc')}</p>
         </div>
         <button className="btn-secondary" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-          {uploading ? <Spinner size={14} /> : <><Upload size={14} /> Otpremi</>}
+          {uploading ? <Spinner size={14} /> : <><Upload size={14} /> {t('admin.backup.uploadBtn')}</>}
         </button>
         <input ref={fileInputRef} type="file" accept=".smbak,.dump" className="hidden" onChange={handleUpload} />
       </div>
 
       <div className="card p-0 overflow-hidden">
         <div className="px-4 py-3 border-b border-gray-800">
-          <p className="text-sm font-medium text-gray-300">Sačuvani backup-i ({backups.length})</p>
+          <p className="text-sm font-medium text-gray-300">{t('admin.backup.saved', { count: backups.length })}</p>
         </div>
         {loading ? (
           <div className="flex justify-center py-8"><Spinner size={24} className="text-brand-500" /></div>
         ) : backups.length === 0 ? (
-          <div className="py-8 text-center text-gray-600 text-sm">Nema sačuvanih backup-a</div>
+          <div className="py-8 text-center text-gray-600 text-sm">{t('admin.backup.none')}</div>
         ) : (
           <div className="divide-y divide-gray-800/50">
             {backups.map(b => (
@@ -348,16 +350,16 @@ export default function Backup() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <button className="btn-ghost py-1 px-2" onClick={() => handleDownload(b.filename)} title="Preuzmi"
+                  <button className="btn-ghost py-1 px-2" onClick={() => handleDownload(b.filename)} title={t('admin.backup.download')}
                     disabled={downloading === b.filename}>
                     {downloading === b.filename ? <Spinner size={14} /> : <Download size={14} />}
                   </button>
                   <button className="btn-ghost py-1 px-2 text-yellow-500 hover:text-yellow-400"
-                    onClick={() => setRestoreTarget(b)} title="Vrati bazu iz ovog backup-a">
+                    onClick={() => setRestoreTarget(b)} title={t('admin.backup.restoreThis')}>
                     <RotateCcw size={14} />
                   </button>
                   <button className="btn-ghost py-1 px-2 text-red-500 hover:text-red-400"
-                    onClick={() => setDelConfirm(b)} title="Obriši">
+                    onClick={() => setDelConfirm(b)} title={t('admin.delete')}>
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -370,7 +372,7 @@ export default function Backup() {
       {passOpen && (
         <PassphraseModal isSet={!!keySettings?.passphraseSet}
           onClose={() => setPassOpen(false)}
-          onDone={() => { setPassOpen(false); setSuccess('Backup lozinka sačuvana.'); fetchKeySettings(); }} />
+          onDone={() => { setPassOpen(false); setSuccess(t('admin.backup.pwSaved')); fetchKeySettings(); }} />
       )}
 
       {restoreTarget && (
@@ -383,8 +385,8 @@ export default function Backup() {
 
       <ConfirmDialog
         open={!!delConfirm}
-        title="Obriši backup"
-        message={`Da li si siguran da hoćeš da obrišeš "${delConfirm?.filename}"?`}
+        title={t('admin.backup.delTitle')}
+        message={t('admin.backup.delMsg', { name: delConfirm?.filename })}
         danger
         onConfirm={() => handleDelete(delConfirm.filename)}
         onCancel={() => setDelConfirm(null)}

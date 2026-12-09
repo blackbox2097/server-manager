@@ -6,6 +6,7 @@
 // i odmah posle pokretanja restore-a ('sm-restore-started').
 import React, { useEffect, useRef, useState } from 'react';
 import { Server, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';   // I18N_V1
 
 const STALE_MS = 10 * 60 * 1000;   // "running" bez promene duze od 10 min = zaostao fajl
 
@@ -23,6 +24,7 @@ function elapsed(fromIso) {
 }
 
 export default function RestoreGate({ children }) {
+  const { t } = useTranslation();   // I18N_V1
   const [st, setSt] = useState(null);
   const [seenRunning, setSeenRunning] = useState(false);
   const [, tick] = useState(0);
@@ -52,11 +54,11 @@ export default function RestoreGate({ children }) {
     const started = () => startPolling(20000);
     window.addEventListener('sm-backend-down', down);
     window.addEventListener('sm-restore-started', started);
-    const t = setInterval(() => tick(x => x + 1), 1000);
+    const iv = setInterval(() => tick(x => x + 1), 1000);
     return () => {
       window.removeEventListener('sm-backend-down', down);
       window.removeEventListener('sm-restore-started', started);
-      clearInterval(t);
+      clearInterval(iv);
       if (polling.current) clearInterval(polling.current);
     };
   }, []);
@@ -77,7 +79,7 @@ export default function RestoreGate({ children }) {
           <div className="w-9 h-9 bg-brand-600 rounded-lg flex items-center justify-center"><Server size={18} className="text-white" /></div>
           <div>
             <div className="text-gray-100 font-semibold">Server Manager</div>
-            <div className="text-xs text-gray-500">Vraćanje baze iz backup-a{st?.backup ? ` — ${st.backup}` : ''}</div>
+            <div className="text-xs text-gray-500">{t('admin.restore.title')}{st?.backup ? ` — ${st.backup}` : ''}</div>
           </div>
         </div>
 
@@ -91,38 +93,36 @@ export default function RestoreGate({ children }) {
               <div className="h-full bg-brand-500 transition-all duration-700" style={{ width: `${st.percent}%` }} />
             </div>
             <div className="flex justify-between text-xs text-gray-500">
-              <span>Korak {st.step} od {st.steps} · {st.percent}%</span>
-              <span>trajanje {elapsed(st.started_at)}</span>
+              <span>{t('admin.restore.step', { step: st.step, steps: st.steps, pct: st.percent })}</span>
+              <span>{t('admin.restore.duration', { t: elapsed(st.started_at) })}</span>
             </div>
             {st.detail && <div className="text-xs text-gray-500 font-mono truncate">{st.detail}</div>}
             <p className="text-sm text-gray-400 pt-2">
-              Aplikacija je nedostupna dok restore traje. Ne zatvaraj server i ne pokreći ništa drugo —
-              ova stranica će se sama ažurirati.
+              {t('admin.restore.unavailable')}
             </p>
           </div>
         )}
 
         {finished && st.state === 'done' && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-green-400 font-medium"><CheckCircle2 size={20} /> Restore je završen</div>
-            <p className="text-sm text-gray-400">Baza je vraćena iz backup-a, šema je ažurirana na trenutnu verziju i aplikacija je ponovo pokrenuta.
-              Prijavi se ponovo — važe korisnici i lozinke iz backup-a.</p>
+            <div className="flex items-center gap-2 text-green-400 font-medium"><CheckCircle2 size={20} /> {t('admin.restore.done')}</div>
+            <p className="text-sm text-gray-400">{t('admin.restore.doneText')}</p>
             {st.detail && <p className="text-xs text-gray-500">{st.detail}</p>}
-            <button className="btn-primary" onClick={toLogin}>Na prijavu</button>
+            <button className="btn-primary" onClick={toLogin}>{t('admin.restore.toLogin')}</button>
           </div>
         )}
 
         {finished && st.state === 'failed' && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-red-400 font-medium"><XCircle size={20} /> Restore nije uspeo</div>
+            <div className="flex items-center gap-2 text-red-400 font-medium"><XCircle size={20} /> {t('admin.restore.failed')}</div>
             <p className="text-sm text-gray-300">{st.detail}</p>
-            <p className="text-sm text-gray-400">Baza je vraćena na stanje pre pokušaja (sigurnosna kopija), i aplikacija je ponovo pokrenuta.</p>
+            <p className="text-sm text-gray-400">{t('admin.restore.failedText')}</p>
             {st.log_tail?.length > 0 && (
               <pre className="text-[11px] leading-snug text-gray-400 bg-gray-900 border border-gray-800 rounded-lg p-3 max-h-56 overflow-auto whitespace-pre-wrap">
                 {st.log_tail.join('\n')}
               </pre>
             )}
-            <button className="btn-secondary" onClick={() => window.location.reload()}>Zatvori</button>
+            <button className="btn-secondary" onClick={() => window.location.reload()}>{t('admin.restore.close')}</button>
           </div>
         )}
       </div>

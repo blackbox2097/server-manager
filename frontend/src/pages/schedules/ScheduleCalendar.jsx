@@ -9,7 +9,7 @@ import api from '../../services/api';
 import { Spinner } from '../../components/ui';
 import { describeSchedule, DAYS, dayShort } from '../../utils/scheduleText';
 import { useTranslation } from 'react-i18next';   // I18N_V1
-import i18n, { dateLocale } from '../../i18n';
+import i18n, { dateLocale, nameLocale } from '../../i18n';
 
 // I18N_V1: label je kljuc prevoda
 const CAT = {
@@ -25,7 +25,7 @@ const STATE = {
 };
 // I18N_V1: kratki nazivi dana (Pon..Ned) i meseca po jeziku interfejsa
 const wd = (i) => dayShort(DAYS[i]);
-const monthName = (d) => d.toLocaleDateString(dateLocale(), { month: 'long' });
+const monthName = (d) => d.toLocaleDateString(nameLocale(), { month: 'long' });
 const HOUR_PX = 32;
 const SCRIPT_MIN = 30;   // skripta nema trajanje -- u nedeljnom prikazu blok od 30 min
 
@@ -335,7 +335,7 @@ function DayPanel({ tenantId, day, items, focusId, onClose, onEdit, onRunNow, ca
           <h3 className="font-semibold text-gray-100">
             {i18n.language === 'sr'
               ? `${wd((day.getDay() + 6) % 7)}, ${day.getDate()}. ${monthName(day)} ${day.getFullYear()}.`
-              : day.toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
+              : day.toLocaleDateString(nameLocale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}
           </h3>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-300"><X size={18} /></button>
         </div>

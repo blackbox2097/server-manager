@@ -3,7 +3,7 @@
 // Cron je standardni (dan u nedelji 0/7 = nedelja); backend ga isto tumaci (services/schedules.py).
 // I18N_V1: opis rasporeda i nazivi dana po jeziku interfejsa (srpski ima padeze i rod, pa se recenice
 // slazu u kodu, ne iz prevoda); poruke greske i nazivi nacina su u prevodima (schedule.*).
-import i18n, { dateLocale } from '../i18n';
+import i18n, { dateLocale, nameLocale } from '../i18n';
 const isEn = () => i18n.language !== 'sr';
 
 export const DAYS = [   // redosled prikaza: Pon..Ned (cron broj u polju n)
@@ -193,7 +193,7 @@ function describeEn(cron, runOnceAt) {
 export function fmtWhen(iso) {
   if (!iso) return '';
   const d = new Date(iso);
-  const day = d.toLocaleDateString(dateLocale(), { weekday: 'short' });
+  const day = d.toLocaleDateString(nameLocale(), { weekday: 'short' });
   return `${day} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 

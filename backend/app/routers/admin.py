@@ -24,10 +24,14 @@ class TenantUp(BaseModel):
 class UserIn(BaseModel):
     username: str; password: str | None = None; fullName: str | None = None
     email: str | None = None; authType: str = "local"; ldapDn: str | None = None
+    language: str = "en"   # I18N_V1: jezik interfejsa operatera
 
 class UserUp(BaseModel):
     fullName: str | None = None; email: str | None = None
     active: bool | None = None; password: str | None = None
+    language: str | None = None   # I18N_V1
+
+LANGUAGES = ("en", "sr")   # I18N_V1
 
 class Assignment(BaseModel):
     tenantId: str; permScriptsRun: bool = False; permScriptsManage: bool = False
@@ -95,7 +99,7 @@ async def delete_tenant(tid: str, req: Request, user=Depends(require_superadmin)
 @router.get("/users")
 async def list_users(user=Depends(require_superadmin)):
     rows = await fetch(
-        """SELECT u.id, u.username, u.full_name, u.email, u.role, u.auth_type,
+        """SELECT u.id, u.username, u.full_name, u.email, u.role, u.auth_type, u.language,
                   u.active, u.last_login_at, u.last_login_ip, u.created_at,
                   COALESCE(json_agg(json_build_object(
                       'tenantId', t.id, 'tenantName', t.name, 'tenantColor', t.color,
@@ -124,13 +128,15 @@ async def create_user(body: UserIn, req: Request, user=Depends(require_superadmi
     # LDAP_HIDDEN_V1 (4.12.2026): LDAP prijava jos ne postoji -- operater sa tim tipom ne bi mogao da se prijavi
     if body.authType != "local":
         raise HTTPException(400, "LDAP prijava još nije podržana -- koristi lokalni nalog")
+    if body.language not in LANGUAGES:
+        raise HTTPException(400, "Nepoznat jezik")
     pw = hash_password(body.password) if body.authType == "local" and body.password else None
     try:
         row = await fetchrow(
-            """INSERT INTO users (username, password_hash, full_name, email, role, auth_type, ldap_dn, created_by)
-               VALUES ($1,$2,$3,$4,'operator',$5,$6,$7)
-               RETURNING id, username, full_name, role, auth_type, active, created_at""",
-            body.username, pw, body.fullName, body.email, body.authType, body.ldapDn, user["id"])
+            """INSERT INTO users (username, password_hash, full_name, email, role, auth_type, ldap_dn, created_by, language)
+               VALUES ($1,$2,$3,$4,'operator',$5,$6,$7,$8)
+               RETURNING id, username, full_name, role, auth_type, active, created_at, language""",
+            body.username, pw, body.fullName, body.email, body.authType, body.ldapDn, user["id"], body.language)
         await log_event("user.create", user_id=user["id"], username=user.get("username"),
                         ip_address=_ip(req), resource_type="user", resource_id=str(row["id"]),
                         details={"username": body.username, "authType": body.authType})
@@ -146,12 +152,15 @@ async def update_user(uid: str, body: UserUp, req: Request, user=Depends(require
     if body.password:
         if len(body.password) < 10: raise HTTPException(400, "Minimum 10 karaktera")
         pw = hash_password(body.password)
+    if body.language is not None and body.language not in LANGUAGES:
+        raise HTTPException(400, "Nepoznat jezik")
     row = await fetchrow(
         """UPDATE users SET full_name=COALESCE($1,full_name), email=COALESCE($2,email),
            active=COALESCE($3,active), password_hash=COALESCE($4,password_hash),
-           auth_type=CASE WHEN $4::text IS NOT NULL THEN 'local' ELSE auth_type END
-           WHERE id=$5 AND role='operator' RETURNING id, username, full_name, email, active""",
-        body.fullName, body.email, body.active, pw, uid)
+           auth_type=CASE WHEN $4::text IS NOT NULL THEN 'local' ELSE auth_type END,
+           language=COALESCE($6,language)
+           WHERE id=$5 AND role='operator' RETURNING id, username, full_name, email, active, language""",
+        body.fullName, body.email, body.active, pw, uid, body.language)
     if not row: raise HTTPException(404, "Operater nije pronadjen")
     await log_event("user.update", user_id=user["id"], username=user.get("username"),
                     ip_address=_ip(req), resource_type="user", resource_id=uid,

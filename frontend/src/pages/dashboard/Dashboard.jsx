@@ -11,7 +11,7 @@ import useAuthStore from '../../store/authStore';
 import { MeterBar, DiskCell, Spinner, formatUptime, StatusBadge } from '../../components/ui';   // DASH_BADGE_V1
 import { LogRow } from '../servers/Logs';
 import { useTranslation } from 'react-i18next';   // I18N_V1
-import i18n, { dateLocale } from '../../i18n';
+import i18n, { dateLocale, nameLocale } from '../../i18n';
 
 function HostStatusBar() {
   const { t } = useTranslation();
@@ -31,7 +31,7 @@ function HostStatusBar() {
   }, []);
 
   const timeStr = now.toLocaleTimeString(dateLocale());
-  const dateStr = now.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateStr = now.toLocaleDateString(nameLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="card flex items-center justify-between flex-wrap gap-4 py-3">

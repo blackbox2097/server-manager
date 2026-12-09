@@ -16,8 +16,11 @@ napraviti git tag `vX.Y.Z`.
   (spisak, forma, Monitoring, SSH ključevi, VM/kontejneri, terminal, procesi), Mrežni uređaji, UPS,
   NAS, Skripte, Izvršavanje, Automatizacija, Zakazivanje (lista, kalendar, opis rasporeda rečima),
   Patching, Alarmi, Logovi (i svi tenanti, sa nazivima svih audit akcija), Infrastruktura
-  (lokacije, prostorije, rackovi, uređaji, kablovi, logički prikaz, modeli uređaja) — ostali
-  moduli se prevode redom. Tip kabla i boja čuvaju se kao i do sada, prevode se samo pri prikazu. U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
+  (lokacije, prostorije, rackovi, uređaji, kablovi, logički prikaz, modeli uređaja) i
+  Administracija (tenanti, operateri, SMTP, backup/restore i ekran tokom restore-a). Tip kabla i
+  boja čuvaju se kao i do sada, prevode se samo pri prikazu. Format datuma i vremena je isti na oba
+  jezika (9. 12. 2026. 14:05); po jeziku se menjaju samo nazivi dana i meseci.
+- Superadmin bira jezik operatera pri kreiranju i izmeni naloga (novi operater: engleski). U Logovima su dodati nazivi i za akcije koje ih ranije nisu imale (pravila automatizacije,
   otkazivanje skripte, automatski SSH ključ, blokirana prijava).
 - Ispravka: uključivanje/isključivanje pravila automatizacije brisalo je izabrani server na kome
   se skripta izvršava (pravilo se vraćalo na „server događaja“).

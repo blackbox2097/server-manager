@@ -266,7 +266,9 @@ Interfejs je na engleskom (podrazumevano) i srpskom (I18N_V1, `i18next` + `react
 - Promenljivi deo: `t('dashboard.by', { name })` sa `{{name}}` u tekstu.
 - Množina: `t('dashboard.serverCount', { count })` i ključevi `_one` / `_few` / `_other` (srpski
   ima tri oblika: 1 server, 2 servera, 5 servera; engleski `_one` / `_other`).
-- Datumi i brojevi: `toLocaleString(dateLocale())` (`sr-Latn-RS` ili `en-GB`), ne fiksni `'sr'`.
+- Datumi: format je **isti na oba jezika** — `toLocaleString(dateLocale())` (uvek `sr-Latn-RS`).
+  Kad se ispisuju nazivi dana ili meseca (`weekday` / `month: 'long'|'short'`), koristi se
+  `nameLocale()` (`sr-Latn-RS` ili `en-GB`).
 - Nazivi koji su isti na oba jezika (Online, Offline, Dashboard, UPS, NAS, Switch/Router) ipak
   idu kroz ključ, da bi se mogli promeniti na jednom mestu.
 - Jezik korisnika je u bazi (`users.language`, menja se u korisničkom meniju — `PUT

@@ -41,7 +41,9 @@ const applyDocLang = (lng) => {
 applyDocLang(i18n.language);
 i18n.on('languageChanged', applyDocLang);
 
-// Locale za datume i brojeve (toLocaleString itd.)
-export const dateLocale = () => (i18n.language === 'sr' ? 'sr-Latn-RS' : 'en-GB');
+// Format datuma/vremena je ISTI na oba jezika (9.12.2026. 14:05) -- dateLocale() je uvek srpski.
+// Samo nazivi dana i meseci (weekday / month: 'long'|'short') idu po jeziku -> nameLocale().
+export const dateLocale = () => 'sr-Latn-RS';
+export const nameLocale = () => (i18n.language === 'sr' ? 'sr-Latn-RS' : 'en-GB');
 
 export default i18n;
