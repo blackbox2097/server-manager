@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, Users as UsersIcon, Key } from 'lucide-react';
 import api from '../../services/api';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select } from '../../components/ui';   // ALERTS_COLS_V1
 import clsx from 'clsx';
 import { Trans, useTranslation } from 'react-i18next';   // I18N_V1
 import { LANGUAGES } from '../../i18n';
@@ -102,9 +102,9 @@ function UserForm({ operator, tenants, onSave, onClose }) {
         </div>
         <div>
           <label className="label">{t('admin.users.language')}</label>
-          <select className="input" value={form.language} onChange={e => setForm(f => ({ ...f, language: e.target.value }))}>
+          <Select className="input" value={form.language} onChange={e => setForm(f => ({ ...f, language: e.target.value }))}>
             {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
-          </select>
+          </Select>
         </div>
         {/* LDAP_HIDDEN_V1 (4.12.2026): izbor LDAP-a sakriven dok LDAP prijava ne postoji --
             svi novi operateri su lokalni; nova lozinka prebacuje postojeceg LDAP operatera na lokalni */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Edit, Trash2, Zap, History, Search } from 'lucide-react';
-import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select } from '../../components/ui';
+import { Plus, Edit, Copy, Trash2, Zap, History, Search } from 'lucide-react';   // RULE_COPY_V1
+import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select, copyName } from '../../components/ui';
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { useTranslation } from 'react-i18next';   // I18N_V1
@@ -299,6 +299,10 @@ export default function Automation() {
                           <button className="btn-ghost py-1 px-2" onClick={() => setModal(r)} title={t('common.edit')}>
                             <Edit size={13} />
                           </button>
+                          <button className="btn-ghost py-1 px-2" title={t('common.copy')}
+                            onClick={() => setModal({ ...r, id: undefined, _copyOf: r.name, name: copyName(r.name, rules.map(x => x.name)) })}>
+                            <Copy size={13} />
+                          </button>
                           <button className="btn-ghost py-1 px-2 text-red-500 hover:text-red-400"
                             onClick={() => setDelConfirm(r)} title={t('common.delete')}>
                             <Trash2 size={13} />
@@ -352,7 +356,7 @@ export default function Automation() {
       )}
 
       <Modal open={!!modal} onClose={() => setModal(null)}
-        title={modal === 'add' ? t('automation.newTitle') : t('common.editTitle', { name: modal?.name })}>
+        title={modal === 'add' ? t('automation.newTitle') : modal?._copyOf ? t('common.copyTitle', { name: modal._copyOf }) : t('common.editTitle', { name: modal?.name })}>
         {modal && (
           <RuleForm
             tenantId={tenantId}

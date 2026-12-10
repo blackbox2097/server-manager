@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Bell, Plus, Trash2, Mail } from 'lucide-react';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Alert, Spinner, ConfirmDialog } from '../../components/ui';
+import { Alert, Spinner, ConfirmDialog, Select } from '../../components/ui';   // ALERTS_COLS_V1
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n, { LANGUAGES } from '../../i18n';
 
@@ -122,7 +122,7 @@ export default function Alerts() {
   if (loading)   return <div className="flex justify-center py-12"><Spinner size={28} className="text-brand-500" /></div>;
 
   return (
-    <div className="space-y-4 max-w-xl">
+    <div className="space-y-4 max-w-5xl">
       <div>
         <h1 className="text-lg font-semibold text-gray-100 flex items-center gap-2">
           <Bell size={18} /> {t('alerts.title')}
@@ -136,6 +136,8 @@ export default function Alerts() {
         <Alert type="info" message={t('alerts.readOnly')} />
       )}
 
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="space-y-4">
       <div className="card space-y-3">
         <label className="flex items-center justify-between cursor-pointer">
           <div>
@@ -213,6 +215,8 @@ export default function Alerts() {
         ))}
       </div>
 
+      </div>
+
       <div className="card space-y-3">
         <p className="text-sm font-medium text-gray-300 flex items-center gap-1.5">
           <Mail size={14} /> {t('alerts.recipients', { count: recipients.length })}
@@ -225,10 +229,10 @@ export default function Alerts() {
             <div key={r.id} className="flex items-center justify-between bg-gray-800/50 rounded-lg px-3 py-2">
               <span className="text-sm text-gray-300 flex-1 truncate">{r.email}</span>
               {canManage ? (
-                <select className="input py-0.5 px-2 text-xs w-auto mr-1" title={t('alerts.mailLang')}
+                <Select className="input py-0.5 px-2 text-xs w-auto mr-1" title={t('alerts.mailLang')}
                   value={r.language || 'en'} onChange={e => handleLang(r, e.target.value)}>
                   {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
-                </select>
+                </Select>
               ) : (
                 <span className="text-xs text-gray-500 uppercase mr-1" title={t('alerts.mailLang')}>{r.language || 'en'}</span>
               )}
@@ -246,14 +250,15 @@ export default function Alerts() {
             <input className="input flex-1" type="email" placeholder={t('alerts.emailPh')}
               value={newEmail} onChange={e => setNewEmail(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleAddEmail()} />
-            <select className="input w-auto flex-shrink-0" title={t('alerts.mailLang')} value={newLang} onChange={e => setNewLang(e.target.value)}>
+            <Select className="input w-auto flex-shrink-0" title={t('alerts.mailLang')} value={newLang} onChange={e => setNewLang(e.target.value)}>
               {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}
-            </select>
+            </Select>
             <button className="btn-secondary flex-shrink-0" onClick={handleAddEmail} disabled={addingEmail || !newEmail.trim()}>
               {addingEmail ? <Spinner size={14} /> : <><Plus size={14} /> {t('alerts.add')}</>}
             </button>
           </div>
         )}
+      </div>
       </div>
 
       <ConfirmDialog

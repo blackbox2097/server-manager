@@ -36,9 +36,8 @@ class ScheduleIn(BaseModel):
     notifyAlways: bool = False
     # skripte
     scriptId: str | None = None
-    serverIds: list[str] = []
+    serverIds: list[str] = []            # PATCH_MULTI_V1: i patching -- prazno = svi serveri tenanta
     # patching
-    serverId: str | None = None          # None = svi serveri tenanta
     action: str = "check_only"
     durationMin: int = 180
     autoReboot: bool = False
@@ -94,10 +93,12 @@ async def _validate(tid: str, body: ScheduleIn) -> tuple[str | None, datetime | 
             raise HTTPException(400, "Trajanje mora biti 15 min do 24 h")
         if not (1 <= body.maxParallel <= 20):
             raise HTTPException(400, "Paralelno: 1 do 20 servera")
-        if body.serverId and not await fetchrow(
-                "SELECT 1 FROM servers WHERE id=$1 AND tenant_id=$2 AND active AND os_type = ANY($3::text[])",
-                body.serverId, tid, list(psvc.PATCHABLE_OS)):
-            raise HTTPException(400, "Server ne pripada ovom tenantu ili ne podrzava patching")
+        if body.serverIds:
+            n = await fetch(
+                """SELECT id FROM servers WHERE tenant_id=$1 AND id = ANY($2::uuid[]) AND active
+                     AND os_type = ANY($3::text[])""", tid, body.serverIds, list(psvc.PATCHABLE_OS))
+            if len(n) != len(set(body.serverIds)):
+                raise HTTPException(400, "Jedan ili vise odabranih servera ne pripada ovom tenantu ili ne podrzava patching")
         applies = body.action != "check_only"
         params = {"action": body.action, "duration_min": body.durationMin,
                   "auto_reboot": body.autoReboot and applies, "pause_updaters": body.pauseUpdaters and applies,
@@ -199,8 +200,8 @@ async def _save(tid: str, sid: str | None, body: ScheduleIn, user: dict, req: Re
     is_patch = body.category == "patch"
     vals = (body.name, cron, once, body.active, body.notifyOnFailure, body.notifyAlways,
             body.scriptId if not is_patch else None,
-            body.serverIds if not is_patch else [],
-            body.serverId if is_patch else None,
+            list(dict.fromkeys(body.serverIds)),
+            None,                                    # server_id se vise ne koristi
             params, is_patch and user["role"] == "superadmin", user.get("username"))  # jsonb kodek radi json.dumps
     try:
         if sid:
@@ -310,7 +311,9 @@ async def occurrences(tid: str, start: datetime, end: datetime, category: str | 
         if r["category"] == "patch":
             srv = await ps.servers_for(ps.flat(r))
             d["target_ids"] = [str(x["id"]) for x in srv]
-            d["target"] = f"samo {r['server_name']}" if r["server_id"] else f"svi serveri tenanta ({len(srv)})"
+            nm = d["server_names"]
+            d["target"] = ((", ".join(nm) if len(nm) <= 3 else f"{len(nm)} servera") if r["server_ids"]
+                           else f"svi serveri tenanta ({len(srv)})")
         else:
             d["target_ids"] = d["server_ids"]
             d["target"] = ", ".join(d["server_names"]) if len(d["server_names"]) <= 3 else f"{len(d['server_names'])} servera"

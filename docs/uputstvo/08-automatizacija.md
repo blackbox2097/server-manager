@@ -6,6 +6,9 @@ proveru servisa.
 
 Za pravljenje i izmenu pravila potrebna je dozvola „Upravljanje skriptama“.
 
+Dugme **Kopiraj** u listi otvara formu za novo pravilo sa podešavanjima postojećeg (naziv dobija
+„(kopija)“); pravilo se pravi tek klikom na „Sačuvaj“.
+
 ## Pravilo
 
 Automatizacija → **Novo pravilo**:

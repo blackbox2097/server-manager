@@ -22,6 +22,9 @@ Actions in the list:
 - **Run now** — works even when the schedule is paused
 - **Pause / Activate** — a paused schedule does not run, but stays saved
 - **Edit**, **Delete**
+- **Copy** — opens the form for a new schedule with all the settings of the copied one (the name
+  gets “(copy)”); nothing is saved until “Save” is clicked. Useful for the same rule with another
+  schedule or other servers
 
 ## New schedule
 
@@ -66,10 +69,12 @@ A missed run (e.g. the application was not running at that time) is not made up 
 - **Scope:**
   - **All servers of the tenant** — a tenant policy; it does not apply to servers that have their
     own policy
-  - **Only: <server>** — a server policy; it completely replaces all tenant policies for that server
-    while it is active
+  - **Selected servers** — a server policy; it applies to the servers checked in the list and
+    completely replaces all tenant policies for those servers while it is active. The same policy
+    does not have to be created separately for each server.
 - **Duration** — the longest time the policy may run (maintenance window).
-- **Servers in parallel** — how many servers are updated at the same time (2 by default).
+- **Servers in parallel** — how many servers are updated at the same time (2 by default; with
+  selected servers available when at least two are selected).
 - **Restart the server if needed** — only within the duration.
 - Email: **Send an alert if something fails or is skipped** and/or **Always send a report**. After
   every run one summary email goes out for all servers.
@@ -78,6 +83,8 @@ A missed run (e.g. the application was not running at that time) is not made up 
 
 - If several policies apply to a tenant, they all run, one after another, in the order they are
   scheduled. A run that has waited longer than its duration is skipped.
+- When a server is deleted, it is removed from all policies; a policy for which it was the only
+  server is deleted together with it.
 - A paused server policy puts the server back under the tenant's policies. A server is completely
   excluded from automatic patching with the switch **No automatic patching for this server**
   (Patching → server → Policy).

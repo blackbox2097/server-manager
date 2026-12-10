@@ -179,6 +179,7 @@ EXACT: dict[str, tuple[str | None, str]] = {
     "Trajanje mora biti 15 min do 24 h": (None, "The duration must be 15 min to 24 h"),
     "Paralelno: 1 do 20 servera": (None, "In parallel: 1 to 20 servers"),
     "Server ne pripada ovom tenantu ili ne podrzava patching": ("Server ne pripada ovom tenantu ili ne podržava patching", "The server does not belong to this tenant or does not support patching"),
+    "Jedan ili vise odabranih servera ne pripada ovom tenantu ili ne podrzava patching": ("Jedan ili više odabranih servera ne pripada ovom tenantu ili ne podržava patching", "One or more selected servers do not belong to this tenant or do not support patching"),   # PATCH_MULTI_V1
     "Kategorija rasporeda ne moze da se menja": ("Kategorija rasporeda ne može da se menja", "The schedule category cannot be changed"),
     "Raspored sa tim nazivom već postoji u ovom tenantu": (None, "A schedule with that name already exists in this tenant"),
     "Skripta rasporeda vise ne postoji": ("Skripta rasporeda više ne postoji", "The schedule's script no longer exists"),

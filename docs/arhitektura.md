@@ -322,6 +322,9 @@ kao `snmp.py`).
 
 Pravila patching politika (`patch_schedule.py`):
 
+- Obuhvat je `schedules.server_ids`: prazna lista = politika tenanta, inače politika servera za
+  izabrane servere (`server_id` se više ne koristi; PATCH_MULTI_V1). Brisanje servera ga uklanja iz
+  lista; politika kojoj je bio jedini server briše se zajedno sa njim (audit `schedule.delete`).
 - Politika na nivou servera potpuno zamenjuje politike tenanta za taj server. Neaktivna politika
   servera vraća server pod politike tenanta. Potpuno isključenje je prekidač „Bez automatskog
   patchinga“.

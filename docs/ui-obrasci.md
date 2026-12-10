@@ -37,7 +37,7 @@ Kod frontenda je u `frontend/src/`. Stanje: verzija 1.0.0, decembar 2026.
 | `label` | Natpis iznad polja |
 | `badge-{green,red,yellow,gray,blue,purple,orange}` | Bedževi (najčešće kroz `<Badge color=…>`) |
 | `meter-bar`, `meter-fill` | Trake za procente (kroz `<MeterBar>`) |
-| `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom (bez animacije uz „smanji pokrete“). Kartica unutar druge kartice ne izranja sama, nego zajedno sa roditeljem (CARD_NESTED_V1) |
+| `card-solid` | Uz `card`, za panel koji pluta preko drugog sadržaja (npr. panel uređaja u racku): puna pozadina i okvir, bez stapanja i animacije. Svaka obična `card` se ka dnu stapa sa pozadinom (okvir bledi ka dnu) i blago izranja pri otvaranju stranice, jedna za drugom po redosledu na stranici — i kad su u različitim omotačima, npr. sekcije sa naslovom (bez animacije uz „smanji pokrete“). Redosled postavlja `useCardStagger` na `<main>` u Layout-u, ne CSS; pri promeni tenanta kartice se sakriju dok ne stignu novi podaci (API zahtevi završeni, DOM miran), pa sve ponovo izranjaju redom (CARD_STAGGER_V1). Stranica zato ne treba ništa posebno da radi — dovoljna je klasa `card`. Kartica unutar druge kartice ne izranja sama, nego zajedno sa roditeljem (CARD_NESTED_V1) |
 | `nav-active` | Aktivna stavka sidebara: indigo sleva nadesno do providnog, tanka svetla traka levo |
 | `row-active` | Izabrani red u listi (npr. server na Monitoring-u): indigo **zdesna nalevo**, traka desno, prigušenije od `nav-active` jer je površina veća |
 | `glass` | Kontrole u traci iznad liste (pretraga, filteri, izvoz): providne sa zamućenjem, kao padajući meniji. Dodaje se uz `input`/`btn-secondary` |
@@ -77,6 +77,7 @@ Ostale deljene komponente:
 | `charts/RingGauge` | Prsten za jednu „glavnu“ vrednost u % (detalji servera na Monitoring-u): boja serije iz grafikona kad je u redu (`colors`, npr. `CHART_COLOR_PAIRS[i]`), žuto/crveno na istim pragovima kao `MeterBar`, broj u sredini. `inverse` za vrednosti gde je nisko loše (baterija: ≤ 40 žuto, ≤ 20 crveno). U redovima tabela ostaje `MeterBar` |
 | `Select` | **Umesto `<select>` svuda** (forme i filteri): isti API (`className`, `value`, `onChange` sa `e.target.value`, `disabled`, deca `<option>`/`<optgroup>`), ali lista je u stilu `dropdown-down`/`dropdown-up` — nativnu listu crta OS i ne može se stilizovati. Lista je u portalu (ne seče je modal), okreće se nagore kad dole nema mesta; tastatura: strelice, Enter, Esc. Vrednosti su stringovi, kao kod nativnog |
 | `layout/Layout` | Sidebar, izbor tenanta, korisnički meni |
+| `useDismiss(open, onClose, ...refs)` | **Svaki sopstveni padajući meni/popover** (`dropdown-down`/`dropdown-up`): zatvara ga klik van datih elemenata i taster Esc. Ref se kači na zajednički omotač dugmeta i menija (`<div className="relative" ref=…>`), pa klik na samo dugme i dalje radi kao prekidač. `Select` ovo ima ugrađeno |
 
 ## 4. Raspored stranice
 

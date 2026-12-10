@@ -1,5 +1,5 @@
 // src/components/layout/Layout.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';   // MENU_DISMISS_V1
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Server, Activity, Terminal, BookOpen, Users,
@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';   // I18N_V1
 import { LANGUAGES } from '../../i18n';
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
-import { Modal, Alert, Spinner } from '../ui';
+import { Modal, Alert, Spinner, useDismiss, useCardStagger } from '../ui';   // CARD_STAGGER_V1
 import HelpBox from '../HelpBox';
 
 // Sidebar: stavka ({ to }) ili grupa ({ id, label, items }) -- redosled je redosled u meniju.
@@ -124,11 +124,13 @@ function ChangePasswordModal({ open, onClose }) {
 function TopTenantSelector({ tenants, activeTenant, setActiveTenant, onRefresh, loading }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  useDismiss(open, () => setOpen(false), boxRef);
 
   return (
     <div className="flex items-center gap-2 px-4 lg:px-6 py-2.5 border-b border-gray-800 flex-shrink-0">
       <span className="text-xs text-gray-600 flex-shrink-0">{t('tenant.label')}</span>
-      <div className="relative">
+      <div className="relative" ref={boxRef}>
         <button
           onClick={() => setOpen(o => !o)}
           className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm transition-colors">
@@ -179,6 +181,10 @@ export default function Layout({ children }) {
 
   const [sideOpen,     setSideOpen]     = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef(null);
+  const mainRef = useRef(null);
+  useCardStagger(mainRef, activeTenant?.id || null);
+  useDismiss(userMenuOpen, () => setUserMenuOpen(false), userMenuRef);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [refreshing,   setRefreshing]   = useState(false);
   const [caOpen,       setCaOpen]       = useState(false);   // WEBPROXY_TLS_V1
@@ -336,7 +342,7 @@ export default function Layout({ children }) {
 
         {/* User meni */}
         <div className="p-3 border-t border-gray-800">
-          <div className="relative">
+          <div className="relative" ref={userMenuRef}>
             <button
               onClick={() => setUserMenuOpen(o => !o)}
               className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-800 transition-colors">
@@ -409,7 +415,7 @@ export default function Layout({ children }) {
             loading={refreshing}
           />
         )}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6 min-w-0">
+        <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden p-4 lg:p-6 min-w-0">
           {children}
         </main>
       </div>

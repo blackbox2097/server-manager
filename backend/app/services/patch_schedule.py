@@ -13,6 +13,8 @@
 # - propusteno izvrsavanje se ne nadoknadjuje (misfire 10 min); mejl: alarm kad nesto ne uspe / uvek
 # SCHED_UNIFIED_V1 (3.12.2026): politike su redovi tabele schedules (category='patch', opcije u params),
 # istorija je schedule_runs; registraciju, cron i "jednom" radi services/schedules.py, ovde je izvrsilac.
+# PATCH_MULTI_V1 (10.12.2026): politika servera vazi za listu izabranih servera (schedules.server_ids);
+# prazna lista = politika tenanta. Server iz bar jedne aktivne politike servera izlazi iz politika tenanta.
 import asyncio
 import logging
 import re
@@ -70,11 +72,15 @@ def flat(row) -> dict:
 async def fire(row: dict, occ: datetime, manual: bool, user: dict | None = None) -> dict:
     """Izvrsilac za core.schedules: novo izvrsavanje politike (red u schedule_runs) u pozadini."""
     p = flat(row)
-    srv = await fetchrow("SELECT name FROM servers WHERE id=$1", p["server_id"]) if p.get("server_id") else None
+    sids = list(p.get("server_ids") or [])
+    srv_label = None
+    if sids:
+        nm = [x["name"] for x in await fetch("SELECT name FROM servers WHERE id = ANY($1::uuid[]) ORDER BY name", sids)]
+        srv_label = ", ".join(nm[:3]) + (f" +{len(nm) - 3}" if len(nm) > 3 else "") if nm else None
     r = await fetchrow(
         """INSERT INTO schedule_runs (tenant_id, schedule_id, category, schedule_name, server_name, occurrence, ends_at, manual)
            VALUES ($1, $2, 'patch', $3, $4, $5, $6, $7) ON CONFLICT (schedule_id, occurrence) DO NOTHING RETURNING id""",
-        p["tenant_id"], p["id"], p["name"], srv["name"] if srv else None, occ,
+        p["tenant_id"], p["id"], p["name"], srv_label, occ,
         occ + timedelta(minutes=int(p["duration_min"])), manual)
     if not r:
         raise ValueError("Politika je upravo pokrenuta -- pokusaj ponovo za minut")
@@ -88,16 +94,17 @@ async def fire(row: dict, occ: datetime, manual: bool, user: dict | None = None)
 async def servers_for(sched: dict) -> list[dict]:
     """Politika servera -> taj server. Politika tenanta -> serveri tenanta koji nemaju
     sopstvenu politiku. Iskljuceni serveri nikad."""
-    if sched["server_id"]:
+    if sched.get("server_ids"):
         rows = await fetch(
             """SELECT id, name, patch_require_approval FROM servers
-               WHERE id=$1 AND active AND NOT patch_automation_off AND os_type = ANY($2::text[])""",
-            sched["server_id"], list(svc.PATCHABLE_OS))
+               WHERE id = ANY($1::uuid[]) AND active AND NOT patch_automation_off AND os_type = ANY($2::text[])
+               ORDER BY name""",
+            list(sched["server_ids"]), list(svc.PATCHABLE_OS))
     else:
         rows = await fetch(
             """SELECT s.id, s.name, s.patch_require_approval FROM servers s
                WHERE s.tenant_id=$1 AND s.active AND NOT s.patch_automation_off AND s.os_type = ANY($2::text[])
-                 AND NOT EXISTS (SELECT 1 FROM schedules ps WHERE ps.category = 'patch' AND ps.server_id = s.id
+                 AND NOT EXISTS (SELECT 1 FROM schedules ps WHERE ps.category = 'patch' AND s.id = ANY(ps.server_ids)
                                  AND ps.active)  -- SCHED_OWN_ACTIVE_V1: pauzirana politika servera ne iskljucuje tenant
                ORDER BY s.name""", sched["tenant_id"], list(svc.PATCHABLE_OS))
     return [dict(r) for r in rows]
@@ -115,9 +122,9 @@ async def effective(tenant_id: str) -> list[dict]:
            WHERE tenant_id=$1 AND active AND os_type = ANY($2::text[])""", tenant_id, list(svc.PATCHABLE_OS))
     out = []
     for s in rows:
-        own = [p for p in scheds if p["server_id"] == s["id"] and p["active"]]  # SCHED_OWN_ACTIVE_V1
+        own = [p for p in scheds if s["id"] in (p["server_ids"] or []) and p["active"]]  # SCHED_OWN_ACTIVE_V1
         scope = "off" if s["patch_automation_off"] else ("own" if own else "tenant")
-        mine = [] if scope == "off" else (own if own else [p for p in scheds if p["server_id"] is None])
+        mine = [] if scope == "off" else (own if own else [p for p in scheds if not p["server_ids"]])
         items = []
         for p in mine:
             if not p["active"]:

@@ -5,8 +5,14 @@ const api = axios.create({
   timeout: 30000,
 });
 
+// CARD_STAGGER_V1: broj API zahteva u toku -- posle promene tenanta kartice ponovo izranjaju
+// tek kad se zahtevi završe (useCardStagger u components/ui)
+export const netActivity = { inflight: 0 };
+const _netDone = () => { netActivity.inflight = Math.max(0, netActivity.inflight - 1); };
+
 // Request interceptor — dodaj JWT
 api.interceptors.request.use((config) => {
+  netActivity.inflight += 1;
   // Importuj store dinamički da izbegnemo circular dependency
   const token = JSON.parse(localStorage.getItem('sm-auth') || '{}')?.state?.accessToken;
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -25,8 +31,9 @@ function processQueue(error, token = null) {
 }
 
 api.interceptors.response.use(
-  (res) => res,
+  (res) => { _netDone(); return res; },
   async (error) => {
+    _netDone();
     const original = error.config;
     // RESTORE_V2: backend ne odgovara (ugasen/restartuje se) -> RestoreGate proverava da li traje restore
     if (!error.response || [502, 503, 504].includes(error.response.status)) {

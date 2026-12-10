@@ -38,11 +38,10 @@
     -webkit-mask-composite: xor;
     mask-composite: exclude;
   }
-  .card:nth-child(2) { animation-delay: 0.06s; }
-  .card:nth-child(3) { animation-delay: 0.12s; }
-  .card:nth-child(4) { animation-delay: 0.18s; }
-  .card:nth-child(5) { animation-delay: 0.24s; }
-  .card:nth-child(n+6) { animation-delay: 0.3s; }
+  /* CARD_STAGGER_V1: redosled izranjanja (animation-delay) postavlja useCardStagger u Layout-u --
+     po redosledu na stranici, i kad su kartice u različitim omotačima. Dok se posle promene
+     tenanta čekaju novi podaci, kartice su sakrivene (data-restage na <main>). */
+  [data-restage] .card { visibility: hidden; }
   /* CARD_NESTED_V1: kartica u kartici (npr. StatCard u StatRow na Dashboard-u) ne animira se sama --
      inace kasni za roditeljem (sopstveni delay, providnost se mnozi) i "dostize" ga posle */
   .card .card { animation: none; }

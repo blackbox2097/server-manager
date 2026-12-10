@@ -6,6 +6,9 @@ run a service check.
 
 Creating and editing rules requires the “Managing scripts” permission.
 
+The **Copy** button in the list opens the form for a new rule with the settings of an existing one
+(the name gets “(copy)”); the rule is created only when “Save” is clicked.
+
 ## Rule
 
 Automation → **New rule**:

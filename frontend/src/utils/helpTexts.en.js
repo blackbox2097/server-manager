@@ -17,7 +17,7 @@ export const HELP_EN = {
     title: 'Patching policies — which servers do they apply to?',
     items: [
       'A **tenant policy** (“All servers of the tenant”) applies to all servers of the tenant that support patching.',
-      'A **server policy** (“Only: server”) completely replaces the tenant policies for that server — while it is active. If you pause it, the server goes back under the tenant policies.',
+      'A **server policy** (“Selected servers”) applies to the servers checked in it and completely replaces the tenant policies for those servers — while it is active. If you pause it, the servers go back under the tenant policies.',   // PATCH_MULTI_V1
       'If several policies apply, all of them run, in the order they are scheduled.',
       'To exclude a server from automatic patching completely, turn on “No automatic patching” in the server window (Patching → server → Policy).',
       'On servers where a superadmin approves applying, a policy not saved by a superadmin only checks for updates.',

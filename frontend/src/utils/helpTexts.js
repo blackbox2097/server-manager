@@ -27,7 +27,7 @@ export const HELP = {
     title: 'Politike patchinga — za koje servere važe?',
     items: [
       '**Politika tenanta** („Svi serveri tenanta“) važi za sve servere tenanta koji podržavaju patching.',
-      '**Politika servera** („Samo: server“) potpuno zamenjuje politike tenanta za taj server — dok je aktivna. Ako je pauziraš, server se vraća pod politike tenanta.',
+      '**Politika servera** („Izabrani serveri“) važi za servere štiklirane u njoj i potpuno zamenjuje politike tenanta za te servere — dok je aktivna. Ako je pauziraš, serveri se vraćaju pod politike tenanta.',   // PATCH_MULTI_V1
       'Ako važi više politika, sve se izvršavaju, redom kojim su zakazane.',
       'Da server potpuno izuzmeš iz automatskog patchinga, uključi „Bez automatskog patchinga“ u prozoru servera (Patching → server → Politika).',
       'Na serverima gde primenu odobrava superadmin, politika koju nije sačuvao superadmin samo proverava ažuriranja.',

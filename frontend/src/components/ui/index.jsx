@@ -7,6 +7,99 @@ import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, Chevro
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n from '../../i18n';
+import { netActivity } from '../../services/api';   // CARD_STAGGER_V1
+
+// ── useDismiss: zatvaranje menija klikom van njega ili tasterom Esc ───────────  MENU_DISMISS_V1
+// refs: elementi koji se računaju kao „unutra“ (dugme + meni, ili zajednički omotač)
+export function useDismiss(open, onClose, ...refs) {
+  const cb = useRef(onClose);
+  cb.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = e => { if (!refs.some(r => r.current?.contains(e.target))) cb.current(); };
+    const onKey = e => { if (e.key === 'Escape') cb.current(); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);  // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+// ── copyName: naziv kopije koji ne postoji u listi ─────────────────────────── RULE_COPY_V1
+// "Naziv (kopija)", pa "Naziv (kopija 2)", "Naziv (kopija 3)"...
+export function copyName(name, existing = []) {
+  const names = new Set(existing);
+  const sfx = i18n.t('common.copySuffix');
+  let n = `${name} (${sfx})`, i = 2;
+  while (names.has(n)) n = `${name} (${sfx} ${i++})`;
+  return n;
+}
+
+// ── useCardStagger: kartice izranjaju redom ──────────────────────────────────── CARD_STAGGER_V1
+// Posmatra koren (main u Layout-u): svaka nova kartica najvišeg nivoa (ne unutar druge kartice)
+// dobija kašnjenje po redosledu na stranici -- i kad su kartice u različitim omotačima (sekcije sa
+// naslovom). Kartice koje stignu u roku od BATCH_GAP_MS nastavljaju isti niz.
+// replayKey (tenant): pri promeni kartice se sakriju, sačeka se da se API zahtevi završe i DOM
+// smiri, pa sve ponovo izranjaju redom -- kao pri otvaranju stranice.
+const STAGGER_MS = 60, STAGGER_MAX = 8, BATCH_GAP_MS = 350, QUIET_MS = 120, REPLAY_TIMEOUT_MS = 5000;
+function topCards(nodes) {
+  const out = new Set();
+  const isTop = el => !el.parentElement?.closest('.card');
+  nodes.forEach(n => {
+    if (n.nodeType !== 1) return;
+    if (n.matches('.card') && isTop(n)) out.add(n);
+    n.querySelectorAll('.card').forEach(c => { if (isTop(c)) out.add(c); });
+  });
+  return [...out].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+}
+export function useCardStagger(rootRef, replayKey) {
+  const st = useRef({ idx: 0, last: 0, lastMut: 0, timer: null, key: undefined });
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const s = st.current;
+    const stagger = (cards) => {
+      const now = performance.now();
+      if (now - s.last > BATCH_GAP_MS) s.idx = 0;
+      s.last = now;
+      cards.forEach(el => { el.style.animationDelay = `${Math.min(s.idx++, STAGGER_MAX) * STAGGER_MS}ms`; });
+    };
+    stagger(topCards([...root.children]));
+    const obs = new MutationObserver(muts => {
+      s.lastMut = performance.now();
+      const added = [];
+      muts.forEach(m => m.addedNodes.forEach(n => added.push(n)));
+      const cards = topCards(added);
+      if (cards.length) stagger(cards);
+    });
+    obs.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => obs.disconnect();
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const s = st.current, root = rootRef.current;
+    if (s.key === undefined) { s.key = replayKey; return; }
+    if (s.key === replayKey || !root) return;
+    s.key = replayKey;
+    const start = performance.now();
+    root.setAttribute('data-restage', '');
+    clearTimeout(s.timer);
+    const tick = () => {
+      const now = performance.now();
+      const busy = netActivity.inflight > 0 || now - s.lastMut < QUIET_MS || now - start < QUIET_MS;
+      if (busy && now - start < REPLAY_TIMEOUT_MS) { s.timer = setTimeout(tick, 40); return; }
+      const cards = topCards([...root.children]);
+      cards.forEach(el => { el.style.animation = 'none'; });
+      root.removeAttribute('data-restage');
+      void root.offsetHeight;   // restart CSS animacije
+      cards.forEach((el, i) => { el.style.animation = ''; el.style.animationDelay = `${Math.min(i, STAGGER_MAX) * STAGGER_MS}ms`; });
+      s.idx = cards.length; s.last = performance.now();
+    };
+    s.timer = setTimeout(tick, 40);
+    return () => { clearTimeout(s.timer); root.removeAttribute('data-restage'); };
+  }, [replayKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 // ── Spinner ───────────────────────────────────────────────────────────────────
 export function Spinner({ size = 16, className }) {

@@ -436,12 +436,27 @@ async def open_server_web(tid: str, sid: str, req: Request, kind: str = "server"
 @router.delete("/{tid}/servers/{sid}")
 async def delete_server(tid: str, sid: str, req: Request, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_servers_manage")
+    # PATCH_MULTI_V1: patching politika kojoj je ovo bio jedini server brise se zajedno sa njim
+    # (prazna lista bi znacila "svi serveri tenanta"); iz ostalih rasporeda server se samo uklanja
     row = await fetchrow(
         """WITH d AS (DELETE FROM servers WHERE id=$1 AND tenant_id=$2 RETURNING id, name),
+                p AS (DELETE FROM schedules WHERE tenant_id=$2 AND category='patch'
+                        AND server_ids = ARRAY[$1::uuid] AND EXISTS (SELECT 1 FROM d)
+                      RETURNING id, name),
                 u AS (UPDATE schedules SET server_ids = array_remove(server_ids, d.id)
-                      FROM d WHERE d.id = ANY(schedules.server_ids))  -- SCHED_UNIFIED_V1
-           SELECT id, name FROM d""", sid, tid)
+                      FROM d WHERE d.id = ANY(schedules.server_ids)
+                        AND schedules.id NOT IN (SELECT id FROM p))  -- SCHED_UNIFIED_V1
+           SELECT id, name,
+                  (SELECT array_agg(id::text) FROM p) AS p_ids,
+                  (SELECT array_agg(name) FROM p) AS p_names FROM d""", sid, tid)
     if not row: raise HTTPException(404, "Server nije pronadjen")
+    if row["p_ids"]:
+        from app.services import schedules as sched_core
+        for pid, pname in zip(row["p_ids"], row["p_names"]):
+            sched_core.unregister(pid)
+            await log_event("schedule.delete", user_id=user["id"], username=user.get("username"),
+                            tenant_id=tid, ip_address=_ip(req), resource_type="schedule", resource_id=pid,
+                            details={"name": pname, "category": "Patching", "deletedWithServer": row["name"]})
     from app.services.webproxy import close_for_resource  # WEBPROXY_SRV_V1
     await close_for_resource(sid)
     await log_event("server.delete", user_id=user["id"], username=user.get("username"),

@@ -3,11 +3,11 @@
 // Zamenjuje "Zakazano" za skripte i tab "Zakazano" na stranici Patching.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Trash2, Edit, Play, CalendarClock, PauseCircle, PlayCircle, Search, ShieldAlert, List, CalendarDays } from 'lucide-react';
+import { Plus, Trash2, Edit, Copy, Play, CalendarClock, PauseCircle, PlayCircle, Search, ShieldAlert, List, CalendarDays } from 'lucide-react';   // RULE_COPY_V1
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select, copyName } from '../../components/ui';
 import ScheduleBuilder from '../../components/ScheduleBuilder';
 import HelpBox from '../../components/HelpBox';
 import ScheduleCalendar from './ScheduleCalendar';
@@ -39,7 +39,11 @@ function subline(s) {
     const srv = s.server_names.length > 3 ? t('schedule.sub.servers', { count: s.server_names.length }) : s.server_names.join(', ');
     return `${s.script_name || '—'} · ${srv || t('schedule.sub.noServers')}`;
   }
-  return `${actionLabel(s.action)}${s.auto_reboot ? ' + restart' : ''} · ${s.server_id ? t('schedule.sub.only', { name: s.server_name }) : t('schedule.sub.allServers')} · ${t('schedule.sub.upTo', { min: s.duration_min })}`;
+  // PATCH_MULTI_V1: politika servera = lista izabranih servera
+  const n = s.server_names.length;
+  const scope = n === 0 ? t('schedule.sub.allServers')
+    : n > 3 ? t('schedule.sub.servers', { count: n }) : t('schedule.sub.only', { name: s.server_names.join(', ') });
+  return `${actionLabel(s.action)}${s.auto_reboot ? ' + restart' : ''} · ${scope} · ${t('schedule.sub.upTo', { min: s.duration_min })}`;
 }
 
 function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, servers, patchServers, isSuperadmin, onSave, onClose }) {
@@ -60,14 +64,17 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
   const [action, setAction] = useState(schedule?.action || 'check_only');
   const [duration, setDuration] = useState(schedule?.duration_min ?? 180);
   const [maxParallel, setMaxParallel] = useState(schedule?.max_parallel ?? 2);
-  const [serverId, setServerId] = useState(schedule?.server_id || '');
+  const [patchScope, setPatchScope] = useState(schedule?.category === 'patch' && schedule?.server_ids?.length ? 'servers' : 'tenant');
   const [autoReboot, setAutoReboot] = useState(schedule?.auto_reboot ?? false);
   const [pauseUpdaters, setPauseUpdaters] = useState(schedule?.pause_updaters ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const applies = action !== 'check_only';
-  const approvalServers = patchServers.filter(s => s.patch_require_approval && (!serverId || s.id === serverId));
+  const patchIds = new Set(patchServers.map(s => s.id));
+  const patchSelected = [...selected].filter(id => patchIds.has(id));
+  const ownScope = patchScope === 'servers';
+  const approvalServers = patchServers.filter(s => s.patch_require_approval && (!ownScope || selected.has(s.id)));
   const toggleServer = (id) => setSelected(prev => {
     const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n;
   });
@@ -78,11 +85,13 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
     if (w.error) { setError(w.error); return; }
     if (category === 'script' && !scriptId) { setError(t('schedule.form.chooseScript2')); return; }
     if (category === 'script' && !selected.size) { setError(t('schedule.form.chooseServer')); return; }
+    if (category === 'patch' && ownScope && !patchSelected.length) { setError(t('schedule.form.chooseServer')); return; }
     setSaving(true); setError('');
     const payload = {
       category, name, cronExpression: w.cron, runOnceAt: w.runOnceAt, active, notifyOnFailure, notifyAlways,
-      scriptId: scriptId || null, serverIds: [...selected],
-      serverId: serverId || null, action, durationMin: parseInt(duration, 10) || 0,
+      scriptId: scriptId || null,
+      serverIds: category === 'script' ? [...selected] : (ownScope ? patchSelected : []),
+      action, durationMin: parseInt(duration, 10) || 0,
       maxParallel: parseInt(maxParallel, 10) || 1, autoReboot, pauseUpdaters,
     };
     try {
@@ -94,6 +103,21 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
       setError(Array.isArray(d) ? d[0]?.msg : (d || t('schedule.form.saveError')));
     } finally { setSaving(false); }
   };
+
+  const serverList = (list) => (
+    <div className="max-h-64 overflow-y-auto space-y-1 border border-gray-800 rounded-lg p-2">
+      {list.length === 0 && <p className="text-xs text-gray-600 p-2">{t('schedule.form.noServers')}</p>}
+      {list.map(s => (
+        <label key={s.id}
+          className={clsx('flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+            selected.has(s.id) ? 'bg-brand-900/40 border border-brand-700' : 'bg-gray-800/50 border border-transparent hover:bg-gray-800')}>
+          <input type="checkbox" className="accent-brand-500" checked={selected.has(s.id)} onChange={() => toggleServer(s.id)} />
+          <span className="text-sm text-gray-300">{s.name}</span>
+          <span className="text-xs text-gray-600">{s.ip_address}</span>
+        </label>
+      ))}
+    </div>
+  );
 
   const check = (on, set, label, disabled = false) => (
     <label className={clsx('flex items-center gap-2 cursor-pointer', disabled && 'opacity-40')}>
@@ -140,18 +164,7 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
               </div>
               <div>
                 <label className="label">{t('schedule.form.servers', { count: selected.size })}</label>
-                <div className="max-h-64 overflow-y-auto space-y-1 border border-gray-800 rounded-lg p-2">
-                  {servers.length === 0 && <p className="text-xs text-gray-600 p-2">{t('schedule.form.noServers')}</p>}
-                  {servers.map(s => (
-                    <label key={s.id}
-                      className={clsx('flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                        selected.has(s.id) ? 'bg-brand-900/40 border border-brand-700' : 'bg-gray-800/50 border border-transparent hover:bg-gray-800')}>
-                      <input type="checkbox" className="accent-brand-500" checked={selected.has(s.id)} onChange={() => toggleServer(s.id)} />
-                      <span className="text-sm text-gray-300">{s.name}</span>
-                      <span className="text-xs text-gray-600">{s.ip_address}</span>
-                    </label>
-                  ))}
-                </div>
+                {serverList(servers)}
               </div>
             </>
           ) : (
@@ -166,11 +179,17 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
               </div>
               <div>
                 <label className="label">{t('schedule.form.scope')}</label>
-                <Select className="input" value={serverId} onChange={e => setServerId(e.target.value)}>
-                  <option value="">{t('schedule.form.scopeAll')}</option>
-                  {patchServers.map(s => <option key={s.id} value={s.id}>{t('schedule.form.scopeOnly', { name: s.name })}</option>)}
+                <Select className="input" value={patchScope} onChange={e => setPatchScope(e.target.value)}>
+                  <option value="tenant">{t('schedule.form.scopeAll')}</option>
+                  <option value="servers">{t('schedule.form.scopeSelected')}</option>
                 </Select>
-                {serverId && <p className="text-xs text-gray-500 mt-1">{t('schedule.form.scopeHint')}</p>}
+                {ownScope && (
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs text-gray-500">{t('schedule.form.scopeSelectedN', { count: patchSelected.length })}</p>
+                    {serverList(patchServers)}
+                    <p className="text-xs text-gray-500">{t('schedule.form.scopeHint')}</p>
+                  </div>
+                )}
                 <HelpBox topic="patchScope" className="mt-2" />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -180,7 +199,7 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
                 </div>
                 <div>
                   <label className="label">{t('schedule.form.parallel')}</label>
-                  <input className="input" type="number" min={1} max={20} value={maxParallel} onChange={e => setMaxParallel(e.target.value)} disabled={!!serverId} />
+                  <input className="input" type="number" min={1} max={20} value={maxParallel} onChange={e => setMaxParallel(e.target.value)} disabled={ownScope && patchSelected.length < 2} />
                 </div>
               </div>
               <p className="text-xs text-gray-600 -mt-2">{t('schedule.form.durationHint')}</p>
@@ -392,6 +411,10 @@ export default function Schedules() {
                           {s.active ? <PauseCircle size={14} /> : <PlayCircle size={14} className="text-green-500" />}
                         </button>
                         <button className="btn-ghost py-1 px-2" onClick={() => setModal(s)} title={t('common.edit')}><Edit size={13} /></button>
+                        <button className="btn-ghost py-1 px-2" title={t('common.copy')}
+                          onClick={() => setModal({ ...s, id: undefined, _copyOf: s.name, name: copyName(s.name, (list || []).map(x => x.name)) })}>
+                          <Copy size={13} />
+                        </button>
                         <button className="btn-ghost py-1 px-2 text-red-500 hover:text-red-400" onClick={() => setDelConfirm(s)} title={t('common.delete')}><Trash2 size={13} /></button>
                       </>
                     )}
@@ -405,7 +428,7 @@ export default function Schedules() {
       )}
 
       <Modal open={!!modal} onClose={() => setModal(null)} size="xl"
-        title={modal === 'add' ? t('schedule.new') : t('common.editTitle', { name: modal?.name })}>
+        title={modal === 'add' ? t('schedule.new') : modal?._copyOf ? t('common.copyTitle', { name: modal._copyOf }) : t('common.editTitle', { name: modal?.name })}>
         {modal && (
           <ScheduleForm tenantId={tenantId} schedule={modal === 'add' ? null : modal}
             presetCategory={allowed.includes(catFilter) ? catFilter : null} allowed={allowed}

@@ -1243,8 +1243,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     notify_on_failure BOOLEAN     NOT NULL DEFAULT true,
     notify_always     BOOLEAN     NOT NULL DEFAULT false,
     script_id         UUID        REFERENCES scripts(id) ON DELETE CASCADE,   -- skripte
-    server_ids        UUID[]      NOT NULL DEFAULT '{}',                       -- skripte
-    server_id         UUID        REFERENCES servers(id) ON DELETE CASCADE,   -- patching: jedan server (NULL = tenant)
+    server_ids        UUID[]      NOT NULL DEFAULT '{}',                       -- skripte; patching: izabrani serveri ('{}' = politika tenanta)
+    server_id         UUID        REFERENCES servers(id) ON DELETE CASCADE,   -- PATCH_MULTI_V1: vise se ne koristi (sve je u server_ids)
     params            JSONB       NOT NULL DEFAULT '{}',
     set_by_superadmin BOOLEAN     NOT NULL DEFAULT false,
     created_by        UUID        REFERENCES users(id) ON DELETE SET NULL,
@@ -1358,6 +1358,10 @@ DO $$ BEGIN
             FOREIGN KEY (schedule_run_id) REFERENCES schedule_runs(id) ON DELETE SET NULL;
     END IF;
 END $$;
+
+-- PATCH_MULTI_V1 (10.12.2026): politika servera je lista server_ids; stara politika jednog servera -> lista od jednog
+UPDATE schedules SET server_ids = ARRAY[server_id], server_id = NULL
+ WHERE category = 'patch' AND server_id IS NOT NULL;
 
 -- DROP_OLD_V1 (3.12.2026, pred 1.0): stare tabele zakazivanja vise ne trebaju -- podaci su gore
 -- preneti u schedules/schedule_runs (i kad se vraca backup starije verzije: prvo migracija, pa brisanje)

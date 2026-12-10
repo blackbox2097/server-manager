@@ -22,6 +22,9 @@ Akcije u listi:
 - **Pokreni odmah** — radi i kada je raspored pauziran
 - **Pauziraj / Aktiviraj** — pauziran raspored se ne izvršava, ali ostaje sačuvan
 - **Uredi**, **Obriši**
+- **Kopiraj** — otvara formu za novo zakazivanje sa svim podešavanjima kopiranog (naziv dobija
+  „(kopija)“); ništa se ne čuva dok se ne klikne „Sačuvaj“. Korisno za isto pravilo sa drugim
+  rasporedom ili drugim serverima
 
 ## Novo zakazivanje
 
@@ -65,10 +68,12 @@ Propušten termin (npr. aplikacija nije radila u to vreme) se ne nadoknađuje na
   - **Primeni sva ažuriranja**
 - **Obuhvat:**
   - **Svi serveri tenanta** — politika tenanta; ne važi za servere koji imaju sopstvenu politiku
-  - **Jedan server** — politika servera; potpuno zamenjuje sve politike tenanta za taj server, dok
-    je aktivna
+  - **Izabrani serveri** — politika servera; važi za servere štiklirane u listi i potpuno zamenjuje
+    sve politike tenanta za te servere, dok je aktivna. Ista politika se tako ne pravi posebno za
+    svaki server.
 - **Trajanje** — najduže vreme za koje politika sme da radi (prozor održavanja).
-- **Paralelno servera** — koliko servera se ažurira istovremeno (podrazumevano 2).
+- **Paralelno servera** — koliko servera se ažurira istovremeno (podrazumevano 2; kod izabranih
+  servera dostupno kada su izabrana bar dva).
 - **Restartuj server ako je potrebno** — samo u okviru trajanja.
 - Mejl: **Pošalji alarm ako nešto ne uspe ili bude preskočeno** i/ili **Uvek pošalji izveštaj**.
   Posle svakog izvršavanja ide jedan zbirni mejl za sve servere.
@@ -77,6 +82,8 @@ Propušten termin (npr. aplikacija nije radila u to vreme) se ne nadoknađuje na
 
 - Ako za tenant važi više politika, sve se izvršavaju, jedna za drugom, redom kojim su zakazane.
   Izvršavanje koje je čekalo duže od svog trajanja se preskače.
+- Kada se server obriše, uklanja se iz svih politika; politika kojoj je to bio jedini server briše
+  se zajedno sa njim.
 - Pauzirana politika servera vraća server pod politike tenanta. Server se potpuno izuzima iz
   automatskog patchinga prekidačem **Bez automatskog patchinga** (Patching → server → Politika).
 - Nova primena ne počinje ako do kraja trajanja ostaje manje od 30 minuta, a restart se ne radi
