@@ -2,6 +2,11 @@
 # AUTO_EVENTS_V1 (10.12.2026): pravila nad katalogom dogadjaja (services/events.py).
 # Pravilo: eventType (iz kataloga) + resourceIds (prazno = svi resursi tog tipa u tenantu)
 # + conditions ({threshold} za dogadjaje sa vrednoscu) + actions ([{type, ...}], redom).
+# AUTO_EVENTS_V2: conditions.forMinutes ("traje duze od"), .window (dani + od/do), .maxWaitMinutes
+# (cekanje na patching/skriptu na serveru); grupe pravila (automation_groups) sa prekidacem.
+import re
+
+import asyncpg
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
 from app.database import fetch, fetchrow
@@ -59,6 +64,26 @@ async def _validate(tid: str, body: RuleIn) -> tuple[str, dict, list]:
         if not isinstance(th, (int, float)) or not (lo <= th <= hi):
             raise HTTPException(400, "Prag mora biti izmedju 1 i 100")
         conds["threshold"] = th
+    c = body.conditions or {}
+    fm = c.get("forMinutes") or 0
+    if fm:
+        if not events.durable(ev):
+            raise HTTPException(400, "Za ovaj dogadjaj nije moguc uslov 'traje duze od'")
+        if not isinstance(fm, int) or not (1 <= fm <= 1440):
+            raise HTTPException(400, "Trajanje mora biti od 1 do 1440 min")
+        conds["forMinutes"] = fm
+    w = c.get("window")
+    if w:
+        days = sorted(set(w.get("days") or []))
+        hm = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+        if (not days or any(d not in range(1, 8) for d in days) or not hm.match(str(w.get("from", "")))
+                or not hm.match(str(w.get("to", ""))) or w["from"] == w["to"]):
+            raise HTTPException(400, "Neispravan vremenski prozor")
+        conds["window"] = {"days": days, "from": w["from"], "to": w["to"]}
+    mw = c.get("maxWaitMinutes", events.DEFAULT_MAX_WAIT_MIN)
+    if not isinstance(mw, int) or not (1 <= mw <= 240):
+        raise HTTPException(400, "Najduze cekanje mora biti od 1 do 240 min")
+    conds["maxWaitMinutes"] = mw
     if not body.actions:
         raise HTTPException(400, "Pravilo mora imati bar jednu akciju")
     acts = []
@@ -149,6 +174,71 @@ async def list_events(tid: str, limit: int = 100, offset: int = 0, eventType: st
         d["results"] = events._j(d["results"], [])
         out.append(d)
     return out
+
+
+# ── grupe (AUTO_EVENTS_V2) ───────────────────────────────────────────────────
+class GroupIn(BaseModel):
+    name: str
+    color: str | None = None
+    enabled: bool = True
+
+
+@router.get("/{tid}/automation-groups")
+async def list_groups(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch(
+        """SELECT g.id, g.name, g.color, g.enabled, g.created_at,
+                  (SELECT count(*) FROM automation_rules r WHERE r.group_id = g.id) AS rule_count
+             FROM automation_groups g WHERE g.tenant_id=$1 ORDER BY g.name""", tid)
+    return [dict(r) for r in rows]
+
+
+async def _save_group(tid: str, gid: str | None, body: GroupIn, req: Request, user: dict):
+    await check_tenant_perm(tid, user, "perm_scripts_manage")
+    name = (body.name or "").strip()[:60]
+    if not name:
+        raise HTTPException(400, "Naziv je obavezan")
+    color = body.color if body.color and re.match(r"^#[0-9a-fA-F]{6}$", body.color) else None
+    try:
+        if gid:
+            row = await fetchrow("""UPDATE automation_groups SET name=$3, color=$4, enabled=$5
+                                    WHERE id=$1 AND tenant_id=$2 RETURNING id, name, enabled""",
+                                 gid, tid, name, color, body.enabled)
+            if not row:
+                raise HTTPException(404, "Grupa nije pronadjena")
+        else:
+            row = await fetchrow("""INSERT INTO automation_groups (tenant_id, name, color, enabled)
+                                    VALUES ($1,$2,$3,$4) RETURNING id, name, enabled""", tid, name, color, body.enabled)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "Grupa sa tim nazivom vec postoji")
+    await log_event("automation.group_update" if gid else "automation.group_create", user_id=user["id"],
+                    username=user.get("username"), tenant_id=tid, ip_address=_ip(req),
+                    resource_type="automation_group", resource_id=str(row["id"]),
+                    details={"name": row["name"], "enabled": row["enabled"]})
+    return dict(row)
+
+
+@router.post("/{tid}/automation-groups", status_code=201)
+async def create_group(tid: str, body: GroupIn, req: Request, user=Depends(get_current_user)):
+    return await _save_group(tid, None, body, req, user)
+
+
+@router.put("/{tid}/automation-groups/{gid}")
+async def update_group(tid: str, gid: str, body: GroupIn, req: Request, user=Depends(get_current_user)):
+    return await _save_group(tid, gid, body, req, user)
+
+
+@router.delete("/{tid}/automation-groups/{gid}")
+async def delete_group(tid: str, gid: str, req: Request, user=Depends(get_current_user)):
+    """Pravila grupe ostaju (prelaze u 'Bez grupe')."""
+    await check_tenant_perm(tid, user, "perm_scripts_manage")
+    row = await fetchrow("DELETE FROM automation_groups WHERE id=$1 AND tenant_id=$2 RETURNING name", gid, tid)
+    if not row:
+        raise HTTPException(404, "Grupa nije pronadjena")
+    await log_event("automation.group_delete", user_id=user["id"], username=user.get("username"),
+                    tenant_id=tid, ip_address=_ip(req), resource_type="automation_group",
+                    resource_id=gid, details={"name": row["name"]})
+    return {"ok": True}
 
 
 # ── pravila ───────────────────────────────────────────────────────────────────

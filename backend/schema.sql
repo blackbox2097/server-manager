@@ -381,6 +381,26 @@ CREATE TABLE IF NOT EXISTS automation_events (
 );
 CREATE INDEX IF NOT EXISTS idx_automation_events_tenant ON automation_events (tenant_id, occurred_at DESC);
 GRANT SELECT, INSERT, UPDATE, DELETE ON automation_groups, automation_events TO servermanager;
+-- AUTO_EVENTS_V2 (10.12.2026): cekanja automatizacije ("traje duze od N min", cekanje na zauzet
+-- server). Posao je u deljenom APScheduler-u (schedules.run_at), ovde je da prezivi restart.
+CREATE TABLE IF NOT EXISTS automation_pending (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    rule_id       UUID        NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+    tenant_id     UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    event_id      UUID        REFERENCES automation_events(id) ON DELETE SET NULL,
+    kind          TEXT        NOT NULL CHECK (kind IN ('delay', 'wait')),
+    event_type    TEXT        NOT NULL,
+    resource_type TEXT,
+    resource_id   UUID,
+    resource_key  TEXT        GENERATED ALWAYS AS (COALESCE(resource_id::text, '')) STORED,
+    resource_name TEXT,
+    data          JSONB       NOT NULL DEFAULT '{}',
+    due_at        TIMESTAMPTZ NOT NULL,
+    waited_since  TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT automation_pending_one UNIQUE (rule_id, resource_key)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON automation_pending TO servermanager;
 
 CREATE TABLE IF NOT EXISTS dashboard_dismissals (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),

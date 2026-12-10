@@ -25,6 +25,18 @@ Automatizacija → **Novo pravilo**:
     mrežu, šalje obaveštenje u drugi sistem ili pokreće rezervni servis
 - **Cooldown (minuta)** — najmanje vreme između dva pokretanja istog pravila na istom serveru
   (podrazumevano 15).
+- **Događaj na: Svi / Izabrani** — kod „Izabrani“ štikliraju se resursi na koje pravilo važi.
+- **Traje duže od (min)** — akcija se izvršava tek ako stanje traje toliko minuta (0 = odmah).
+  Ako se stanje vrati pre isteka (npr. server se oporavi, struja se vrati, CPU padne ispod
+  praga), akcija se ne izvršava. Primer: „UPS na bateriji“ duže od 10 min → ugasi servere.
+  Čekanje preživljava restart Server Managera.
+- **Samo u vremenskom prozoru** — dani u nedelji i vreme od–do (npr. noću 22:00–06:00, preko
+  ponoći). Van prozora pravilo ne reaguje.
+- **Najduže čekanje (min)** — dok na serveru izvršavanja traje patching ili druga skripta,
+  skripta automatizacije čeka (podrazumevano najduže 30 min), pa se preskače.
+- **Grupa** — pravila se mogu grupisati (dugme **Nova grupa**). Grupe su prikazane kao kartice;
+  **Isključi grupu** isključuje sva pravila u njoj. Kad se grupa obriše, njena pravila prelaze u
+  „Bez grupe“.
 
 | Trigger | Kada se pokreće |
 |---|---|
@@ -66,7 +78,9 @@ U listi pravila kolone **Događaj na** i **Izvršava se na** pokazuju koji serve
 skripta izvršava.
 
 Tab **Događaji** prikazuje svaki događaj iz aplikacije (poslednjih 30 dana) i ishod po pravilu:
-**okinuto**, **greška**, **cooldown** ili **uslov nije ispunjen** (npr. vrednost ispod praga).
+**okinuto**, **greška**, **cooldown**, **uslov nije ispunjen** (npr. vrednost ispod praga),
+**čeka do HH:MM** (traje duže od), **čeka (patching u toku)**, **otkazano** (npr. oporavak),
+**preskočeno** ili **van vremenskog prozora**.
 Tako se vidi zašto pravilo jeste ili nije reagovalo. Merenja CPU, RAM i diska se ne upisuju, osim
 kada zbog njih neko pravilo okine.
 

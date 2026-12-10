@@ -164,6 +164,20 @@ def unregister(sid: str):
         pass
 
 
+# AUTO_EVENTS_V2: jednokratni poslovi drugih modula (automatizacija: "traje N min", cekanje na
+# zauzet server) idu u ISTI deljeni scheduler -- jedno mesto za sve sto se izvrsava u vremenu
+def run_at(job_id: str, when: datetime, func, args: list, grace_sec: int = 3600):
+    _scheduler().add_job(func, trigger=DateTrigger(run_date=when, timezone=tz()), args=args,
+                         id=job_id, replace_existing=True, misfire_grace_time=grace_sec)
+
+
+def cancel_job(job_id: str):
+    try:
+        _scheduler().remove_job(job_id)
+    except JobLookupError:
+        pass
+
+
 def get_next(sid: str):
     j = _scheduler().get_job(_job_id(str(sid)))
     return j.next_run_time if j else None
@@ -177,6 +191,8 @@ async def load_all():
         except Exception as e:
             logger.error(f"Raspored {r['id']} ({r['name']}) nije registrovan: {e}")
     logger.info(f"Zakazivanje: {n} aktivnih rasporeda")
+    from app.services import events   # AUTO_EVENTS_V2: cekanja automatizacije posle restarta
+    await events.recover_pending()
 
 
 # ── izvrsavanje ──────────────────────────────────────────────────────────────

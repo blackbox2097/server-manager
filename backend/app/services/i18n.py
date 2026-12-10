@@ -139,6 +139,12 @@ EXACT: dict[str, tuple[str | None, str]] = {
     "Jedan ili vise izabranih resursa ne postoji": ("Jedan ili više izabranih resursa ne postoji", "One or more selected resources do not exist"),
     "Pravilo mora imati bar jednu akciju": (None, "The rule must have at least one action"),
     "Grupa nije pronadjena": ("Grupa nije pronađena", "Group not found"),
+    # AUTO_EVENTS_V2
+    "Za ovaj dogadjaj nije moguc uslov 'traje duze od'": ("Za ovaj događaj nije moguć uslov „traje duže od“", "The condition 'lasts longer than' is not possible for this event"),
+    "Trajanje mora biti od 1 do 1440 min": (None, "The duration must be from 1 to 1440 min"),
+    "Neispravan vremenski prozor": (None, "Invalid time window"),
+    "Najduze cekanje mora biti od 1 do 240 min": ("Najduže čekanje mora biti od 1 do 240 min", "The longest wait must be from 1 to 240 min"),
+    "Grupa sa tim nazivom vec postoji": ("Grupa sa tim nazivom već postoji", "A group with that name already exists"),
     "Server za izvrsavanje nije pronadjen u ovom tenantu": ("Server za izvršavanje nije pronađen u ovom tenantu", "The server to run on was not found in this tenant"),
     "Dogadjaj nije na serveru -- izaberi server na kome se skripta izvrsava": ("Događaj nije na serveru — izaberi server na kome se skripta izvršava", "The event is not on a server — choose the server the script runs on"),
     "cooldown ne moze biti negativan": ("Cooldown ne može biti negativan", "The cooldown cannot be negative"),

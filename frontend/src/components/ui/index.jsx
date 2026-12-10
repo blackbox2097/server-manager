@@ -101,6 +101,27 @@ export function useCardStagger(rootRef, replayKey) {
   }, [replayKey]);  // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+// ── Switch: vizuelni prekidač uključeno/isključeno ────────────────────────────  SWITCH_V1
+// Za stanje koje se menja jednim klikom (pravilo aktivno, raspored pauziran, grupa uključena).
+// label: tekst desno od prekidača (npr. „Aktivno“ / „Pauzirano“); bez labela samo prekidač.
+export function Switch({ checked, onChange, disabled, title, label, size = 'sm' }) {
+  const w = size === 'sm' ? 'w-8 h-[18px]' : 'w-10 h-[22px]';
+  const k = size === 'sm' ? 'w-3.5 h-3.5' : 'w-[18px] h-[18px]';
+  const shift = size === 'sm' ? 'translate-x-[14px]' : 'translate-x-[18px]';
+  return (
+    <button type="button" role="switch" aria-checked={!!checked} title={title} disabled={disabled}
+      onClick={e => { e.stopPropagation(); onChange?.(!checked); }}
+      className={clsx('inline-flex items-center gap-2 group', disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer')}>
+      <span className={clsx('relative inline-flex flex-shrink-0 rounded-full border transition-colors duration-200', w,
+        checked ? 'bg-brand-600 border-brand-500' : 'bg-gray-800 border-gray-600 group-hover:border-gray-500')}>
+        <span className={clsx('absolute top-[1px] left-[1px] rounded-full shadow transition-transform duration-200', k,
+          checked ? `${shift} bg-white` : 'translate-x-0 bg-gray-400')} />
+      </span>
+      {label && <span className={clsx('text-xs', checked ? 'text-gray-200' : 'text-gray-500')}>{label}</span>}
+    </button>
+  );
+}
+
 // ── Spinner ───────────────────────────────────────────────────────────────────
 export function Spinner({ size = 16, className }) {
   return <Loader2 size={size} className={clsx('animate-spin', className)} />;

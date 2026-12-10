@@ -813,7 +813,18 @@
       "allRes": "— Svi —",
       "chooseServer": "— Odaberi server —",
       "runOnRequired": "Izaberi server na kome se skripta izvršava",
-      "runOnHintRes": "Događaj nije na serveru, pa se bira server na kome se skripta izvršava."
+      "runOnHintRes": "Događaj nije na serveru, pa se bira server na kome se skripta izvršava.",
+      "selectedRes": "Izabrani",
+      "chooseRes": "Izaberi bar jedan resurs",
+      "noRes": "Nema resursa ove vrste u tenantu",
+      "forMinutes": "Traje duže od (min)",
+      "forMinutesHint": "0 = odmah. Ako se stanje vrati pre isteka (npr. oporavak), akcija se ne izvršava.",
+      "window": "Samo u vremenskom prozoru",
+      "windowHint": "Kad je „do“ pre „od“, prozor ide preko ponoći.",
+      "chooseDays": "Izaberi bar jedan dan",
+      "maxWait": "Najduže čekanje (min)",
+      "maxWaitHint": "Dok na serveru traje patching ili druga skripta, akcija čeka najduže ovoliko, pa se preskače.",
+      "group": "Grupa"
     },
     "count_one": "{{count}} pravilo u {{tenant}}",
     "count_few": "{{count}} pravila u {{tenant}}",
@@ -889,12 +900,53 @@
         "error": "greška",
         "running": "u toku",
         "cooldown": "cooldown",
-        "condition": "uslov nije ispunjen"
+        "condition": "uslov nije ispunjen",
+        "pending": "čeka do",
+        "waiting": "čeka",
+        "cancelled": "otkazano",
+        "skipped": "preskočeno",
+        "window": "van vremenskog prozora",
+        "already": "već čeka"
       },
       "noRules": "nijedno pravilo",
       "value": "vrednost: {{v}}",
       "emptyTitle": "Još nema događaja",
-      "emptySubtitle": "Ovde se vidi svaki događaj iz aplikacije (promene statusa, UPS, NAS, patching…) i koja su pravila okinula, a koja nisu i zašto. Čuva se 30 dana."
+      "emptySubtitle": "Ovde se vidi svaki događaj iz aplikacije (promene statusa, UPS, NAS, patching…) i koja su pravila okinula, a koja nisu i zašto. Čuva se 30 dana.",
+      "reason": {
+        "patching": "patching u toku",
+        "script": "skripta u toku: {{name}}",
+        "state": "stanje se promenilo",
+        "condition": "vrednost ispod praga",
+        "disabled": "pravilo isključeno"
+      }
+    },
+    "days": [
+      "Pon",
+      "Uto",
+      "Sre",
+      "Čet",
+      "Pet",
+      "Sub",
+      "Ned"
+    ],
+    "everyDay": "svaki dan",
+    "lasts": "traje ≥ {{min}} min",
+    "noGroup": "Bez grupe",
+    "group": {
+      "new": "Nova grupa",
+      "name": "Naziv grupe",
+      "color": "Boja",
+      "nameRequired": "Naziv je obavezan",
+      "count_one": "{{count}} pravilo",
+      "count_few": "{{count}} pravila",
+      "count_other": "{{count}} pravila",
+      "off": "Isključena",
+      "disable": "Isključi grupu",
+      "enable": "Uključi grupu",
+      "empty": "Nema pravila u grupi.",
+      "deleteTitle": "Obriši grupu?",
+      "deleteMsg": "Grupa „{{name}}“ se briše, a njena pravila prelaze u „Bez grupe“.",
+      "on": "Uključena"
     }
   },
   "schedule": {

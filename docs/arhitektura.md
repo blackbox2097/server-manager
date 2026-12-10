@@ -289,6 +289,18 @@ kao `snmp.py`).
     briše); `refs` akcije briše pravila čija akcija pokazuje na obrisanu skriptu ili server.
   - Izvršavanje koje je pokrenula automatizacija ne okida pravilo ponovo. Za vreme patchinga
     (`details.patching` u auditu, `patch_mute_until` za merenja) pravila servera se ne okidaju.
+  - **Čekanja** (AUTO_EVENTS_V2): „traje duže od N min“ (`conditions.forMinutes`) i čekanje na
+    zauzet server su redovi `automation_pending` + jednokratni posao u **deljenom APScheduler-u**
+    (`schedules.run_at` / `cancel_job`, isti scheduler kao zakazivanje i patching). Posle
+    restarta ih vraća `events.recover_pending()` (poziva ga `schedules.load_all`). Čekanje
+    poništava događaj iz `cancel_by` (npr. oporavak) ili merenje ispod praga; pri isteku se
+    proverava trenutno stanje resursa (`state`).
+  - **Jedan posao po serveru:** akcija sa `busy` proverom (skripta) čeka dok na serveru
+    izvršavanja traje patching (provera, primena, restart, `patch_mute_until`) ili druga skripta
+    — ponovni pokušaj na 1 min kroz isti scheduler, najduže `conditions.maxWaitMinutes`
+    (podrazumevano 30), pa „preskočeno“. Obrnuto već važi: patching čeka skripte.
+  - Vremenski prozor (`conditions.window`: dani 1–7, od/do, preko ponoći) računa se u zoni
+    schedulera. Grupe (`automation_groups`) imaju prekidač za sva pravila u grupi.
 
 ## 8. Real-time (WebSocket)
 

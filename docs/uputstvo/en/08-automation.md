@@ -25,6 +25,17 @@ Automation → **New rule**:
     network, sends a notification to another system or starts a backup service
 - **Cooldown (minutes)** — the shortest time between two runs of the same rule on the same server
   (15 by default).
+- **Event on: All / Selected** — with “Selected”, check the resources the rule applies to.
+- **Lasts longer than (min)** — the action runs only if the state lasts that many minutes
+  (0 = immediately). If the state returns before the time runs out (e.g. the server recovers, the
+  power comes back, CPU drops below the threshold), the action is not run. Example: “UPS on
+  battery” longer than 10 min → shut down servers. The wait survives a restart of Server Manager.
+- **Only in a time window** — days of the week and time from–to (e.g. at night 22:00–06:00, past
+  midnight). Outside the window the rule does not react.
+- **Longest wait (min)** — while patching or another script runs on the server, the automation
+  script waits (at most 30 min by default), then it is skipped.
+- **Group** — rules can be grouped (button **New group**). Groups are shown as cards; **Turn group
+  off** turns off all rules in it. When a group is deleted, its rules move to “No group”.
 
 | Trigger | When it fires |
 |---|---|
@@ -67,8 +78,9 @@ In the rule list, the columns **Event on** and **Runs on** show which server is 
 the script runs.
 
 The **Events** tab shows every event of the application (last 30 days) and the outcome per rule:
-**fired**, **error**, **cooldown** or **condition not met** (e.g. the value is below the
-threshold). This shows why a rule did or did not react. CPU, RAM and disk measurements are not
+**fired**, **error**, **cooldown**, **condition not met** (e.g. the value is below the
+threshold), **waits until HH:MM** (lasts longer than), **waiting (patching in progress)**,
+**cancelled** (e.g. recovery), **skipped** or **outside the time window**. This shows why a rule did or did not react. CPU, RAM and disk measurements are not
 recorded, unless a rule fires because of them.
 
 The **History** tab shows executions started by rules: rule, script, time and outcome. These

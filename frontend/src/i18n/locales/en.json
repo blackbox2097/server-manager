@@ -797,7 +797,18 @@
       "allRes": "— All —",
       "chooseServer": "— Choose a server —",
       "runOnRequired": "Choose the server the script runs on",
-      "runOnHintRes": "The event is not on a server, so choose the server the script runs on."
+      "runOnHintRes": "The event is not on a server, so choose the server the script runs on.",
+      "selectedRes": "Selected",
+      "chooseRes": "Choose at least one resource",
+      "noRes": "No resources of this kind in the tenant",
+      "forMinutes": "Lasts longer than (min)",
+      "forMinutesHint": "0 = immediately. If the state returns before the time runs out (e.g. recovery), the action is not run.",
+      "window": "Only in a time window",
+      "windowHint": "When “to” is before “from”, the window goes past midnight.",
+      "chooseDays": "Choose at least one day",
+      "maxWait": "Longest wait (min)",
+      "maxWaitHint": "While patching or another script runs on the server, the action waits at most this long, then it is skipped.",
+      "group": "Group"
     },
     "count_one": "{{count}} rule in {{tenant}}",
     "count_other": "{{count}} rules in {{tenant}}",
@@ -871,12 +882,52 @@
         "error": "error",
         "running": "running",
         "cooldown": "cooldown",
-        "condition": "condition not met"
+        "condition": "condition not met",
+        "pending": "waits until",
+        "waiting": "waiting",
+        "cancelled": "cancelled",
+        "skipped": "skipped",
+        "window": "outside the time window",
+        "already": "already waiting"
       },
       "noRules": "no rules",
       "value": "value: {{v}}",
       "emptyTitle": "No events yet",
-      "emptySubtitle": "Every event from the application (status changes, UPS, NAS, patching…) is shown here, with the rules that fired and the ones that did not and why. Kept for 30 days."
+      "emptySubtitle": "Every event from the application (status changes, UPS, NAS, patching…) is shown here, with the rules that fired and the ones that did not and why. Kept for 30 days.",
+      "reason": {
+        "patching": "patching in progress",
+        "script": "script running: {{name}}",
+        "state": "the state changed",
+        "condition": "value below threshold",
+        "disabled": "rule turned off"
+      }
+    },
+    "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat",
+      "Sun"
+    ],
+    "everyDay": "every day",
+    "lasts": "lasts ≥ {{min}} min",
+    "noGroup": "No group",
+    "group": {
+      "new": "New group",
+      "name": "Group name",
+      "color": "Color",
+      "nameRequired": "The name is required",
+      "count_one": "{{count}} rule",
+      "count_other": "{{count}} rules",
+      "off": "Off",
+      "disable": "Turn group off",
+      "enable": "Turn group on",
+      "empty": "No rules in the group.",
+      "deleteTitle": "Delete group?",
+      "deleteMsg": "The group “{{name}}” is deleted and its rules move to “No group”.",
+      "on": "On"
     }
   },
   "schedule": {

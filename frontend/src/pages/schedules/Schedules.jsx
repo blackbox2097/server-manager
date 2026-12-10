@@ -3,11 +3,11 @@
 // Zamenjuje "Zakazano" za skripte i tab "Zakazano" na stranici Patching.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Trash2, Edit, Copy, Play, CalendarClock, PauseCircle, PlayCircle, Search, ShieldAlert, List, CalendarDays } from 'lucide-react';   // RULE_COPY_V1
+import { Plus, Trash2, Edit, Copy, Play, CalendarClock, Search, ShieldAlert, List, CalendarDays } from 'lucide-react';   // RULE_COPY_V1
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select, copyName } from '../../components/ui';
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select, copyName, Switch } from '../../components/ui';   // SWITCH_V1
 import ScheduleBuilder from '../../components/ScheduleBuilder';
 import HelpBox from '../../components/HelpBox';
 import ScheduleCalendar from './ScheduleCalendar';
@@ -378,7 +378,11 @@ export default function Schedules() {
                 <span className="text-xs text-gray-300" title={s.cron_expression || ''}>{describeSchedule(s.cron_expression, s.run_once_at)}</span>
               )},
               { key: 'active', label: t('schedule.col.status'), sortValue: s => (s.active ? 0 : 1), render: s => (
-                <span className={s.active ? 'badge-green' : 'badge-gray'}>{s.active ? t('schedule.statusActive') : t('schedule.statusPaused')}</span>
+                hasPerm(CATEGORIES[s.category].manage)
+                  ? <Switch checked={s.active} onChange={() => handleToggle(s)}
+                      title={s.active ? t('schedule.pause') : t('schedule.activate')}
+                      label={s.active ? t('schedule.statusActive') : t('schedule.statusPaused')} />
+                  : <span className={s.active ? 'badge-green' : 'badge-gray'}>{s.active ? t('schedule.statusActive') : t('schedule.statusPaused')}</span>
               )},
               { key: 'next_run_at', label: t('schedule.col.next'), render: s => (
                 <div className="text-xs" title={s.next_run_at ? fmtWhen(s.next_run_at) : ''}>
@@ -407,9 +411,6 @@ export default function Schedules() {
                     )}
                     {canManage && (
                       <>
-                        <button className="btn-ghost py-1 px-2" onClick={() => handleToggle(s)} title={s.active ? t('schedule.pause') : t('schedule.activate')}>
-                          {s.active ? <PauseCircle size={14} /> : <PlayCircle size={14} className="text-green-500" />}
-                        </button>
                         <button className="btn-ghost py-1 px-2" onClick={() => setModal(s)} title={t('common.edit')}><Edit size={13} /></button>
                         <button className="btn-ghost py-1 px-2" title={t('common.copy')}
                           onClick={() => setModal({ ...s, id: undefined, _copyOf: s.name, name: copyName(s.name, (list || []).map(x => x.name)) })}>

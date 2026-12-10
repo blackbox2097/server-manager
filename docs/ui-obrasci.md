@@ -77,6 +77,7 @@ Ostale deljene komponente:
 | `charts/RingGauge` | Prsten za jednu „glavnu“ vrednost u % (detalji servera na Monitoring-u): boja serije iz grafikona kad je u redu (`colors`, npr. `CHART_COLOR_PAIRS[i]`), žuto/crveno na istim pragovima kao `MeterBar`, broj u sredini. `inverse` za vrednosti gde je nisko loše (baterija: ≤ 40 žuto, ≤ 20 crveno). U redovima tabela ostaje `MeterBar` |
 | `Select` | **Umesto `<select>` svuda** (forme i filteri): isti API (`className`, `value`, `onChange` sa `e.target.value`, `disabled`, deca `<option>`/`<optgroup>`), ali lista je u stilu `dropdown-down`/`dropdown-up` — nativnu listu crta OS i ne može se stilizovati. Lista je u portalu (ne seče je modal), okreće se nagore kad dole nema mesta; tastatura: strelice, Enter, Esc. Vrednosti su stringovi, kao kod nativnog |
 | `layout/Layout` | Sidebar, izbor tenanta, korisnički meni |
+| `Switch` | **Uključeno/isključeno jednim klikom** u listama (pravilo aktivno, raspored pauziran, grupa uključena) umesto tekstualnih dugmadi ili ikonica pauze; `label` = stanje desno od prekidača. Kad korisnik nema dozvolu, umesto prekidača ide bedž stanja (SWITCH_V1). U formama za „aktivno“ i dalje može checkbox |
 | `useDismiss(open, onClose, ...refs)` | **Svaki sopstveni padajući meni/popover** (`dropdown-down`/`dropdown-up`): zatvara ga klik van datih elemenata i taster Esc. Ref se kači na zajednički omotač dugmeta i menija (`<div className="relative" ref=…>`), pa klik na samo dugme i dalje radi kao prekidač. `Select` ovo ima ugrađeno |
 
 ## 4. Raspored stranice
