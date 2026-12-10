@@ -13,8 +13,9 @@ The **Copy** button in the list opens the form for a new rule with the settings 
 
 Automation → **New rule**:
 - **Rule name**.
-- **Event on server** — one server or **All servers** of the tenant.
-- **Trigger** — the event that triggers the rule (see the table).
+- **Event** — from the list of all events of the application, grouped by kind (servers, network
+  devices, UPS, NAS).
+- **Event on** — one resource of that kind or all of them in the tenant.
 - **Threshold (%)** — for CPU, RAM and disk (90 by default).
 - **Script** from the library.
 - **Run the script on** — the server the script runs on:
@@ -33,14 +34,20 @@ Automation → **New rule**:
 | Ad-hoc execution failed | A manually started script failed on the server |
 | Scheduled execution failed | A scheduled script failed on the server |
 
+Besides these, the list contains the events of other parts of the application: Docker container
+stopped / running again, patching completed or failed, network device offline / warning /
+recovered, UPS on battery / battery low / short power outage, NAS unreachable / pool problem. For
+events that are not on a server, the server the script runs on is always chosen.
+
 For the trigger **“Server went offline”**, choose another server in the field “Run the script on”:
 the server that went down is usually not reachable for a script either.
 
 When another server is chosen, the execution name in the history and logs also contains the server
 where the event happened, e.g. “[Automation] Network check (event: web-01)”.
 
-If the server the rule runs on or the server whose event is watched is deleted, the rule is deleted
-together with it.
+If the rule's script or the server it runs on is deleted, the rule is deleted. If a resource the
+rule watches is deleted, it is removed from the rule; a rule for which it was the only resource is
+deleted.
 
 ## Behaviour rules
 
@@ -58,6 +65,11 @@ together with it.
 
 In the rule list, the columns **Event on** and **Runs on** show which server is watched and where
 the script runs.
+
+The **Events** tab shows every event of the application (last 30 days) and the outcome per rule:
+**fired**, **error**, **cooldown** or **condition not met** (e.g. the value is below the
+threshold). This shows why a rule did or did not react. CPU, RAM and disk measurements are not
+recorded, unless a rule fires because of them.
 
 The **History** tab shows executions started by rules: rule, script, time and outcome. These
 executions are also shown in the Logs, with the label “[Automation]” in the script name.

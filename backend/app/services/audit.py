@@ -36,6 +36,12 @@ async def log_event(
         )
     except Exception as e:
         logger.error(f"Upis u audit_log nije uspeo (action={action}): {e}")
+    # AUTO_EVENTS_V1: registrovane akcije postaju dogadjaji automatizacije (services/events.py)
+    try:
+        from app.services.events import on_audit
+        on_audit(action, tenant_id, resource_type, resource_id, details)
+    except Exception as e:
+        logger.warning(f"Automatizacija za {action} nije pokrenuta: {e}")
 
 
 async def cleanup_old_logs():
@@ -43,4 +49,5 @@ async def cleanup_old_logs():
     cfg = get_settings()
     r1 = await execute(f"DELETE FROM audit_log WHERE occurred_at < NOW() - INTERVAL '{cfg.log_retention_days} days'")
     r2 = await execute(f"DELETE FROM executions WHERE started_at < NOW() - INTERVAL '{cfg.log_retention_days} days'")
-    logger.info(f"Logovi ociscen: audit_log={r1}, executions={r2}")
+    r3 = await execute("DELETE FROM automation_events WHERE occurred_at < NOW() - INTERVAL '30 days'")   # AUTO_EVENTS_V1
+    logger.info(f"Logovi ociscen: audit_log={r1}, executions={r2}, automation_events={r3}")

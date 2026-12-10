@@ -149,13 +149,8 @@ async def _log_status_transition(srv: dict, old_status: str, new_status: str,
     mute = srv.get("patch_mute_until")
     muted = bool(mute and mute > datetime.now(timezone.utc))
 
-    from app.services.automation import check_status_trigger
-    if muted:
-        pass
-    elif is_recovery:
-        create_bg_task(check_status_trigger(srv, "recovery"))
-    elif new_status == "offline":
-        create_bg_task(check_status_trigger(srv, "offline"))
+    # AUTO_EVENTS_V1: automatizacija dobija promenu statusa iz audit upisa ispod (events.on_audit);
+    # details["patching"] = True je utisava
 
     details = {"name": srv["name"], "from": old_status, "to": new_status}
     if muted:
@@ -254,8 +249,10 @@ async def _poll(server: dict):
         # pravila za CPU/RAM/disk -- povisena potrosnja tokom azuriranja je ocekivana
         _mute = srv.get("patch_mute_until")
         if not (_mute and _mute > datetime.now(timezone.utc)):
-            from app.services.automation import check_metric_triggers
-            create_bg_task(check_metric_triggers(srv, m))
+            from app.services.events import emit   # AUTO_EVENTS_V1
+            for _ev, _k in (("server.cpu", "cpuPercent"), ("server.ram", "ramPercent"), ("server.disk", "diskPercent")):
+                if m.get(_k) is not None:
+                    emit(_ev, srv["tenant_id"], "server", srv["id"], srv.get("name"), {"value": m[_k]})
 
         rx_kbps, tx_kbps = _net_rate(
             str(srv["id"]), m.get("netRxBytes", 0), m.get("netTxBytes", 0)

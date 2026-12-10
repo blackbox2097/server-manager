@@ -325,6 +325,63 @@ CREATE TABLE IF NOT EXISTS automation_last_run (
     PRIMARY KEY (rule_id, server_id)
 );
 
+-- AUTO_EVENTS_V1 (10.12.2026): automatizacija nad katalogom dogadjaja (services/events.py).
+-- Pravilo = tip dogadjaja + obuhvat (resource_type + resource_ids, prazno = svi u tenantu)
+-- + uslovi (JSON) + akcije (JSON, redom). Stare kolone (trigger_type, server_id, script_id,
+-- target_server_id, threshold_percent) se vise ne koriste -- prazne se pri prevodu.
+CREATE TABLE IF NOT EXISTS automation_groups (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id  UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name       TEXT        NOT NULL,
+    color      TEXT,
+    enabled    BOOLEAN     NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT automation_groups_name_tenant_unique UNIQUE (tenant_id, name)
+);
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS event_type    TEXT;
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS resource_type TEXT;
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS resource_ids  UUID[] NOT NULL DEFAULT '{}';
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS conditions    JSONB  NOT NULL DEFAULT '{}';
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS actions       JSONB  NOT NULL DEFAULT '[]';
+ALTER TABLE automation_rules ADD COLUMN IF NOT EXISTS group_id      UUID REFERENCES automation_groups(id) ON DELETE SET NULL;
+ALTER TABLE automation_rules ALTER COLUMN trigger_type DROP NOT NULL;
+ALTER TABLE automation_rules ALTER COLUMN script_id DROP NOT NULL;
+ALTER TABLE automation_rules DROP CONSTRAINT IF EXISTS automation_rules_trigger_type_check;
+UPDATE automation_rules SET
+    event_type = CASE trigger_type
+        WHEN 'offline'   THEN 'server.status_offline'
+        WHEN 'recovery'  THEN 'server.recovery'
+        WHEN 'cpu_high'  THEN 'server.cpu'
+        WHEN 'ram_high'  THEN 'server.ram'
+        WHEN 'disk_high' THEN 'server.disk'
+        WHEN 'exec_failed' THEN 'exec.failed'
+        WHEN 'scheduled_exec_failed' THEN 'exec.scheduled_failed' END,
+    resource_type = 'server',
+    resource_ids  = CASE WHEN server_id IS NULL THEN '{}'::uuid[] ELSE ARRAY[server_id] END,
+    conditions    = CASE WHEN threshold_percent IS NULL THEN '{}'::jsonb
+                         ELSE jsonb_build_object('threshold', threshold_percent) END,
+    actions       = jsonb_build_array(jsonb_build_object('type', 'script', 'scriptId', script_id::text,
+                        'runOn', COALESCE(target_server_id::text, 'event'))),
+    trigger_type = NULL, threshold_percent = NULL, server_id = NULL, target_server_id = NULL, script_id = NULL
+ WHERE event_type IS NULL AND trigger_type IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_automation_rules_event ON automation_rules (tenant_id, event_type);
+-- cooldown po resursu bilo kog tipa (kolona server_id = id resursa)
+ALTER TABLE automation_last_run DROP CONSTRAINT IF EXISTS automation_last_run_server_id_fkey;
+-- istorija dogadjaja (30 dana, audit.cleanup_old_logs)
+CREATE TABLE IF NOT EXISTS automation_events (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id     UUID        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    occurred_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    event_type    TEXT        NOT NULL,
+    resource_type TEXT,
+    resource_id   UUID,
+    resource_name TEXT,
+    data          JSONB       NOT NULL DEFAULT '{}',
+    results       JSONB       NOT NULL DEFAULT '[]'    -- [{ruleId, ruleName, result, reason, executionId, execStatus}]
+);
+CREATE INDEX IF NOT EXISTS idx_automation_events_tenant ON automation_events (tenant_id, occurred_at DESC);
+GRANT SELECT, INSERT, UPDATE, DELETE ON automation_groups, automation_events TO servermanager;
+
 CREATE TABLE IF NOT EXISTS dashboard_dismissals (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     operator_id   UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,

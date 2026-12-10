@@ -272,12 +272,23 @@ kao `snmp.py`).
   tekstovi u `MAIL` u `notify.py`); razlog/greška iz baze prevodi se preko `translate_text()`.
 - U digestu se povezani VM serveri (`virtual_machines.linked_server_id`) prikazuju ispod svog
   hipervizora, uz napomenu kada je hipervizor već offline.
-- **Automatizacija** (`automation.py`) reaguje na iste događaje (offline, oporavak, prag metrike,
-  neuspela skripta) i pokreće skriptu, uz cooldown po paru (pravilo, server događaja). Skripta se
-  izvršava na serveru događaja ili na izabranom serveru (`automation_rules.target_server_id`,
-  `AUTOMATION_TARGET_V1`). Izvršavanje koje je pokrenula automatizacija ne okida pravilo ponovo.
-  Za vreme patchinga servera (`patch_mute_until`) njegova pravila se ne okidaju
-  (`AUTOMATION_MUTE_V1`).
+- **Automatizacija** (`events.py`, `event_catalog.py`; AUTO_EVENTS_V1) radi nad **katalogom
+  događaja**. Modul registruje tip resursa (`register_resource`: tabela, akcija brisanja),
+  događaje (`register_event`) i akcije (`register_action`). Događaj sa `audit=True` nastaje sam
+  kada modul upiše tu akciju kroz `log_event` (kuka `events.on_audit` posle upisa); ostali se
+  prijavljuju sa `emit()` (merenja CPU/RAM/disk, neuspela skripta). Nov modul se uključuje samo
+  registracijom — forma pravila čita katalog sa `/automation/catalog`.
+  - Pravilo: `event_type` + obuhvat (`resource_type`, `resource_ids`; prazno = svi u tenantu) +
+    `conditions` (npr. `threshold`) + `actions` (JSON, redom; za sada akcija `script`, izvršava
+    se na serveru događaja ili na izabranom serveru). Cooldown po paru (pravilo, resurs), upisuje
+    se pre izvršavanja.
+  - Istorija: `automation_events` (30 dana, `cleanup_old_logs`) — događaj i ishod po pravilu
+    (okinuto, greška, cooldown, uslov nije ispunjen). Merenja (`persist=False`) se upisuju samo
+    kad neko pravilo okine.
+  - Brisanje: akcija brisanja resursa u auditu ga uklanja iz obuhvata (pravilo bez resursa se
+    briše); `refs` akcije briše pravila čija akcija pokazuje na obrisanu skriptu ili server.
+  - Izvršavanje koje je pokrenula automatizacija ne okida pravilo ponovo. Za vreme patchinga
+    (`details.patching` u auditu, `patch_mute_until` za merenja) pravila servera se ne okidaju.
 
 ## 8. Real-time (WebSocket)
 

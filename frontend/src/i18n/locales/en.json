@@ -727,7 +727,7 @@
   },
   "automation": {
     "title": "Automation",
-    "allTriggers": "All triggers",
+    "allTriggers": "All events",
     "newRule": "New rule",
     "rules": "Rules",
     "history": "History",
@@ -791,12 +791,93 @@
       "create": "Create",
       "required": "Name and script are required",
       "thresholdRange": "The threshold must be between 1 and 100",
-      "saveError": "Error while saving"
+      "saveError": "Error while saving",
+      "event": "Event",
+      "eventOnRes": "Event on ({{what}})",
+      "allRes": "— All —",
+      "chooseServer": "— Choose a server —",
+      "runOnRequired": "Choose the server the script runs on",
+      "runOnHintRes": "The event is not on a server, so choose the server the script runs on."
     },
     "count_one": "{{count}} rule in {{tenant}}",
     "count_other": "{{count}} rules in {{tenant}}",
     "countFiltered_one": "{{shown}} of {{count}} rule in {{tenant}}",
-    "countFiltered_other": "{{shown}} of {{count}} rules in {{tenant}}"
+    "countFiltered_other": "{{shown}} of {{count}} rules in {{tenant}}",
+    "ev": {
+      "server": {
+        "status_offline": "Server went offline",
+        "status_warning": "Server in warning",
+        "recovery": "Server recovered",
+        "conn_fallback": "Switched to WinRM fallback",
+        "conn_restored": "SSH works again",
+        "cpu": "CPU high",
+        "ram": "RAM high",
+        "disk": "Disk high"
+      },
+      "container": {
+        "status_offline": "Container stopped",
+        "status_warning": "Container in warning",
+        "recovery": "Container running again"
+      },
+      "exec": {
+        "failed": "Ad-hoc execution failed",
+        "scheduled_failed": "Scheduled execution failed"
+      },
+      "patch": {
+        "completed": "Patching completed",
+        "failed": "Patching failed",
+        "reboot_done": "Restart after patching done",
+        "reboot_failed": "Restart after patching failed"
+      },
+      "networkdevice": {
+        "status_offline": "Device went offline",
+        "status_warning": "Device in warning",
+        "recovery": "Device recovered"
+      },
+      "ups": {
+        "status_on_battery": "UPS on battery",
+        "status_low_battery": "UPS battery low",
+        "status_warning": "UPS in warning",
+        "status_offline": "UPS unreachable",
+        "recovery": "UPS OK again",
+        "power_blip": "Short power outage"
+      },
+      "nas": {
+        "status_offline": "NAS unreachable",
+        "status_warning": "NAS in warning",
+        "recovery": "NAS OK again",
+        "pool_problem": "Pool/volume problem",
+        "pool_ok": "Pool/volume OK again",
+        "alert": "Alert from NAS"
+      }
+    },
+    "res": {
+      "server": "Servers",
+      "network_device": "Network devices",
+      "ups": "UPS",
+      "nas": "NAS"
+    },
+    "allOf": "All — {{what}}",
+    "events": "Events",
+    "evt": {
+      "col": {
+        "time": "Time",
+        "event": "Event",
+        "resource": "On",
+        "rules": "Rules"
+      },
+      "result": {
+        "fired": "fired",
+        "error": "error",
+        "running": "running",
+        "cooldown": "cooldown",
+        "condition": "condition not met"
+      },
+      "noRules": "no rules",
+      "value": "value: {{v}}",
+      "emptyTitle": "No events yet",
+      "emptySubtitle": "Every event from the application (status changes, UPS, NAS, patching…) is shown here, with the rules that fired and the ones that did not and why. Kept for 30 days."
+    }
   },
   "schedule": {
     "mode": {

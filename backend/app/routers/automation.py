@@ -1,36 +1,29 @@
+# app/routers/automation.py
+# AUTO_EVENTS_V1 (10.12.2026): pravila nad katalogom dogadjaja (services/events.py).
+# Pravilo: eventType (iz kataloga) + resourceIds (prazno = svi resursi tog tipa u tenantu)
+# + conditions ({threshold} za dogadjaje sa vrednoscu) + actions ([{type, ...}], redom).
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, field_validator
-from app.database import fetch, fetchrow, execute
+from app.database import fetch, fetchrow
 from app.services.auth import get_current_user, check_tenant_perm
 from app.services.audit import log_event
+from app.services import events
 
 router = APIRouter(prefix="/api/tenants", tags=["automation"])
 
-_TRIGGER_TYPES = ("offline", "recovery", "cpu_high", "ram_high", "disk_high",
-                   "exec_failed", "scheduled_exec_failed")
-_THRESHOLD_TRIGGERS = ("cpu_high", "ram_high", "disk_high")
 
-
-def _n(v): return None if v == "" else v
 def _ip(req: Request) -> str | None: return req.client.host if req.client else None
 
 
 class RuleIn(BaseModel):
     name: str
-    serverId: str | None = None          # None = svi serveri tenant-a
-    targetServerId: str | None = None    # AUTOMATION_TARGET_V1: None = server na kome se desio dogadjaj
-    triggerType: str
-    thresholdPercent: int | None = None  # obavezno za cpu_high/ram_high/disk_high
-    scriptId: str
+    eventType: str
+    resourceIds: list[str] = []          # prazno = svi resursi tog tipa u tenantu
+    conditions: dict = {}
+    actions: list[dict] = []
     cooldownMinutes: int = 15
     enabled: bool = True
-
-    @field_validator("triggerType")
-    @classmethod
-    def check_trigger(cls, v):
-        if v not in _TRIGGER_TYPES:
-            raise ValueError(f"trigger mora biti jedan od: {', '.join(_TRIGGER_TYPES)}")
-        return v
+    groupId: str | None = None
 
     @field_validator("cooldownMinutes")
     @classmethod
@@ -39,124 +32,177 @@ class RuleIn(BaseModel):
             raise ValueError("cooldown ne moze biti negativan")
         return v
 
-    @field_validator("serverId", "targetServerId", mode="before")
+    @field_validator("groupId", mode="before")
     @classmethod
     def empty_to_none(cls, v):
         return None if v == "" else v
 
 
-async def _check_servers(tid: str, body: RuleIn):
-    """Server dogadjaja i server izvrsavanja (AUTOMATION_TARGET_V1) moraju biti u tenantu."""
-    for sid, what in ((body.serverId, "Server"), (body.targetServerId, "Server za izvrsavanje")):
-        if sid:
-            srv = await fetchrow("SELECT id FROM servers WHERE id=$1 AND tenant_id=$2 AND active=true",
-                                 sid, tid)
-            if not srv:
-                raise HTTPException(404, f"{what} nije pronadjen u ovom tenantu")
+async def _validate(tid: str, body: RuleIn) -> tuple[str, dict, list]:
+    body.name = (body.name or "").strip()[:100]
+    if not body.name:
+        raise HTTPException(400, "Naziv je obavezan")
+    ev = events.EVENTS.get(body.eventType)
+    if not ev:
+        raise HTTPException(400, "Nepoznat dogadjaj")
+    rtype = ev["resource"]
+    ids = list(dict.fromkeys(body.resourceIds))
+    if ids:
+        tbl = events.RESOURCES[rtype]["table"]
+        n = await fetch(f"SELECT id FROM {tbl} WHERE tenant_id=$1 AND id = ANY($2::uuid[])", tid, ids)
+        if len(n) != len(ids):
+            raise HTTPException(400, "Jedan ili vise izabranih resursa ne postoji")
+    conds = {}
+    if ev.get("value"):
+        th = body.conditions.get("threshold")
+        lo, hi = ev["value"].get("min", 1), ev["value"].get("max", 100)
+        if not isinstance(th, (int, float)) or not (lo <= th <= hi):
+            raise HTTPException(400, "Prag mora biti izmedju 1 i 100")
+        conds["threshold"] = th
+    if not body.actions:
+        raise HTTPException(400, "Pravilo mora imati bar jednu akciju")
+    acts = []
+    for a in body.actions:
+        spec = events.ACTIONS.get(a.get("type"))
+        if not spec:
+            raise HTTPException(400, "Nepoznata akcija")
+        a = dict(a)
+        if spec["validate"]:
+            try:
+                await spec["validate"](tid, a, ev)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        acts.append(a)
+    if body.groupId and not await fetchrow("SELECT 1 FROM automation_groups WHERE id=$1 AND tenant_id=$2",
+                                           body.groupId, tid):
+        raise HTTPException(400, "Grupa nije pronadjena")
+    return rtype, conds, acts
 
 
-# ── Pravila automatizacije ──────────────────────────────────────────────────
+async def _rows(tid: str, rid: str | None = None) -> list[dict]:
+    rows = await fetch(
+        """SELECT r.id, r.name, r.event_type, r.resource_type, r.resource_ids, r.conditions, r.actions,
+                  r.cooldown_minutes, r.enabled, r.group_id, r.created_at,
+                  u.username AS operator_name, g.name AS group_name
+             FROM automation_rules r
+             LEFT JOIN users u ON u.id = r.operator_id
+             LEFT JOIN automation_groups g ON g.id = r.group_id
+            WHERE r.tenant_id=$1 AND ($2::uuid IS NULL OR r.id=$2)
+            ORDER BY r.created_at DESC""", tid, rid)
+    out = [dict(r) for r in rows]
+    # imena resursa, skripti i servera izvrsavanja (za prikaz i pretragu)
+    by_type: dict[str, set] = {}
+    script_ids, server_ids = set(), set()
+    for r in out:
+        r["conditions"] = events._j(r["conditions"], {})
+        r["actions"] = events._j(r["actions"], [])
+        r["resource_ids"] = [str(x) for x in (r["resource_ids"] or [])]
+        by_type.setdefault(r["resource_type"], set()).update(r["resource_ids"])
+        for a in r["actions"]:
+            if a.get("scriptId"):
+                script_ids.add(a["scriptId"])
+            if a.get("runOn") and a["runOn"] != "event":
+                server_ids.add(a["runOn"])
+    names = {}
+    for rt, ids in by_type.items():
+        names.update(await events.resource_names(rt, list(ids)))
+    names.update(await events.resource_names("server", list(server_ids)))
+    scripts = {str(x["id"]): x["name"] for x in await fetch(
+        "SELECT id, name FROM scripts WHERE id = ANY($1::uuid[])", list(script_ids))} if script_ids else {}
+    for r in out:
+        r["resource_names"] = [names.get(i, "?") for i in r["resource_ids"]]
+        for a in r["actions"]:
+            if a.get("scriptId"):
+                a["scriptName"] = scripts.get(a["scriptId"])
+            if a.get("runOn") and a["runOn"] != "event":
+                a["runOnName"] = names.get(a["runOn"])
+    return out
 
+
+# ── katalog i resursi ─────────────────────────────────────────────────────────
+@router.get("/{tid}/automation/catalog")
+async def get_catalog(tid: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    return events.catalog()
+
+
+@router.get("/{tid}/automation/resources/{rtype}")
+async def get_resources(tid: str, rtype: str, user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    return await events.list_resources(tid, rtype)
+
+
+@router.get("/{tid}/automation/events")
+async def list_events(tid: str, limit: int = 100, offset: int = 0, eventType: str | None = None,
+                      user=Depends(get_current_user)):
+    await check_tenant_perm(tid, user)
+    rows = await fetch(
+        """SELECT id, occurred_at, event_type, resource_type, resource_id, resource_name, data, results
+             FROM automation_events
+            WHERE tenant_id=$1 AND ($2::text IS NULL OR event_type=$2)
+            ORDER BY occurred_at DESC LIMIT $3 OFFSET $4""",
+        tid, eventType, min(limit, 500), offset)
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["data"] = events._j(d["data"], {})
+        d["results"] = events._j(d["results"], [])
+        out.append(d)
+    return out
+
+
+# ── pravila ───────────────────────────────────────────────────────────────────
 @router.get("/{tid}/automation-rules")
 async def list_rules(tid: str, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user)
-    rows = await fetch(
-        """SELECT r.id, r.tenant_id, r.operator_id, r.server_id, r.name,
-                  r.trigger_type, r.threshold_percent, r.script_id,
-                  r.cooldown_minutes, r.enabled, r.created_at, r.target_server_id,
-                  u.username AS operator_name,
-                  s.name AS server_name,
-                  ts.name AS target_server_name,
-                  sc.name AS script_name
-           FROM automation_rules r
-           LEFT JOIN users u ON u.id = r.operator_id
-           LEFT JOIN servers s ON s.id = r.server_id
-           LEFT JOIN servers ts ON ts.id = r.target_server_id
-           LEFT JOIN scripts sc ON sc.id = r.script_id
-           WHERE r.tenant_id=$1
-           ORDER BY r.created_at DESC""", tid)
-    return [dict(r) for r in rows]
+    return await _rows(tid)
+
+
+async def _save(tid: str, rid: str | None, body: RuleIn, req: Request, user: dict):
+    await check_tenant_perm(tid, user, "perm_scripts_manage")
+    rtype, conds, acts = await _validate(tid, body)
+    vals = (body.name, body.eventType, rtype, list(dict.fromkeys(body.resourceIds)), conds,
+            acts, body.cooldownMinutes, body.enabled, body.groupId)
+    if rid:
+        row = await fetchrow(
+            """UPDATE automation_rules SET name=$3, event_type=$4, resource_type=$5, resource_ids=$6::uuid[],
+                      conditions=$7::jsonb, actions=$8::jsonb, cooldown_minutes=$9, enabled=$10, group_id=$11
+                WHERE id=$1 AND tenant_id=$2 RETURNING id, name""", rid, tid, *vals)
+        if not row:
+            raise HTTPException(404, "Pravilo nije pronadjeno")
+    else:
+        row = await fetchrow(
+            """INSERT INTO automation_rules (tenant_id, operator_id, name, event_type, resource_type,
+                      resource_ids, conditions, actions, cooldown_minutes, enabled, group_id)
+               VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7::jsonb,$8::jsonb,$9,$10,$11) RETURNING id, name""",
+            tid, user["id"], *vals)
+    await log_event("automation.rule_update" if rid else "automation.rule_create",
+                    user_id=user["id"], username=user.get("username"), tenant_id=tid, ip_address=_ip(req),
+                    resource_type="automation_rule", resource_id=str(row["id"]),
+                    details={"name": body.name, "eventType": body.eventType, "enabled": body.enabled})
+    return (await _rows(tid, str(row["id"])))[0]
 
 
 @router.post("/{tid}/automation-rules", status_code=201)
 async def create_rule(tid: str, body: RuleIn, req: Request, user=Depends(get_current_user)):
-    await check_tenant_perm(tid, user, "perm_scripts_manage")
-
-    if body.triggerType in _THRESHOLD_TRIGGERS and body.thresholdPercent is None:
-        raise HTTPException(400, "Prag (thresholdPercent) je obavezan za ovaj tip trigera")
-    if body.thresholdPercent is not None and not (1 <= body.thresholdPercent <= 100):
-        raise HTTPException(400, "Prag mora biti izmedju 1 i 100")
-
-    script = await fetchrow("SELECT id FROM scripts WHERE id=$1 AND tenant_id=$2", body.scriptId, tid)
-    if not script:
-        raise HTTPException(404, "Skripta nije pronadjena u ovom tenantu")
-
-    await _check_servers(tid, body)
-
-    row = await fetchrow(
-        """INSERT INTO automation_rules
-             (tenant_id, operator_id, server_id, name, trigger_type,
-              threshold_percent, script_id, cooldown_minutes, enabled, target_server_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-           RETURNING id, name""",
-        tid, user["id"], _n(body.serverId), body.name, body.triggerType,
-        body.thresholdPercent, body.scriptId, body.cooldownMinutes, body.enabled,
-        _n(body.targetServerId)
-    )
-    await log_event("automation.rule_create", user_id=user["id"], username=user.get("username"),
-                    tenant_id=tid, ip_address=_ip(req),
-                    resource_type="automation_rule", resource_id=str(row["id"]),
-                    details={"name": body.name, "triggerType": body.triggerType,
-                             "targetServerId": body.targetServerId})
-    return dict(row)
+    return await _save(tid, None, body, req, user)
 
 
 @router.put("/{tid}/automation-rules/{rid}")
 async def update_rule(tid: str, rid: str, body: RuleIn, req: Request, user=Depends(get_current_user)):
-    await check_tenant_perm(tid, user, "perm_scripts_manage")
-
-    if body.triggerType in _THRESHOLD_TRIGGERS and body.thresholdPercent is None:
-        raise HTTPException(400, "Prag (thresholdPercent) je obavezan za ovaj tip trigera")
-    if body.thresholdPercent is not None and not (1 <= body.thresholdPercent <= 100):
-        raise HTTPException(400, "Prag mora biti izmedju 1 i 100")
-
-    script = await fetchrow("SELECT id FROM scripts WHERE id=$1 AND tenant_id=$2", body.scriptId, tid)
-    if not script:
-        raise HTTPException(404, "Skripta nije pronadjena u ovom tenantu")
-
-    await _check_servers(tid, body)
-
-    row = await fetchrow(
-        """UPDATE automation_rules SET
-             server_id=$1, name=$2, trigger_type=$3, threshold_percent=$4,
-             script_id=$5, cooldown_minutes=$6, enabled=$7, target_server_id=$10
-           WHERE id=$8 AND tenant_id=$9
-           RETURNING id, name""",
-        _n(body.serverId), body.name, body.triggerType, body.thresholdPercent,
-        body.scriptId, body.cooldownMinutes, body.enabled, rid, tid, _n(body.targetServerId)
-    )
-    if not row:
-        raise HTTPException(404, "Pravilo nije pronadjeno")
-    await log_event("automation.rule_update", user_id=user["id"], username=user.get("username"),
-                    tenant_id=tid, ip_address=_ip(req),
-                    resource_type="automation_rule", resource_id=rid,
-                    details={"name": body.name, "triggerType": body.triggerType,
-                             "targetServerId": body.targetServerId})
-    return dict(row)
+    return await _save(tid, rid, body, req, user)
 
 
 @router.delete("/{tid}/automation-rules/{rid}")
 async def delete_rule(tid: str, rid: str, req: Request, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_scripts_manage")
     row = await fetchrow(
-        "DELETE FROM automation_rules WHERE id=$1 AND tenant_id=$2 RETURNING id, name",
-        rid, tid)
+        "DELETE FROM automation_rules WHERE id=$1 AND tenant_id=$2 RETURNING id, name", rid, tid)
     if not row:
         raise HTTPException(404, "Pravilo nije pronadjeno")
     await log_event("automation.rule_delete", user_id=user["id"], username=user.get("username"),
                     tenant_id=tid, ip_address=_ip(req),
-                    resource_type="automation_rule", resource_id=rid,
-                    details={"name": row["name"]})
+                    resource_type="automation_rule", resource_id=rid, details={"name": row["name"]})
     return {"ok": True}
 
 
@@ -169,7 +215,7 @@ async def list_automation_history(tid: str, limit: int = 20, offset: int = 0,
     rows = await fetch(
         """SELECT e.id, e.script_name, e.status, e.server_count,
                   e.success_count, e.error_count, e.started_at, e.finished_at,
-                  e.rule_id, r.name AS rule_name, r.trigger_type
+                  e.rule_id, r.name AS rule_name, r.event_type
            FROM executions e
            LEFT JOIN automation_rules r ON r.id = e.rule_id
            WHERE e.tenant_id=$1 AND e.trigger_source='automation'
@@ -182,7 +228,7 @@ async def list_automation_history(tid: str, limit: int = 20, offset: int = 0,
 async def get_automation_execution(tid: str, eid: str, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user)
     e = await fetchrow(
-        """SELECT e.*, r.name AS rule_name, r.trigger_type
+        """SELECT e.*, r.name AS rule_name, r.event_type
            FROM executions e
            LEFT JOIN automation_rules r ON r.id = e.rule_id
            WHERE e.id=$1 AND e.tenant_id=$2 AND e.trigger_source='automation'""", eid, tid)

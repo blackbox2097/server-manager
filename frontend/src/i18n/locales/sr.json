@@ -743,7 +743,7 @@
   },
   "automation": {
     "title": "Automatizacija",
-    "allTriggers": "Svi triggeri",
+    "allTriggers": "Svi događaji",
     "newRule": "Novo pravilo",
     "rules": "Pravila",
     "history": "Istorija",
@@ -807,14 +807,95 @@
       "create": "Napravi",
       "required": "Naziv i skripta su obavezni",
       "thresholdRange": "Prag mora biti između 1 i 100",
-      "saveError": "Greška pri čuvanju"
+      "saveError": "Greška pri čuvanju",
+      "event": "Događaj",
+      "eventOnRes": "Događaj na ({{what}})",
+      "allRes": "— Svi —",
+      "chooseServer": "— Odaberi server —",
+      "runOnRequired": "Izaberi server na kome se skripta izvršava",
+      "runOnHintRes": "Događaj nije na serveru, pa se bira server na kome se skripta izvršava."
     },
     "count_one": "{{count}} pravilo u {{tenant}}",
     "count_few": "{{count}} pravila u {{tenant}}",
     "count_other": "{{count}} pravila u {{tenant}}",
     "countFiltered_one": "{{shown}} od {{count}} pravila u {{tenant}}",
     "countFiltered_few": "{{shown}} od {{count}} pravila u {{tenant}}",
-    "countFiltered_other": "{{shown}} od {{count}} pravila u {{tenant}}"
+    "countFiltered_other": "{{shown}} od {{count}} pravila u {{tenant}}",
+    "ev": {
+      "server": {
+        "status_offline": "Server otišao offline",
+        "status_warning": "Server u upozorenju",
+        "recovery": "Server se oporavio",
+        "conn_fallback": "Prelazak na WinRM fallback",
+        "conn_restored": "SSH ponovo radi",
+        "cpu": "CPU visok",
+        "ram": "RAM visok",
+        "disk": "Disk visok"
+      },
+      "container": {
+        "status_offline": "Kontejner stao",
+        "status_warning": "Kontejner u upozorenju",
+        "recovery": "Kontejner ponovo radi"
+      },
+      "exec": {
+        "failed": "Ad-hoc izvršavanje neuspešno",
+        "scheduled_failed": "Zakazano izvršavanje neuspešno"
+      },
+      "patch": {
+        "completed": "Patching završen",
+        "failed": "Patching neuspešan",
+        "reboot_done": "Restart posle patchinga završen",
+        "reboot_failed": "Restart posle patchinga neuspešan"
+      },
+      "networkdevice": {
+        "status_offline": "Uređaj otišao offline",
+        "status_warning": "Uređaj u upozorenju",
+        "recovery": "Uređaj se oporavio"
+      },
+      "ups": {
+        "status_on_battery": "UPS na bateriji",
+        "status_low_battery": "UPS prazna baterija",
+        "status_warning": "UPS u upozorenju",
+        "status_offline": "UPS nedostupan",
+        "recovery": "UPS ponovo u redu",
+        "power_blip": "Kratak prekid napajanja"
+      },
+      "nas": {
+        "status_offline": "NAS nedostupan",
+        "status_warning": "NAS u upozorenju",
+        "recovery": "NAS ponovo u redu",
+        "pool_problem": "Problem sa pool-om/volumenom",
+        "pool_ok": "Pool/volumen ponovo u redu",
+        "alert": "Upozorenje sa NAS-a"
+      }
+    },
+    "res": {
+      "server": "Serveri",
+      "network_device": "Mrežni uređaji",
+      "ups": "UPS",
+      "nas": "NAS"
+    },
+    "allOf": "Svi — {{what}}",
+    "events": "Događaji",
+    "evt": {
+      "col": {
+        "time": "Vreme",
+        "event": "Događaj",
+        "resource": "Na",
+        "rules": "Pravila"
+      },
+      "result": {
+        "fired": "okinuto",
+        "error": "greška",
+        "running": "u toku",
+        "cooldown": "cooldown",
+        "condition": "uslov nije ispunjen"
+      },
+      "noRules": "nijedno pravilo",
+      "value": "vrednost: {{v}}",
+      "emptyTitle": "Još nema događaja",
+      "emptySubtitle": "Ovde se vidi svaki događaj iz aplikacije (promene statusa, UPS, NAS, patching…) i koja su pravila okinula, a koja nisu i zašto. Čuva se 30 dana."
+    }
   },
   "schedule": {
     "mode": {

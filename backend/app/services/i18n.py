@@ -134,6 +134,13 @@ EXACT: dict[str, tuple[str | None, str]] = {
     "Prag (thresholdPercent) je obavezan za ovaj tip trigera": ("Prag (thresholdPercent) je obavezan za ovaj tip okidača", "The threshold (thresholdPercent) is required for this trigger type"),
     "Prag mora biti izmedju 1 i 100": ("Prag mora biti između 1 i 100", "The threshold must be between 1 and 100"),
     "Pravilo nije pronadjeno": ("Pravilo nije pronađeno", "Rule not found"),
+    # AUTO_EVENTS_V1
+    "Nepoznat dogadjaj": ("Nepoznat događaj", "Unknown event"),
+    "Jedan ili vise izabranih resursa ne postoji": ("Jedan ili više izabranih resursa ne postoji", "One or more selected resources do not exist"),
+    "Pravilo mora imati bar jednu akciju": (None, "The rule must have at least one action"),
+    "Grupa nije pronadjena": ("Grupa nije pronađena", "Group not found"),
+    "Server za izvrsavanje nije pronadjen u ovom tenantu": ("Server za izvršavanje nije pronađen u ovom tenantu", "The server to run on was not found in this tenant"),
+    "Dogadjaj nije na serveru -- izaberi server na kome se skripta izvrsava": ("Događaj nije na serveru — izaberi server na kome se skripta izvršava", "The event is not on a server — choose the server the script runs on"),
     "cooldown ne moze biti negativan": ("Cooldown ne može biti negativan", "The cooldown cannot be negative"),
     # -- patching
     "Patching nije podrzan za ovaj tip servera": ("Patching nije podržan za ovaj tip servera", "Patching is not supported for this server type"),

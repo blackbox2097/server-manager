@@ -69,9 +69,9 @@ async def _run_one(exec_id: str, server: dict, content: str, tenant_id: str, tri
         status = "error"
 
     if status == "error" and trigger_source in ("manual", "scheduled"):
-        automation_trigger = "exec_failed" if trigger_source == "manual" else "scheduled_exec_failed"
-        from app.services.automation import check_exec_failed_trigger
-        create_bg_task(check_exec_failed_trigger(tenant_id, str(server["id"]), automation_trigger))
+        from app.services.events import emit   # AUTO_EVENTS_V1 (automatizacija ne okida samu sebe)
+        emit("exec.failed" if trigger_source == "manual" else "exec.scheduled_failed",
+             tenant_id, "server", server["id"], server.get("name"), {"error": result.get("stderr", "")[:300]})
 
     await execute(
         """UPDATE execution_results

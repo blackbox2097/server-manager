@@ -13,8 +13,9 @@ Dugme **Kopiraj** u listi otvara formu za novo pravilo sa podešavanjima postoje
 
 Automatizacija → **Novo pravilo**:
 - **Naziv pravila**.
-- **Događaj na serveru** — jedan server ili **Svi serveri** tenanta.
-- **Trigger** — događaj koji pokreće pravilo (vidi tabelu).
+- **Događaj** — iz spiska svih događaja aplikacije, grupisanih po vrsti (serveri, mrežni uređaji,
+  UPS, NAS).
+- **Događaj na** — jedan resurs te vrste ili svi u tenantu.
 - **Prag (%)** — za CPU, RAM i disk (podrazumevano 90).
 - **Skripta** iz biblioteke.
 - **Izvrši skriptu na** — na kom serveru se skripta izvršava:
@@ -33,14 +34,19 @@ Automatizacija → **Novo pravilo**:
 | Ad-hoc izvršavanje neuspešno | Ručno pokrenuta skripta nije uspela na serveru |
 | Zakazano izvršavanje neuspešno | Zakazana skripta nije uspela na serveru |
 
+Pored ovih, u spisku su i događaji ostalih delova aplikacije: Docker kontejner stao / ponovo radi,
+patching završen ili neuspešan, mrežni uređaj offline / upozorenje / oporavak, UPS na bateriji /
+prazna baterija / kratak prekid napajanja, NAS nedostupan / problem sa pool-om. Za događaje koji
+nisu na serveru, server na kome se skripta izvršava se uvek bira.
+
 Za trigger **„Server otišao offline“** treba izabrati drugi server u polju „Izvrši skriptu na“:
 server koji je pao obično nije dostupan ni za skriptu.
 
 Kada je izabran drugi server, naziv izvršavanja u istoriji i logovima sadrži i server na kome se
 desio događaj, npr. „[Automatizacija] Provera mreže (događaj: web-01)“.
 
-Ako se obriše server na kome se pravilo izvršava ili server čiji se događaj prati, pravilo se
-briše zajedno sa njim.
+Ako se obriše skripta pravila ili server na kome se ona izvršava, pravilo se briše. Ako se obriše
+resurs koji pravilo prati, uklanja se iz pravila; pravilo kome je to bio jedini resurs se briše.
 
 ## Pravila ponašanja
 
@@ -58,5 +64,10 @@ briše zajedno sa njim.
 
 U listi pravila kolone **Događaj na** i **Izvršava se na** pokazuju koji server se prati i gde se
 skripta izvršava.
+
+Tab **Događaji** prikazuje svaki događaj iz aplikacije (poslednjih 30 dana) i ishod po pravilu:
+**okinuto**, **greška**, **cooldown** ili **uslov nije ispunjen** (npr. vrednost ispod praga).
+Tako se vidi zašto pravilo jeste ili nije reagovalo. Merenja CPU, RAM i diska se ne upisuju, osim
+kada zbog njih neko pravilo okine.
 
 Tab **Istorija** prikazuje izvršavanja pokrenuta pravilima: pravilo, skripta, vreme i ishod. Ova izvršavanja se vide i u Logovima, sa oznakom „[Automatizacija]“ u nazivu skripte.
