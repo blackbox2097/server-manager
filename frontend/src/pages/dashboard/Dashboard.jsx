@@ -169,7 +169,8 @@ export default function Dashboard() {
 
   const fetchAll = useCallback(async () => {
     try {
-      const [statsRes, probRes, netStatsRes, netProbRes, execRes, logRes, upsRes] = await Promise.all([
+      // DASH_NAS_SYNC_V1: i NAS u istom Promise.all -- inace njegov semafor stize posle ostalih kartica i izranja poslednji
+      const [statsRes, probRes, netStatsRes, netProbRes, execRes, logRes, upsRes, nasRes] = await Promise.all([
         api.get('/dashboard/stats').catch(() => ({ data: null })),
         api.get('/dashboard/problems').catch(() => ({ data: [] })),
         api.get('/dashboard/network-stats').catch(() => ({ data: null })),
@@ -177,6 +178,7 @@ export default function Dashboard() {
         api.get('/dashboard/executions?limit=5').catch(() => ({ data: [] })),
         api.get('/dashboard/logs?limit=6').catch(() => ({ data: [] })),
         api.get('/dashboard/ups-stats').catch(() => ({ data: null })),
+        api.get('/dashboard/nas-stats').catch(() => ({ data: null })),
       ]);
       if (statsRes.data) setStats(statsRes.data);
       setProblems(Array.isArray(probRes.data) ? probRes.data : []);
@@ -185,7 +187,7 @@ export default function Dashboard() {
       setExecutions(Array.isArray(execRes.data) ? execRes.data : []);
       setRecentLogs(Array.isArray(logRes.data) ? logRes.data : []);
       if (upsRes.data) setUpsStats(upsRes.data);
-      api.get('/dashboard/nas-stats').then(r => setNasStats(r.data)).catch(() => {});   // NAS_V1
+      if (nasRes.data) setNasStats(nasRes.data);   // NAS_V1
     } catch {}
     setLoading(false);
   }, []);
