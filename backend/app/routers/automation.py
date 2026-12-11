@@ -4,6 +4,9 @@
 # + conditions ({threshold} za dogadjaje sa vrednoscu) + actions ([{type, ...}], redom).
 # AUTO_EVENTS_V2: conditions.forMinutes ("traje duze od"), .window (dani + od/do), .maxWaitMinutes
 # (cekanje na patching/skriptu na serveru); grupe pravila (automation_groups) sa prekidacem.
+# AUTO_STEPS_V1: actions = koraci redom (onError, targets po koraku), conditions.maxPerHour,
+# zastita destruktivnih akcija (samo superadmin cuva/menja/brise; operater samo ukljucuje/iskljucuje
+# kroz /enabled), dugme "Test" (/automation-rules/test -- plan bez izvrsavanja).
 import re
 
 import asyncpg
@@ -84,19 +87,29 @@ async def _validate(tid: str, body: RuleIn) -> tuple[str, dict, list]:
     if not isinstance(mw, int) or not (1 <= mw <= 240):
         raise HTTPException(400, "Najduze cekanje mora biti od 1 do 240 min")
     conds["maxWaitMinutes"] = mw
+    mph = c.get("maxPerHour", events.DEFAULT_MAX_PER_HOUR)
+    if not isinstance(mph, int) or not (1 <= mph <= 1000):
+        raise HTTPException(400, "Ogranicenje mora biti od 1 do 1000 okidanja na sat")
+    conds["maxPerHour"] = mph
     if not body.actions:
         raise HTTPException(400, "Pravilo mora imati bar jednu akciju")
+    if len(body.actions) > events.MAX_STEPS:
+        raise HTTPException(400, "Previse koraka u pravilu")
+    if body.actions[-1].get("type") == "wait":
+        raise HTTPException(400, "Korak 'Sacekaj' ne moze biti poslednji")
     acts = []
     for a in body.actions:
         spec = events.ACTIONS.get(a.get("type"))
         if not spec:
             raise HTTPException(400, "Nepoznata akcija")
-        a = dict(a)
-        if spec["validate"]:
-            try:
+        a = events.norm_action(a)
+        try:
+            if spec["targets"]:
+                await events.validate_targets(tid, a, ev, spec)
+            if spec["validate"]:
                 await spec["validate"](tid, a, ev)
-            except ValueError as e:
-                raise HTTPException(400, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         acts.append(a)
     if body.groupId and not await fetchrow("SELECT 1 FROM automation_groups WHERE id=$1 AND tenant_id=$2",
                                            body.groupId, tid):
@@ -117,30 +130,38 @@ async def _rows(tid: str, rid: str | None = None) -> list[dict]:
     out = [dict(r) for r in rows]
     # imena resursa, skripti i servera izvrsavanja (za prikaz i pretragu)
     by_type: dict[str, set] = {}
-    script_ids, server_ids = set(), set()
+    script_ids = set()
     for r in out:
         r["conditions"] = events._j(r["conditions"], {})
-        r["actions"] = events._j(r["actions"], [])
+        r["actions"] = events.actions_of(r)
         r["resource_ids"] = [str(x) for x in (r["resource_ids"] or [])]
+        r["destructive"] = events.is_destructive(r["actions"])
         by_type.setdefault(r["resource_type"], set()).update(r["resource_ids"])
         for a in r["actions"]:
             if a.get("scriptId"):
                 script_ids.add(a["scriptId"])
-            if a.get("runOn") and a["runOn"] != "event":
-                server_ids.add(a["runOn"])
+            tt = (events.ACTIONS.get(a.get("type")) or {}).get("targets")
+            if tt and isinstance(a.get("targets"), list):
+                by_type.setdefault(tt, set()).update(a["targets"])
     names = {}
     for rt, ids in by_type.items():
         names.update(await events.resource_names(rt, list(ids)))
-    names.update(await events.resource_names("server", list(server_ids)))
     scripts = {str(x["id"]): x["name"] for x in await fetch(
         "SELECT id, name FROM scripts WHERE id = ANY($1::uuid[])", list(script_ids))} if script_ids else {}
     for r in out:
         r["resource_names"] = [names.get(i, "?") for i in r["resource_ids"]]
-        for a in r["actions"]:
+        acts = []
+        for i, a in enumerate(r["actions"]):
+            spec = events.ACTIONS.get(a.get("type")) or {}
             if a.get("scriptId"):
                 a["scriptName"] = scripts.get(a["scriptId"])
-            if a.get("runOn") and a["runOn"] != "event":
-                a["runOnName"] = names.get(a["runOn"])
+            if isinstance(a.get("targets"), list):
+                a["targetNames"] = [names.get(x, "?") for x in a["targets"]]
+            if spec.get("public"):
+                a = spec["public"](a)
+                a["secretRef"] = f"{r['id']}:{i}"
+            acts.append(a)
+        r["actions"] = acts
     return out
 
 
@@ -248,9 +269,19 @@ async def list_rules(tid: str, user=Depends(get_current_user)):
     return await _rows(tid)
 
 
+async def _guard_destructive(tid: str, rid: str | None, acts: list | None, user: dict):
+    """Pravilo sa restartom/gasenjem (destructive akcija) cuva, menja i brise samo superadmin."""
+    if user["role"] == "superadmin":
+        return
+    old = await fetchrow("SELECT actions FROM automation_rules WHERE id=$1 AND tenant_id=$2", rid, tid) if rid else None
+    if events.is_destructive(acts or []) or (old and events.is_destructive(events.actions_of(old))):
+        raise HTTPException(403, "Pravilo sa restartom ili gasenjem moze da menja samo superadmin")
+
+
 async def _save(tid: str, rid: str | None, body: RuleIn, req: Request, user: dict):
     await check_tenant_perm(tid, user, "perm_scripts_manage")
     rtype, conds, acts = await _validate(tid, body)
+    await _guard_destructive(tid, rid, acts, user)
     vals = (body.name, body.eventType, rtype, list(dict.fromkeys(body.resourceIds)), conds,
             acts, body.cooldownMinutes, body.enabled, body.groupId)
     if rid:
@@ -283,9 +314,43 @@ async def update_rule(tid: str, rid: str, body: RuleIn, req: Request, user=Depen
     return await _save(tid, rid, body, req, user)
 
 
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/{tid}/automation-rules/{rid}/enabled")
+async def set_rule_enabled(tid: str, rid: str, body: EnabledIn, req: Request, user=Depends(get_current_user)):
+    """Prekidac u listi -- jedino sto operater sme kod pravila sa destruktivnom akcijom."""
+    await check_tenant_perm(tid, user, "perm_scripts_manage")
+    row = await fetchrow("UPDATE automation_rules SET enabled=$3 WHERE id=$1 AND tenant_id=$2 RETURNING id, name, event_type",
+                         rid, tid, body.enabled)
+    if not row:
+        raise HTTPException(404, "Pravilo nije pronadjeno")
+    await log_event("automation.rule_update", user_id=user["id"], username=user.get("username"), tenant_id=tid,
+                    ip_address=_ip(req), resource_type="automation_rule", resource_id=rid,
+                    details={"name": row["name"], "eventType": row["event_type"], "enabled": body.enabled})
+    return {"ok": True, "enabled": body.enabled}
+
+
+@router.post("/{tid}/automation-rules/test")
+async def test_rule(tid: str, body: RuleIn, user=Depends(get_current_user)):
+    """Dugme "Test": sta bi pravilo izvrsilo, kojim redom i na kojim serverima -- bez izvrsavanja."""
+    await check_tenant_perm(tid, user, "perm_scripts_manage")
+    rtype, conds, acts = await _validate(tid, body)
+    ids = list(dict.fromkeys(body.resourceIds))
+    if ids:
+        names = await events.resource_names(rtype, ids)
+        scope = [names.get(i, "?") for i in ids]
+    else:
+        scope = [x["name"] for x in await events.list_resources(tid, rtype)]
+    return {"resourceType": rtype, "scope": scope, "allResources": not ids, "conditions": conds,
+            "steps": await events.describe_steps(tid, acts)}
+
+
 @router.delete("/{tid}/automation-rules/{rid}")
 async def delete_rule(tid: str, rid: str, req: Request, user=Depends(get_current_user)):
     await check_tenant_perm(tid, user, "perm_scripts_manage")
+    await _guard_destructive(tid, rid, None, user)
     row = await fetchrow(
         "DELETE FROM automation_rules WHERE id=$1 AND tenant_id=$2 RETURNING id, name", rid, tid)
     if not row:

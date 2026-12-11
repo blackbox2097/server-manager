@@ -161,12 +161,23 @@ Svaka lista ima isti raspored:
   piše u placeholder-u („ostavi prazno da zadržiš staru“).
 - Polja koja mogu da nasleđuju globalnu vrednost (npr. pragovi servera): prazno = globalna
   vrednost (placeholder „globalni“), `0` = isključeno.
+- **Tajna unutar liste u JSON-u** (npr. URL i zaglavlja webhook-a u koraku pravila): API vraća samo
+  nagoveštaj (`urlHint`, `hasValue`) i `secretRef` („pravilo:korak“); forma ga vraća uz prazno polje,
+  pa backend uzima sačuvanu (šifrovanu) vrednost. Tako radi i **Kopiraj** (AUTO_STEPS_V1).
+- **Lista koraka** (pravilo automatizacije): svaki korak je kartica `rounded-lg border
+  border-gray-800 bg-gray-900/40 p-3` — redni broj u krugu, `Select` vrste i dugmad gore/dole/ukloni
+  (`btn-ghost`), ispod polja te vrste; „Dodaj korak“ je `btn-secondary` preko cele širine.
+- **Dugme „Test“** (levo u podnožju, `btn-secondary` sa `FlaskConical`): prikazuje šta bi se
+  izvršilo, bez izvršavanja, u okviru `border-brand-700/50 bg-brand-900/30` iznad podnožja. Greška i
+  rezultat testa se sami dovode u vidno polje (forma sa više koraka skroluje).
 
 ## 7. Dozvole u interfejsu
 
 - `useAuthStore().hasPerm('perm_…')` vraća `true` za superadmina i za operatera koji ima tu
   dozvolu u aktivnom tenantu.
 - **Šta korisnik ne sme da radi, ne vidi:** dugme se ne prikazuje (ne prikazuje se onemogućeno).
+- Stavka koju sme da menja samo superadmin (pravilo automatizacije sa restartom/gašenjem) u listi
+  dobija ikonicu katanca (`Lock`, amber) sa objašnjenjem u `title`; operater vidi samo prekidač.
 - Stranice samo za superadmina imaju `superadminOnly` u ruti (`App.jsx`) i u stavci sidebar-a.
 - Provera u UI-ju je samo za prikaz. Svaki endpoint mora sam da proveri dozvolu
   (`check_tenant_perm`, `require_superadmin`).

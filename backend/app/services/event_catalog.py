@@ -3,11 +3,13 @@
 # Nazivi dogadjaja = nazivi akcija u audit logu (audit=True) -- modul ih vec upisuje, pa nastaju sami.
 # Prevodi naziva: frontend automation.ev.<izvor>.<dogadjaj>; label ovde je rezervni (srpski).
 # AUTO_EVENTS_V2: cancel_by (sta ponistava "traje N min") i state (kolona/vrednosti za proveru pri isteku).
+# AUTO_STEPS_V1: akcija skripta ima listu ciljeva (targets) i ceka kraj izvrsavanja (sledeci korak
+# krece tek posle nje); LABEL_EN -- engleski naziv dogadjaja za mejl/webhook (jezik primaoca).
 import asyncio
 import logging
 
-from app.database import fetchrow
-from app.services.events import register_resource, register_event, register_action
+from app.database import fetch, fetchrow
+from app.services.events import register_resource, register_event, register_action, step_targets
 
 logger = logging.getLogger(__name__)
 
@@ -59,66 +61,112 @@ register_event("nas.pool_problem", "nas", "Problem sa pool-om/volumenom", cancel
 register_event("nas.pool_ok", "nas", "Pool/volumen ponovo u redu")
 register_event("nas.alert", "nas", "Upozorenje sa NAS-a")
 
+# engleski nazivi (isti kao frontend automation.ev.*) -- za tekst mejla/webhook-a; nov dogadjaj bez
+# engleskog naziva koristi srpski label
+LABEL_EN = {
+    "server.status_offline": "Server went offline",
+    "server.status_warning": "Server in warning",
+    "server.recovery": "Server recovered",
+    "server.conn_fallback": "Switched to WinRM fallback",
+    "server.conn_restored": "SSH works again",
+    "server.cpu": "CPU high",
+    "server.ram": "RAM high",
+    "server.disk": "Disk high",
+    "container.status_offline": "Container stopped",
+    "container.status_warning": "Container in warning",
+    "container.recovery": "Container running again",
+    "exec.failed": "Ad-hoc execution failed",
+    "exec.scheduled_failed": "Scheduled execution failed",
+    "patch.completed": "Patching completed",
+    "patch.failed": "Patching failed",
+    "patch.reboot_done": "Restart after patching done",
+    "patch.reboot_failed": "Restart after patching failed",
+    "networkdevice.status_offline": "Device went offline",
+    "networkdevice.status_warning": "Device in warning",
+    "networkdevice.recovery": "Device recovered",
+    "ups.status_on_battery": "UPS on battery",
+    "ups.status_low_battery": "UPS battery low",
+    "ups.status_warning": "UPS in warning",
+    "ups.status_offline": "UPS unreachable",
+    "ups.recovery": "UPS OK again",
+    "ups.power_blip": "Short power outage",
+    "nas.status_offline": "NAS unreachable",
+    "nas.status_warning": "NAS in warning",
+    "nas.recovery": "NAS OK again",
+    "nas.pool_problem": "Pool/volume problem",
+    "nas.pool_ok": "Pool/volume OK again",
+    "nas.alert": "Alert from NAS",
+}
+
 
 # ── akcija: skripta ───────────────────────────────────────────────────────────
+SCRIPT_WAIT_SEC = 65 * 60      # najduzi timeout skripte je 60 min (scripts.timeout_sec)
+
+
 async def _validate_script(tid: str, action: dict, ev_def: dict):
     if not action.get("scriptId") or not await fetchrow(
             "SELECT 1 FROM scripts WHERE id=$1 AND tenant_id=$2", action["scriptId"], tid):
         raise ValueError("Skripta nije pronadjena u ovom tenantu")
-    run_on = action.get("runOn") or "event"
-    if run_on == "event":
-        if ev_def["resource"] != "server":
-            raise ValueError("Dogadjaj nije na serveru -- izaberi server na kome se skripta izvrsava")
-    elif not await fetchrow("SELECT 1 FROM servers WHERE id=$1 AND tenant_id=$2 AND active", run_on, tid):
-        raise ValueError("Server za izvrsavanje nije pronadjen u ovom tenantu")
-    action["runOn"] = run_on
+
+
+async def _describe_script(tid: str, action: dict) -> dict:
+    r = await fetchrow("SELECT name FROM scripts WHERE id=$1", action.get("scriptId"))
+    return {"detail": r["name"] if r else "?"}
 
 
 async def _run_script(rule: dict, action: dict, ev: dict) -> dict:
-    """Isti executor.run() kao rucno/zakazano izvrsavanje (SSH/WinRM fallback)."""
+    """Isti executor.run() kao rucno/zakazano izvrsavanje (SSH/WinRM fallback). Ceka kraj
+    izvrsavanja, da sledeci korak krene tek posle skripte."""
     from app.services.executor import run as executor_run
     script = await fetchrow("SELECT name, content FROM scripts WHERE id=$1", action.get("scriptId"))
     if not script:
         return {"ok": False, "error": "Skripta ne postoji"}
-    run_on = action.get("runOn") or "event"
-    if run_on == "event":
-        if ev["resource_type"] != "server" or not ev["resource_id"]:
-            return {"ok": False, "error": "Dogadjaj nije na serveru"}
-        run_on = ev["resource_id"]
-    srv = await fetchrow("SELECT id, name FROM servers WHERE id=$1 AND tenant_id=$2 AND active",
-                         run_on, ev["tenant_id"])
-    if not srv:
+    sids = step_targets(action, ev)
+    if not sids:
+        return {"ok": False, "error": "Dogadjaj nije na serveru"}
+    srvs = await fetch("SELECT id, name FROM servers WHERE id = ANY($1::uuid[]) AND tenant_id=$2 AND active ORDER BY name",
+                       sids, ev["tenant_id"])
+    if not srvs:
         return {"ok": False, "error": "Server za izvrsavanje ne postoji"}
     name = f"[Automatizacija] {script['name']}"
-    if str(srv["id"]) != ev["resource_id"]:
+    if [str(x["id"]) for x in srvs] != [ev["resource_id"]]:
         name += f" (događaj: {ev.get('resource_name') or ev['resource_id'] or ev['type']})"
     fut = asyncio.get_running_loop().create_future()
 
     async def _done(eid):
         if not fut.done():
             fut.set_result(eid)
-    await executor_run(
-        tenant_id=ev["tenant_id"], server_ids=[str(srv["id"])], content=script["content"],
+    eid = await executor_run(
+        tenant_id=ev["tenant_id"], server_ids=[str(x["id"]) for x in srvs], content=script["content"],
         script_name=name, script_id=str(action["scriptId"]), started_by=str(rule["operator_id"]),
         started_by_username=f"automatizacija: {rule['name']}", notify=False,
         rule_id=str(rule["id"]), trigger_source="automation", on_complete=_done)
+    names = [x["name"] for x in srvs]
     try:
-        eid = await asyncio.wait_for(fut, 10)
+        await asyncio.wait_for(fut, SCRIPT_WAIT_SEC)
     except asyncio.TimeoutError:
-        return {"ok": True, "server": srv["name"]}
-    st = await fetchrow("SELECT status FROM executions WHERE id=$1", eid)
-    status = st["status"] if st else None
-    return {"ok": status == "done", "executionId": eid, "execStatus": status, "server": srv["name"]}
+        return {"ok": False, "executionId": eid, "targets": names, "error": "Skripta nije zavrsena na vreme"}
+    st = await fetchrow("SELECT status, error_count FROM executions WHERE id=$1", eid)
+    failed = [r["server_name"] for r in await fetch(
+        "SELECT server_name FROM execution_results WHERE execution_id=$1 AND status <> 'success' ORDER BY server_name", eid)]
+    ok = bool(st) and st["status"] == "done" and not st["error_count"]
+    return {"ok": ok, "executionId": eid, "execStatus": st["status"] if st else None,
+            "targets": names, "failed": failed}
 
 
 async def _script_busy(tid: str, action: dict, ev: dict) -> str | None:
     """AUTO_EVENTS_V2: jedan posao po serveru -- skripta automatizacije ceka patching (provera,
-    primena, restart) i drugu skriptu na serveru izvrsavanja. Obrnuto: patching vec ceka
+    primena, restart) i drugu skriptu na serverima izvrsavanja. Obrnuto: patching vec ceka
     skripte (patch_schedule._script_running vidi i skripte automatizacije)."""
-    run_on = action.get("runOn") or "event"
-    sid = ev["resource_id"] if run_on == "event" else run_on
-    if not sid or (run_on == "event" and ev["resource_type"] != "server"):
-        return None
+    for sid in step_targets(action, ev):
+        why = await server_busy(sid)
+        if why:
+            return why
+    return None
+
+
+async def server_busy(sid: str) -> str | None:
+    """Patching ili skripta u toku na serveru (zajednicko za akcije nad serverom)."""
     if await fetchrow(
             """SELECT 1 FROM servers s WHERE s.id=$1 AND (s.patch_mute_until > NOW() OR EXISTS (
                  SELECT 1 FROM patch_runs r WHERE r.server_id = s.id
@@ -132,4 +180,5 @@ async def _script_busy(tid: str, action: dict, ev: dict) -> str | None:
 
 
 register_action("script", "Pokreni skriptu", _run_script, _validate_script,
-                refs={"script.delete": "scriptId", "server.delete": "runOn"}, busy=_script_busy)
+                refs={"script.delete": "scriptId"}, busy=_script_busy, targets="server",
+                describe=_describe_script)

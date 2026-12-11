@@ -402,6 +402,26 @@ CREATE TABLE IF NOT EXISTS automation_pending (
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON automation_pending TO servermanager;
 
+-- AUTO_STEPS_V1 (11.12.2026): koraci pravila -- pauza "Sacekaj N min" (kind='step', progress =
+-- sledeci korak + dosadasnji ishodi + koraci), ogranicenje okidanja na sat, skripta sa listom ciljeva
+ALTER TABLE automation_pending DROP CONSTRAINT IF EXISTS automation_pending_kind_check;
+ALTER TABLE automation_pending ADD CONSTRAINT automation_pending_kind_check CHECK (kind IN ('delay', 'wait', 'step'));
+ALTER TABLE automation_pending ADD COLUMN IF NOT EXISTS progress JSONB;
+CREATE TABLE IF NOT EXISTS automation_fires (
+    rule_id   UUID        NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+    fired_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_automation_fires ON automation_fires (rule_id, fired_at);
+GRANT SELECT, INSERT, UPDATE, DELETE ON automation_fires TO servermanager;
+UPDATE automation_rules SET actions = (
+    SELECT jsonb_agg(CASE WHEN a ? 'runOn'
+                          THEN (a - 'runOn') || jsonb_build_object('targets',
+                               CASE WHEN COALESCE(a->>'runOn', 'event') IN ('', 'event') THEN to_jsonb('event'::text)
+                                    ELSE jsonb_build_array(a->>'runOn') END)
+                          ELSE a END ORDER BY n)
+      FROM jsonb_array_elements(actions) WITH ORDINALITY AS x(a, n))
+ WHERE jsonb_typeof(actions) = 'array' AND jsonb_array_length(actions) > 0 AND actions::text LIKE '%"runOn"%';
+
 CREATE TABLE IF NOT EXISTS dashboard_dismissals (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     operator_id   UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,

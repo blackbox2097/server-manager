@@ -749,7 +749,7 @@
     "history": "Istorija",
     "needScript": "Prvo napravi bar jednu skriptu na stranici 'Skripte' da bi mogao da praviš pravila automatizacije.",
     "emptyTitle": "Nema pravila automatizacije",
-    "emptySubtitle": "Napravi pravilo koje će automatski pokretati skripte na osnovu događaja sa servera",
+    "emptySubtitle": "Napravi pravilo koje na događaj iz aplikacije automatski izvršava korake: skriptu, webhook, mejl…",
     "noMatch": "Nijedno pravilo ne odgovara pretrazi.",
     "noRunsTitle": "Nema automatizovanih izvršavanja",
     "noRunsSubtitle": "Ovde će se pojaviti izvršavanja pokrenuta pravilima automatizacije",
@@ -772,7 +772,8 @@
       "status": "Status",
       "rule": "Pravilo",
       "script": "Skripta",
-      "started": "Pokrenuto"
+      "started": "Pokrenuto",
+      "steps": "Koraci"
     },
     "threshold": "prag: {{v}}%",
     "allServers": "Svi serveri",
@@ -824,7 +825,11 @@
       "chooseDays": "Izaberi bar jedan dan",
       "maxWait": "Najduže čekanje (min)",
       "maxWaitHint": "Dok na serveru traje patching ili druga skripta, akcija čeka najduže ovoliko, pa se preskače.",
-      "group": "Grupa"
+      "group": "Grupa",
+      "nameRequired": "Naziv pravila je obavezan",
+      "steps": "Koraci (izvršavaju se redom)",
+      "maxPerHour": "Najviše na sat",
+      "maxPerHourHint": "Pravilo okida najviše toliko puta na sat, preko toga se preskače (zaštita kad npr. padne ceo tenant)."
     },
     "count_one": "{{count}} pravilo u {{tenant}}",
     "count_few": "{{count}} pravila u {{tenant}}",
@@ -906,7 +911,8 @@
         "cancelled": "otkazano",
         "skipped": "preskočeno",
         "window": "van vremenskog prozora",
-        "already": "već čeka"
+        "already": "već čeka",
+        "stepwait": "pauza do"
       },
       "noRules": "nijedno pravilo",
       "value": "vrednost: {{v}}",
@@ -917,7 +923,9 @@
         "script": "skripta u toku: {{name}}",
         "state": "stanje se promenilo",
         "condition": "vrednost ispod praga",
-        "disabled": "pravilo isključeno"
+        "disabled": "pravilo isključeno",
+        "ratelimit": "ograničenje na sat",
+        "interrupted": "prekinuto restartom aplikacije"
       }
     },
     "days": [
@@ -947,6 +955,78 @@
       "deleteTitle": "Obriši grupu?",
       "deleteMsg": "Grupa „{{name}}“ se briše, a njena pravila prelaze u „Bez grupe“.",
       "on": "Uključena"
+    },
+    "destructive": "Restart ili gašenje — pravilo menja samo superadmin",
+    "destructiveNote": "Pravilo sa restartom ili gašenjem može da sačuva i menja samo superadmin; operater ga samo uključuje i isključuje.",
+    "step": {
+      "type": {
+        "script": "Skripta",
+        "wait": "Sačekaj",
+        "webhook": "Webhook",
+        "email": "Mejl"
+      },
+      "add": "Dodaj korak",
+      "up": "Pomeri gore",
+      "down": "Pomeri dole",
+      "remove": "Ukloni korak",
+      "none": "Pravilo mora imati bar jedan korak",
+      "onError": "Pri neuspehu:",
+      "stop": "stani (ostali koraci se ne izvršavaju)",
+      "continue": "nastavi sa sledećim korakom",
+      "continueShort": "pri neuspehu nastavlja",
+      "targets": "Izvrši na",
+      "targetEvent": "Serveru na kome se desio događaj",
+      "targetEventShort": "server događaja",
+      "targetSelected": "Izabranim serverima",
+      "waitText": "Sačekaj {{min}} min",
+      "waitHint": "Pauza pre sledećeg koraka (1–1440 min); čekanje preživljava restart Server Managera.",
+      "preset": "Oblik",
+      "presets": {
+        "json": "Opšti JSON",
+        "n8n": "n8n",
+        "slack": "Slack",
+        "teams": "Microsoft Teams",
+        "telegram": "Telegram"
+      },
+      "lang": "Jezik teksta",
+      "urlSaved": "sačuvan ({{host}}) — ostavi prazno da zadržiš",
+      "headers": "Zaglavlja (opciono, npr. Authorization)",
+      "headerName": "Naziv",
+      "headerValue": "Vrednost",
+      "headerSaved": "(sačuvana — prazno = zadrži)",
+      "addHeader": "Dodaj zaglavlje",
+      "body": "Telo (JSON)",
+      "bodyEmpty": "Prazno = sva polja događaja kao JSON (za n8n i druge sisteme)",
+      "verifyTls": "Proveri TLS sertifikat (isključi za server sa sopstvenim sertifikatom)",
+      "secretHint": "URL i vrednosti zaglavlja čuvaju se šifrovano i ne prikazuju se ponovo. Poziv: POST, najduže 10 s, jedan ponovni pokušaj.",
+      "placeholders": "Zamene: {{list}}",
+      "to": "Primaoci",
+      "toTenant": "Primaoci alarma tenanta",
+      "toCustom": "Posebne adrese",
+      "addresses": "Adrese (odvojene zarezom)",
+      "subject": "Naslov (prazno = podrazumevani)",
+      "mailBody": "Tekst (prazno = podrazumevani)",
+      "mailBodyDefault": "Pravilo, događaj, resurs, vrednost i vreme",
+      "mailHint": "Šalje se odmah, mimo sažetka. Primaoci alarma dobijaju tekst događaja na svom jeziku.",
+      "tenantRecipients": "primaoci alarma",
+      "tenantRecipientsN": "primaoci alarma tenanta ({{count}})",
+      "failedOn": "nije uspelo na: {{names}}",
+      "err": {
+        "script": "Korak {{n}}: izaberi skriptu",
+        "targets": "Korak {{n}}: izaberi bar jedan server",
+        "url": "Korak {{n}}: URL webhook-a je obavezan",
+        "addresses": "Korak {{n}}: upiši bar jednu adresu",
+        "minutes": "Korak {{n}}: čekanje mora biti od 1 do 1440 min",
+        "waitLast": "Korak „Sačekaj“ ne može biti poslednji"
+      }
+    },
+    "test": {
+      "button": "Test",
+      "hint": "Prikaži šta bi pravilo izvršilo, bez izvršavanja",
+      "title": "Šta bi se izvršilo (ništa nije pokrenuto):",
+      "when": "Kad se desi „{{event}}“ na: {{scope}}",
+      "all": "svi — {{what}} ({{count}})",
+      "perHour": "najviše {{n}} puta na sat"
     }
   },
   "schedule": {

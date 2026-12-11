@@ -460,6 +460,46 @@
   "aplikacija se nije podigla posle restore-a": [
    null,
    "the application did not start after the restore"
+  ],
+  "Skripta ne postoji": [
+   null,
+   "The script does not exist"
+  ],
+  "Nepoznata akcija": [
+   null,
+   "Unknown action"
+  ],
+  "Dogadjaj nije na serveru": [
+   "Događaj nije na serveru",
+   "The event is not on a server"
+  ],
+  "Server za izvrsavanje ne postoji": [
+   "Server za izvršavanje ne postoji",
+   "The server to run on does not exist"
+  ],
+  "Skripta nije zavrsena na vreme": [
+   "Skripta nije završena na vreme",
+   "The script did not finish in time"
+  ],
+  "Nema primalaca alarma za ovaj tenant": [
+   null,
+   "There are no alert recipients for this tenant"
+  ],
+  "SMTP nije podesen": [
+   "SMTP nije podešen",
+   "SMTP is not configured"
+  ],
+  "Slanje mejla nije uspelo": [
+   null,
+   "Sending the email failed"
+  ],
+  "Sacuvani URL ili zaglavlje ne moze da se procita": [
+   "Sačuvani URL ili zaglavlje ne može da se pročita",
+   "The saved URL or header cannot be read"
+  ],
+  "Telo webhook-a nije ispravan JSON": [
+   null,
+   "The webhook body is not valid JSON"
   ]
  },
  "words": {

@@ -733,7 +733,7 @@
     "history": "History",
     "needScript": "First create at least one script on the 'Scripts' page so you can create automation rules.",
     "emptyTitle": "No automation rules",
-    "emptySubtitle": "Create a rule that will run scripts automatically based on server events",
+    "emptySubtitle": "Create a rule that runs steps automatically on an application event: a script, a webhook, an email…",
     "noMatch": "No rule matches the search.",
     "noRunsTitle": "No automated executions",
     "noRunsSubtitle": "Executions started by automation rules will appear here",
@@ -756,7 +756,8 @@
       "status": "Status",
       "rule": "Rule",
       "script": "Script",
-      "started": "Started"
+      "started": "Started",
+      "steps": "Steps"
     },
     "threshold": "threshold: {{v}}%",
     "allServers": "All servers",
@@ -808,7 +809,11 @@
       "chooseDays": "Choose at least one day",
       "maxWait": "Longest wait (min)",
       "maxWaitHint": "While patching or another script runs on the server, the action waits at most this long, then it is skipped.",
-      "group": "Group"
+      "group": "Group",
+      "nameRequired": "The rule name is required",
+      "steps": "Steps (run in order)",
+      "maxPerHour": "Max per hour",
+      "maxPerHourHint": "The rule runs at most this many times per hour, above that it is skipped (protection when e.g. a whole tenant goes down)."
     },
     "count_one": "{{count}} rule in {{tenant}}",
     "count_other": "{{count}} rules in {{tenant}}",
@@ -888,7 +893,8 @@
         "cancelled": "cancelled",
         "skipped": "skipped",
         "window": "outside the time window",
-        "already": "already waiting"
+        "already": "already waiting",
+        "stepwait": "paused until"
       },
       "noRules": "no rules",
       "value": "value: {{v}}",
@@ -899,7 +905,9 @@
         "script": "script running: {{name}}",
         "state": "the state changed",
         "condition": "value below threshold",
-        "disabled": "rule turned off"
+        "disabled": "rule turned off",
+        "ratelimit": "hourly limit",
+        "interrupted": "interrupted by an application restart"
       }
     },
     "days": [
@@ -928,6 +936,78 @@
       "deleteTitle": "Delete group?",
       "deleteMsg": "The group “{{name}}” is deleted and its rules move to “No group”.",
       "on": "On"
+    },
+    "destructive": "Restart or shutdown — only a superadmin changes the rule",
+    "destructiveNote": "A rule with a restart or shutdown can be saved and changed only by a superadmin; an operator can only turn it on and off.",
+    "step": {
+      "type": {
+        "script": "Script",
+        "wait": "Wait",
+        "webhook": "Webhook",
+        "email": "Email"
+      },
+      "add": "Add step",
+      "up": "Move up",
+      "down": "Move down",
+      "remove": "Remove step",
+      "none": "The rule must have at least one step",
+      "onError": "On failure:",
+      "stop": "stop (the remaining steps do not run)",
+      "continue": "continue with the next step",
+      "continueShort": "continues on failure",
+      "targets": "Run on",
+      "targetEvent": "The server where the event happened",
+      "targetEventShort": "event server",
+      "targetSelected": "Selected servers",
+      "waitText": "Wait {{min}} min",
+      "waitHint": "Pause before the next step (1–1440 min); the wait survives a Server Manager restart.",
+      "preset": "Format",
+      "presets": {
+        "json": "Generic JSON",
+        "n8n": "n8n",
+        "slack": "Slack",
+        "teams": "Microsoft Teams",
+        "telegram": "Telegram"
+      },
+      "lang": "Text language",
+      "urlSaved": "saved ({{host}}) — leave empty to keep",
+      "headers": "Headers (optional, e.g. Authorization)",
+      "headerName": "Name",
+      "headerValue": "Value",
+      "headerSaved": "(saved — empty = keep)",
+      "addHeader": "Add header",
+      "body": "Body (JSON)",
+      "bodyEmpty": "Empty = all event fields as JSON (for n8n and other systems)",
+      "verifyTls": "Verify the TLS certificate (turn off for a server with its own certificate)",
+      "secretHint": "The URL and header values are stored encrypted and are not shown again. Call: POST, at most 10 s, one retry.",
+      "placeholders": "Placeholders: {{list}}",
+      "to": "Recipients",
+      "toTenant": "Tenant alert recipients",
+      "toCustom": "Custom addresses",
+      "addresses": "Addresses (comma separated)",
+      "subject": "Subject (empty = default)",
+      "mailBody": "Text (empty = default)",
+      "mailBodyDefault": "Rule, event, resource, value and time",
+      "mailHint": "Sent immediately, outside the summary. Alert recipients get the event text in their own language.",
+      "tenantRecipients": "alert recipients",
+      "tenantRecipientsN": "tenant alert recipients ({{count}})",
+      "failedOn": "failed on: {{names}}",
+      "err": {
+        "script": "Step {{n}}: choose a script",
+        "targets": "Step {{n}}: choose at least one server",
+        "url": "Step {{n}}: the webhook URL is required",
+        "addresses": "Step {{n}}: enter at least one address",
+        "minutes": "Step {{n}}: the wait must be from 1 to 1440 min",
+        "waitLast": "The 'Wait' step cannot be the last one"
+      }
+    },
+    "test": {
+      "button": "Test",
+      "hint": "Show what the rule would run, without running it",
+      "title": "What would run (nothing was started):",
+      "when": "When “{{event}}” happens on: {{scope}}",
+      "all": "all — {{what}} ({{count}})",
+      "perHour": "at most {{n}} times per hour"
     }
   },
   "schedule": {

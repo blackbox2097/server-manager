@@ -117,6 +117,20 @@ napraviti git tag `vX.Y.Z`.
 - Istorija u detaljima NAS-a: popunjenost volumena/pool-ova, temperature (najtopliji disk, CPU,
   sistem) i load, za 24 h / 7 d / 30 d / 90 d. Temperature CPU-a i sistema se od sada čuvaju.
 
+### Automatizacija
+- Pravila reaguju na **događaje cele aplikacije** (serveri, Docker kontejneri, patching, mrežni
+  uređaji, UPS, NAS, izvršavanja), uz izbor resursa (svi ili izabrani), uslov „traje duže od N
+  min“, vremenski prozor i grupe pravila sa prekidačem. Tab **Događaji** pokazuje svaki događaj i
+  ishod po pravilu (30 dana).
+- **Koraci u pravilu**, redom, sa izborom „stani“ ili „nastavi“ pri neuspehu: **skripta** na
+  serveru događaja ili na jednom ili više izabranih servera (sledeći korak čeka kraj skripte),
+  **Sačekaj N min** (preživljava restart), **webhook** (Opšti JSON, n8n, Slack, Microsoft Teams,
+  Telegram; URL i zaglavlja čuvaju se šifrovano) i **mejl** (primaoci alarma tenanta na svom jeziku
+  ili posebne adrese, odmah). Tekst sa zamenama `{{event}}`, `{{resource}}`, `{{value}}` i dr.
+- Ograničenje okidanja pravila na sat (podrazumevano 10), dugme **Test** u formi (šta bi se
+  izvršilo, bez izvršavanja), ishod po koraku u tabu Događaji, pravilo prekinuto restartom
+  aplikacije označeno je kao takvo. Za pravljenje pravila više nije potrebna nijedna skripta.
+
 ## [1.0.0] — 2026-12-04
 
 Prvo izdanje. Obuhvata sve što je razvijeno od jula 2026: nadzor servera, mrežnih uređaja i

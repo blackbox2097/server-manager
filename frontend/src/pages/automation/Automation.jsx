@@ -2,10 +2,13 @@
 // AUTO_EVENTS_V1 (10.12.2026): pravila nad katalogom dogadjaja (backend services/events.py).
 // AUTO_EVENTS_V2: izabrani resursi, "traje duze od N min", vremenski prozor, najduze cekanje na
 // patching/skriptu, grupe pravila (kartice sa prekidacem).
+// AUTO_STEPS_V1: koraci pravila (skripta na listi servera, Sacekaj, webhook, mejl; pri neuspehu
+// stani/nastavi), ogranicenje okidanja na sat, dugme "Test", ishod po koraku u tabu Dogadjaji;
+// pravilo sa destruktivnom akcijom (restart/gasenje) menja samo superadmin.
 // Dogadjaji, tipovi resursa i akcije dolaze sa API-ja (/automation/catalog) -- nov modul se
 // pojavljuje ovde bez izmene forme; naziv: prevod automation.ev.<tip>, inace label iz kataloga.
-import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Edit, Copy, Trash2, Zap, History, Search, Activity, FolderPlus } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Plus, Edit, Copy, Trash2, Zap, History, Search, Activity, FolderPlus, ArrowUp, ArrowDown, X, FlaskConical, Lock } from 'lucide-react';
 import clsx from 'clsx';
 import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select, copyName, Switch } from '../../components/ui';   // SWITCH_V1
 import useAuthStore from '../../store/authStore';
@@ -15,7 +18,7 @@ import i18n, { dateLocale } from '../../i18n';
 import msgT from '../../utils/msgText';   // I18N_V1
 
 // katalog (popunjava se pri ucitavanju stranice)
-let CAT = { events: [], resources: [], actions: [], defaultMaxWait: 30 };
+let CAT = { events: [], resources: [], actions: [], defaultMaxWait: 30, defaultMaxPerHour: 10, maxSteps: 20 };
 const evDef = (type) => CAT.events.find(e => e.type === type);
 export const evLabel = (type) => i18n.t(`automation.ev.${type}`, { defaultValue: evDef(type)?.label || type || '—' });
 const resLabel = (rt) => i18n.t(`automation.res.${rt}`, { defaultValue: CAT.resources.find(r => r.type === rt)?.label || rt });
@@ -50,13 +53,6 @@ function relTime(iso) {
   return i18n.t(diff >= 0 ? 'automation.rel.in' : 'automation.rel.ago', { v: label });
 }
 
-// payload za API iz sacuvanog pravila (prekidac Ukljuci/Iskljuci)
-const cleanActions = (acts) => (acts || []).map(({ scriptName, runOnName, ...a }) => a);
-const rulePayload = (r) => ({
-  name: r.name, eventType: r.event_type, resourceIds: r.resource_ids || [], conditions: r.conditions || {},
-  actions: cleanActions(r.actions), cooldownMinutes: r.cooldown_minutes, enabled: r.enabled, groupId: r.group_id || null,
-});
-
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 export const windowText = (w) => {
   if (!w) return '';
@@ -68,10 +64,250 @@ export const windowText = (w) => {
   return `${days} ${w.from}–${w.to}`;
 };
 
-const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers, groups, onSave, onClose }) {
+// ── koraci pravila (AUTO_STEPS_V1) ──────────────────────────────────────────
+const PLACEHOLDERS = '{{event}} {{resource}} {{value}} {{time}} {{tenant}} {{rule}} {{message}}';
+const TEAMS_BODY = JSON.stringify({
+  type: 'message',
+  attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {
+    type: 'AdaptiveCard', version: '1.4', body: [
+      { type: 'TextBlock', weight: 'Bolder', text: '{{event}}' },
+      { type: 'TextBlock', wrap: true, text: '{{tenant}} · {{resource}} {{value}}' },
+      { type: 'TextBlock', isSubtle: true, text: '{{time}} · {{rule}}' },
+    ] } }],
+}, null, 2);
+// oblici webhook-a: predlog URL-a i telo (prazno telo = sva polja dogadjaja kao JSON)
+const PRESETS = {
+  json:     { url: 'https://…', body: '' },
+  n8n:      { url: 'https://n8n.example.com/webhook/…', body: '' },
+  slack:    { url: 'https://hooks.slack.com/services/…', body: '{\n  "text": "{{message}}"\n}' },
+  teams:    { url: 'https://….logic.azure.com/workflows/…', body: TEAMS_BODY },
+  telegram: { url: 'https://api.telegram.org/bot<TOKEN>/sendMessage', body: '{\n  "chat_id": "<CHAT_ID>",\n  "text": "{{message}}"\n}' },
+};
+let stepKey = 0;
+const newStep = (type, onServer, scripts) => {
+  const base = { _k: ++stepKey, type, onError: 'stop' };
+  if (type === 'script') return { ...base, scriptId: scripts[0]?.id || '', targets: onServer ? 'event' : [] };
+  if (type === 'wait') return { ...base, minutes: 5 };
+  if (type === 'webhook') return { ...base, preset: 'json', url: '', headers: [], body: '', lang: i18n.language === 'sr' ? 'sr' : 'en', verifyTls: true };
+  if (type === 'email') return { ...base, to: 'tenant', addresses: [], lang: i18n.language === 'sr' ? 'sr' : 'en', subject: '', body: '' };
+  return base;
+};
+// sacuvan korak -> stanje forme
+const stepFromAction = (a) => ({
+  ...a, _k: ++stepKey,
+  ...(a.type === 'webhook' ? { url: '', headers: (a.headers || []).map(h => ({ name: h.name, value: '', saved: h.hasValue })) } : {}),
+  ...(a.type === 'email' ? { addresses: a.addresses || [] } : {}),
+});
+// stanje forme -> API (bez polja za prikaz)
+const stepPayload = (st) => {
+  const { _k, scriptName, targetNames, urlHint, addrText, ...a } = st;
+  if (a.type === 'webhook') a.headers = (a.headers || []).map(h => ({ name: h.name, value: h.value }));
+  if (a.type === 'wait') delete a.onError;
+  return a;
+};
+const stepLabel = (type) => i18n.t(`automation.step.type.${type}`, { defaultValue: CAT.actions.find(x => x.type === type)?.label || type });
+const targetsText = (a) => (a.targets === 'event' || a.targets == null ? i18n.t('automation.eventServer') : (a.targetNames || []).join(', '));
+// jedan red opisa koraka (tabela pravila)
+export const stepSummary = (a) => {
+  if (a.type === 'wait') return i18n.t('automation.step.waitText', { min: a.minutes });
+  if (a.type === 'script') return `${stepLabel('script')}: ${a.scriptName || '?'} → ${targetsText(a)}`;
+  if (a.type === 'webhook') return `${i18n.t(`automation.step.presets.${a.preset || 'json'}`)}: ${a.urlHint || '?'}`;
+  if (a.type === 'email') return `${stepLabel('email')}: ${a.to === 'custom' ? (a.addresses || []).join(', ') : i18n.t('automation.step.tenantRecipients')}`;
+  return stepLabel(a.type) + (a.targets ? ` → ${targetsText(a)}` : '');
+};
+
+function TargetPicker({ value, onChange, servers, onServer }) {
+  const { t } = useTranslation();
+  const sel = Array.isArray(value) ? value : null;
+  const mode = sel ? 'selected' : (onServer ? 'event' : 'selected');
+  const toggle = (id) => {
+    const cur = sel || [];
+    onChange(cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
+  };
+  return (
+    <div>
+      <label className="label">{t('automation.step.targets')}</label>
+      <Select className="input" value={mode} onChange={e => onChange(e.target.value === 'event' ? 'event' : [])}>
+        {onServer && <option value="event">{t('automation.step.targetEvent')}</option>}
+        <option value="selected">{t('automation.step.targetSelected')}</option>
+      </Select>
+      {mode === 'selected' && (
+        <div className="mt-2 max-h-40 overflow-y-auto space-y-1 border border-gray-800 rounded-lg p-2">
+          {servers.map(s => (
+            <label key={s.id} className={clsx('flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer transition-colors',
+              (sel || []).includes(s.id) ? 'bg-brand-900/40 border border-brand-700' : 'bg-gray-800/50 border border-transparent hover:bg-gray-800')}>
+              <input type="checkbox" className="accent-brand-500" checked={(sel || []).includes(s.id)} onChange={() => toggle(s.id)} />
+              <span className="text-sm text-gray-300">{s.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepFields({ st, upd, scripts, servers, onServer }) {
+  const { t } = useTranslation();
+  const ph = <p className="text-xs text-gray-600 mt-1">{t('automation.step.placeholders', { list: PLACEHOLDERS })}</p>;
+  if (st.type === 'script') return (
+    <>
+      <F label={t('automation.form.script')}>
+        <Select className="input" value={st.scriptId || ''} onChange={e => upd({ scriptId: e.target.value })}>
+          <option value="">{t('automation.form.chooseScript')}</option>
+          {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </Select>
+      </F>
+      <TargetPicker value={st.targets} onChange={v => upd({ targets: v })} servers={servers} onServer={onServer} />
+      {st.targets === 'event' && <p className="text-xs text-gray-600">{t('automation.form.runOnHint')}</p>}
+    </>
+  );
+  if (st.type === 'wait') return (
+    <>
+      <div className="flex items-center gap-2">
+        <input className="input w-28" type="number" min="1" max="1440" value={st.minutes}
+          onChange={e => upd({ minutes: parseInt(e.target.value) || 0 })} />
+        <span className="text-sm text-gray-400">min</span>
+      </div>
+      <p className="text-xs text-gray-600">{t('automation.step.waitHint')}</p>
+    </>
+  );
+  if (st.type === 'webhook') {
+    const pr = PRESETS[st.preset] || PRESETS.json;
+    const setPreset = (p) => {
+      const known = Object.values(PRESETS).map(x => x.body.trim());
+      upd({ preset: p, ...(!st.body?.trim() || known.includes(st.body.trim()) ? { body: PRESETS[p].body } : {}) });
+    };
+    const heads = st.headers || [];
+    const setHead = (i, k, v) => upd({ headers: heads.map((h, j) => (j === i ? { ...h, [k]: v } : h)) });
+    return (
+      <>
+        <div className="grid grid-cols-2 gap-2">
+          <F label={t('automation.step.preset')}>
+            <Select className="input" value={st.preset || 'json'} onChange={e => setPreset(e.target.value)}>
+              {Object.keys(PRESETS).map(p => <option key={p} value={p}>{t(`automation.step.presets.${p}`)}</option>)}
+            </Select>
+          </F>
+          <F label={t('automation.step.lang')}>
+            <Select className="input" value={st.lang || 'sr'} onChange={e => upd({ lang: e.target.value })}>
+              <option value="sr">Srpski</option>
+              <option value="en">English</option>
+            </Select>
+          </F>
+        </div>
+        <F label="URL">
+          <input className="input font-mono text-xs" value={st.url || ''} onChange={e => upd({ url: e.target.value })}
+            placeholder={st.secretRef ? t('automation.step.urlSaved', { host: st.urlHint || '' }) : pr.url} />
+        </F>
+        <div>
+          <label className="label">{t('automation.step.headers')}</label>
+          {heads.map((h, i) => (
+            <div key={i} className="flex gap-2 mb-1.5">
+              <input className="input text-xs w-40" value={h.name} placeholder={t('automation.step.headerName')}
+                onChange={e => setHead(i, 'name', e.target.value)} />
+              <input className="input text-xs flex-1 font-mono" type="password" value={h.value}
+                placeholder={h.saved ? t('automation.step.headerSaved') : t('automation.step.headerValue')}
+                onChange={e => setHead(i, 'value', e.target.value)} />
+              <button type="button" className="btn-ghost py-1 px-2 text-red-500" title={t('common.delete')}
+                onClick={() => upd({ headers: heads.filter((_, j) => j !== i) })}><X size={13} /></button>
+            </div>
+          ))}
+          {heads.length < 10 && (
+            <button type="button" className="btn-ghost py-1 px-2 text-xs" onClick={() => upd({ headers: [...heads, { name: '', value: '' }] })}>
+              <Plus size={12} /> {t('automation.step.addHeader')}
+            </button>
+          )}
+        </div>
+        <F label={t('automation.step.body')}>
+          <textarea className="input font-mono text-xs" rows={st.body ? 6 : 2} value={st.body || ''}
+            onChange={e => upd({ body: e.target.value })} placeholder={t('automation.step.bodyEmpty')} />
+          {ph}
+        </F>
+        <label className="flex items-center gap-2 text-xs text-gray-400">
+          <input type="checkbox" className="accent-brand-500" checked={st.verifyTls !== false} onChange={e => upd({ verifyTls: e.target.checked })} />
+          {t('automation.step.verifyTls')}
+        </label>
+        <p className="text-xs text-gray-600">{t('automation.step.secretHint')}</p>
+      </>
+    );
+  }
+  if (st.type === 'email') return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <F label={t('automation.step.to')}>
+          <Select className="input" value={st.to || 'tenant'} onChange={e => upd({ to: e.target.value })}>
+            <option value="tenant">{t('automation.step.toTenant')}</option>
+            <option value="custom">{t('automation.step.toCustom')}</option>
+          </Select>
+        </F>
+        {st.to === 'custom' && (
+          <F label={t('automation.step.lang')}>
+            <Select className="input" value={st.lang || 'sr'} onChange={e => upd({ lang: e.target.value })}>
+              <option value="sr">Srpski</option>
+              <option value="en">English</option>
+            </Select>
+          </F>
+        )}
+      </div>
+      {st.to === 'custom' && (
+        <F label={t('automation.step.addresses')}>
+          <input className="input" value={st.addrText ?? (st.addresses || []).join(', ')}
+            onChange={e => upd({ addrText: e.target.value, addresses: e.target.value.split(/[,;\s]+/).filter(Boolean) })} />
+        </F>
+      )}
+      <F label={t('automation.step.subject')}>
+        <input className="input" value={st.subject || ''} onChange={e => upd({ subject: e.target.value })}
+          placeholder="[Server Manager] [{{tenant}}] {{event}}: {{resource}}" />
+      </F>
+      <F label={t('automation.step.mailBody')}>
+        <textarea className="input text-sm" rows={3} value={st.body || ''} onChange={e => upd({ body: e.target.value })}
+          placeholder={t('automation.step.mailBodyDefault')} />
+        {ph}
+      </F>
+      <p className="text-xs text-gray-600">{t('automation.step.mailHint')}</p>
+    </>
+  );
+  return null;
+}
+
+// rezultat dugmeta "Test" -- plan bez izvrsavanja
+function TestPlan({ plan, eventType }) {
+  const { t } = useTranslation();
+  const scope = plan.allResources
+    ? t('automation.test.all', { what: resLabel(plan.resourceType), count: plan.scope.length })
+    : plan.scope.join(', ');
+  const c = plan.conditions || {};
+  const line = (s) => {
+    const tgt = s.targets === 'event' ? t('automation.step.targetEventShort') : (s.targets || []).join(', ');
+    if (s.type === 'wait') return t('automation.step.waitText', { min: s.minutes });
+    if (s.type === 'email') return `${stepLabel('email')} → ${s.to === 'tenant' ? t('automation.step.tenantRecipientsN', { count: s.count }) : s.detail}`;
+    if (s.type === 'webhook') return `${t(`automation.step.presets.${s.preset || 'json'}`)} → ${s.detail}`;
+    return `${stepLabel(s.type)}${s.detail ? ` „${s.detail}“` : ''}${s.targets ? ` → ${tgt}` : ''}`;
+  };
+  return (
+    <div className="rounded-lg border border-brand-700/50 bg-brand-900/30 p-3 text-sm space-y-1.5">
+      <div className="text-xs font-medium text-brand-300">{t('automation.test.title')}</div>
+      <div className="text-gray-300">{t('automation.test.when', { event: evLabel(eventType), scope })}</div>
+      <div className="text-xs text-gray-500">
+        {[c.threshold != null && t('automation.threshold', { v: c.threshold }),
+          c.forMinutes > 0 && t('automation.lasts', { min: c.forMinutes }),
+          c.window && windowText(c.window),
+          t('automation.test.perHour', { n: c.maxPerHour })].filter(Boolean).join(' · ')}
+      </div>
+      <ol className="space-y-0.5 pt-1">
+        {plan.steps.map(s => (
+          <li key={s.n} className="text-gray-300">
+            <span className="text-gray-500 mr-1.5">{s.n}.</span>{line(s)}
+            {s.type !== 'wait' && s.onError === 'continue' && <span className="text-xs text-gray-500"> · {t('automation.step.continueShort')}</span>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers, groups, isSuper, onSave, onClose }) {
   const isEdit = !!rule?.id;
   const { t } = useTranslation();   // I18N_V1
-  const act = rule?.actions?.[0] || {};
   const c = rule?.conditions || {};
   const [form, setForm] = useState(() => ({
     name: rule?.name || '',
@@ -84,20 +320,30 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
     from: c.window?.from || '08:00',
     to: c.window?.to || '17:00',
     maxWait: c.maxWaitMinutes ?? CAT.defaultMaxWait ?? 30,
-    scriptId: act.scriptId || (scripts[0]?.id || ''),
-    runOn: act.runOn || 'event',
+    maxPerHour: c.maxPerHour ?? CAT.defaultMaxPerHour ?? 10,
     cooldownMinutes: rule?.cooldown_minutes ?? 15,
     enabled: rule?.enabled ?? true,
     groupId: rule?.group_id || '',
   }));
+  const startOnServer = (evDef(form.eventType)?.resource || 'server') === 'server';
+  const [steps, setSteps] = useState(() => (rule?.actions?.length
+    ? rule.actions.map(stepFromAction)
+    : [newStep(scripts.length ? 'script' : 'email', startOnServer, scripts)]));
   const [selected, setSelected] = useState(() => new Set(rule?.resource_ids || []));
   const [resources, setResources] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [plan, setPlan] = useState(null);
   const [error, setError] = useState('');
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const errRef = useRef(null), planRef = useRef(null);
+  // greska je na vrhu forme, plan "Test" na dnu -- forma sa vise koraka skroluje, pa se prikazu dovode u vidno polje
+  useEffect(() => { if (error) errRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [error]);
+  useEffect(() => { if (plan) planRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [plan]);
+  const set = (k, v) => { setPlan(null); setForm(f => ({ ...f, [k]: v })); };
   const def = evDef(form.eventType);
   const rtype = def?.resource || 'server';
   const onServer = rtype === 'server';
+  const stepTypes = CAT.actions.filter(a => isSuper || !a.destructive || steps.some(s => s.type === a.type));
 
   useEffect(() => {
     api.get(`/tenants/${tenantId}/automation/resources/${rtype}`).then(r => setResources(r.data)).catch(() => setResources([]));
@@ -106,35 +352,57 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
   const changeEvent = (type) => {
     const nt = evDef(type)?.resource || 'server';
     if (nt !== rtype) setSelected(new Set());
-    setForm(f => ({ ...f, eventType: type, runOn: nt !== 'server' && f.runOn === 'event' ? '' : f.runOn }));
+    if (nt !== 'server') setSteps(prev => prev.map(s => (s.targets === 'event' ? { ...s, targets: [] } : s)));
+    set('eventType', type);
   };
-  const toggle = (id) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const toggle = (id) => { setPlan(null); setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; }); };
   const toggleDay = (d) => set('days', form.days.includes(d) ? form.days.filter(x => x !== d) : [...form.days, d].sort());
   const ids = [...selected].filter(id => resources.some(r => r.id === id));
+  const updStep = (k, patch) => { setPlan(null); setSteps(prev => prev.map(s => (s._k === k ? { ...s, ...patch } : s))); };
+  const changeType = (k, type) => { setPlan(null); setSteps(prev => prev.map(s => (s._k === k ? { ...newStep(type, onServer, scripts), _k: k } : s))); };
+  const move = (i, d) => { setPlan(null); setSteps(prev => { const n = [...prev]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; }); };
+  const removeStep = (k) => { setPlan(null); setSteps(prev => prev.filter(s => s._k !== k)); };
+  const addStep = () => { setPlan(null); setSteps(prev => [...prev, newStep('webhook', onServer, scripts)]); };
+  const destructive = steps.some(s => CAT.actions.find(a => a.type === s.type)?.destructive);
+
+  const check = () => {
+    if (!form.name) return t('automation.form.nameRequired');
+    if (def?.value && (!form.threshold || form.threshold < 1 || form.threshold > 100)) return t('automation.form.thresholdRange');
+    if (form.scope === 'selected' && !ids.length) return t('automation.form.chooseRes');
+    if (form.useWindow && !form.days.length) return t('automation.form.chooseDays');
+    if (!steps.length) return t('automation.step.none');
+    for (const [i, s] of steps.entries()) {
+      const n = i + 1;
+      if (s.type === 'script' && !s.scriptId) return t('automation.step.err.script', { n });
+      if (CAT.actions.find(a => a.type === s.type)?.targets && Array.isArray(s.targets) && !s.targets.length) return t('automation.step.err.targets', { n });
+      if (s.type === 'webhook' && !s.url?.trim() && !s.secretRef) return t('automation.step.err.url', { n });
+      if (s.type === 'email' && s.to === 'custom' && !(s.addresses || []).length) return t('automation.step.err.addresses', { n });
+      if (s.type === 'wait' && (!s.minutes || s.minutes < 1 || s.minutes > 1440)) return t('automation.step.err.minutes', { n });
+    }
+    if (steps[steps.length - 1].type === 'wait') return t('automation.step.err.waitLast');
+    return null;
+  };
+  const payload = () => {
+    const conditions = { maxWaitMinutes: parseInt(form.maxWait, 10) || 30, maxPerHour: parseInt(form.maxPerHour, 10) || 10 };
+    if (def?.value) conditions.threshold = form.threshold;
+    if (def?.durable && form.forMinutes > 0) conditions.forMinutes = parseInt(form.forMinutes, 10);
+    if (form.useWindow) conditions.window = { days: form.days, from: form.from, to: form.to };
+    return {
+      name: form.name, eventType: form.eventType,
+      resourceIds: form.scope === 'selected' ? ids : [],
+      conditions,
+      actions: steps.map(stepPayload),
+      cooldownMinutes: form.cooldownMinutes, enabled: form.enabled, groupId: form.groupId || null,
+    };
+  };
 
   const handleSave = async () => {
-    if (!form.name || !form.scriptId) { setError(t('automation.form.required')); return; }
-    if (def?.value && (!form.threshold || form.threshold < 1 || form.threshold > 100)) {
-      setError(t('automation.form.thresholdRange')); return;
-    }
-    if (form.scope === 'selected' && !ids.length) { setError(t('automation.form.chooseRes')); return; }
-    if (form.useWindow && !form.days.length) { setError(t('automation.form.chooseDays')); return; }
-    if (!form.runOn) { setError(t('automation.form.runOnRequired')); return; }
+    const err = check();
+    if (err) { setError(err); return; }
     setSaving(true); setError('');
     try {
-      const conditions = { maxWaitMinutes: parseInt(form.maxWait, 10) || 30 };
-      if (def?.value) conditions.threshold = form.threshold;
-      if (def?.durable && form.forMinutes > 0) conditions.forMinutes = parseInt(form.forMinutes, 10);
-      if (form.useWindow) conditions.window = { days: form.days, from: form.from, to: form.to };
-      const payload = {
-        name: form.name, eventType: form.eventType,
-        resourceIds: form.scope === 'selected' ? ids : [],
-        conditions,
-        actions: [{ type: 'script', scriptId: form.scriptId, runOn: form.runOn }],
-        cooldownMinutes: form.cooldownMinutes, enabled: form.enabled, groupId: form.groupId || null,
-      };
-      if (isEdit) await api.put(`/tenants/${tenantId}/automation-rules/${rule.id}`, payload);
-      else        await api.post(`/tenants/${tenantId}/automation-rules`, payload);
+      if (isEdit) await api.put(`/tenants/${tenantId}/automation-rules/${rule.id}`, payload());
+      else        await api.post(`/tenants/${tenantId}/automation-rules`, payload());
       onSave();
     } catch (err) {
       setError(err.response?.data?.detail || t('automation.form.saveError'));
@@ -142,10 +410,23 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
       setSaving(false);
     }
   };
+  const handleTest = async () => {
+    const err = check();
+    if (err) { setError(err); return; }
+    setTesting(true); setError(''); setPlan(null);
+    try {
+      const r = await api.post(`/tenants/${tenantId}/automation-rules/test`, payload());
+      setPlan(r.data);
+    } catch (err) {
+      setError(err.response?.data?.detail || t('common.error'));
+    } finally {
+      setTesting(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
-      {error && <Alert type="error" message={error} />}
+      <div ref={errRef}>{error && <Alert type="error" message={error} />}</div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* levo: kada */}
         <div className="space-y-3">
@@ -215,28 +496,7 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
               </div>
             )}
           </div>
-        </div>
-        {/* desno: sta se radi */}
-        <div className="space-y-3">
-          <F label={t('automation.form.script')}>
-            <Select className="input" value={form.scriptId} onChange={e => set('scriptId', e.target.value)}>
-              <option value="">{t('automation.form.chooseScript')}</option>
-              {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
-          </F>
-          {/* AUTOMATION_TARGET_V1: gde se skripta izvrsava */}
-          <F label={t('automation.form.runOn')}>
-            <Select className="input" value={form.runOn} onChange={e => set('runOn', e.target.value)}>
-              {onServer
-                ? <option value="event">{t('automation.form.eventServer')}</option>
-                : <option value="">{t('automation.form.chooseServer')}</option>}
-              {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
-            <p className="text-xs text-gray-600 mt-1">
-              {onServer ? t('automation.form.runOnHint') : t('automation.form.runOnHintRes')}
-            </p>
-          </F>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <F label={t('automation.form.maxWait')}>
               <input className="input" type="number" min="1" max="240" value={form.maxWait}
                 onChange={e => set('maxWait', parseInt(e.target.value) || 0)} />
@@ -245,25 +505,75 @@ const RuleForm = React.memo(function RuleForm({ tenantId, rule, scripts, servers
               <input className="input" type="number" min="0" value={form.cooldownMinutes}
                 onChange={e => set('cooldownMinutes', parseInt(e.target.value) || 0)} />
             </F>
+            <F label={t('automation.form.maxPerHour')}>
+              <input className="input" type="number" min="1" max="1000" value={form.maxPerHour}
+                onChange={e => set('maxPerHour', parseInt(e.target.value) || 0)} />
+            </F>
           </div>
-          <p className="text-xs text-gray-600 -mt-1">{t('automation.form.maxWaitHint')} {t('automation.form.cooldownHint')}</p>
-          <F label={t('automation.form.group')}>
-            <Select className="input" value={form.groupId} onChange={e => set('groupId', e.target.value)}>
-              <option value="">{t('automation.noGroup')}</option>
-              {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </Select>
-          </F>
-          <label className="flex items-center gap-2 text-sm text-gray-300">
-            <input type="checkbox" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} />
-            {t('automation.form.active')}
-          </label>
+          <p className="text-xs text-gray-600 -mt-1">{t('automation.form.maxWaitHint')} {t('automation.form.cooldownHint')} {t('automation.form.maxPerHourHint')}</p>
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <F label={t('automation.form.group')}>
+              <Select className="input" value={form.groupId} onChange={e => set('groupId', e.target.value)}>
+                <option value="">{t('automation.noGroup')}</option>
+                {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </Select>
+            </F>
+            <label className="flex items-center gap-2 text-sm text-gray-300 pb-2.5">
+              <input type="checkbox" className="accent-brand-500" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} />
+              {t('automation.form.active')}
+            </label>
+          </div>
+        </div>
+        {/* desno: koraci */}
+        <div className="space-y-3">
+          <label className="label">{t('automation.form.steps')}</label>
+          {steps.map((st, i) => (
+            <div key={st._k} className="rounded-lg border border-gray-800 bg-gray-900/40 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 flex-shrink-0 rounded-full bg-gray-800 text-xs text-gray-300 flex items-center justify-center">{i + 1}</span>
+                <div className="flex-1">
+                  <Select className="input py-1.5 text-sm" value={st.type} onChange={e => changeType(st._k, e.target.value)}>
+                    {stepTypes.map(a => <option key={a.type} value={a.type}>{stepLabel(a.type)}</option>)}
+                  </Select>
+                </div>
+                <button type="button" className="btn-ghost py-1 px-1.5" disabled={i === 0} onClick={() => move(i, -1)} title={t('automation.step.up')}><ArrowUp size={13} /></button>
+                <button type="button" className="btn-ghost py-1 px-1.5" disabled={i === steps.length - 1} onClick={() => move(i, 1)} title={t('automation.step.down')}><ArrowDown size={13} /></button>
+                <button type="button" className="btn-ghost py-1 px-1.5 text-red-500 hover:text-red-400" disabled={steps.length === 1}
+                  onClick={() => removeStep(st._k)} title={t('automation.step.remove')}><Trash2 size={13} /></button>
+              </div>
+              <StepFields st={st} upd={patch => updStep(st._k, patch)} scripts={scripts} servers={servers} onServer={onServer} />
+              {st.type !== 'wait' && (
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="text-xs text-gray-500">{t('automation.step.onError')}</span>
+                  <div className="w-64">
+                    <Select className="input py-1 text-xs" value={st.onError || 'stop'} onChange={e => updStep(st._k, { onError: e.target.value })}>
+                      <option value="stop">{t('automation.step.stop')}</option>
+                      <option value="continue">{t('automation.step.continue')}</option>
+                    </Select>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {steps.length < (CAT.maxSteps || 20) && (
+            <button type="button" className="btn-secondary w-full justify-center" onClick={addStep}>
+              <Plus size={14} /> {t('automation.step.add')}
+            </button>
+          )}
+          {destructive && <p className="text-xs text-amber-500/90">{t('automation.destructiveNote')}</p>}
         </div>
       </div>
-      <div className="flex justify-end gap-2 pt-2 border-t border-gray-800">
-        <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button className="btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? <Spinner size={14} /> : (isEdit ? t('common.save') : t('automation.form.create'))}
+      <div ref={planRef}>{plan && <TestPlan plan={plan} eventType={form.eventType} />}</div>
+      <div className="flex justify-between gap-2 pt-2 border-t border-gray-800">
+        <button className="btn-secondary" onClick={handleTest} disabled={testing} title={t('automation.test.hint')}>
+          {testing ? <Spinner size={14} /> : <FlaskConical size={14} />} {t('automation.test.button')}
         </button>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="btn-primary" onClick={handleSave} disabled={saving}>
+            {saving ? <Spinner size={14} /> : (isEdit ? t('common.save') : t('automation.form.create'))}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -309,7 +619,7 @@ function GroupForm({ tenantId, group, onSave, onClose }) {
 const RESULT_CLS = {
   fired: 'badge-green', error: 'badge-red', running: 'badge-yellow', cooldown: 'badge-gray', condition: 'badge-gray',
   pending: 'badge-blue', waiting: 'badge-yellow', cancelled: 'badge-gray', skipped: 'badge-red', window: 'badge-gray',
-  already: 'badge-gray',
+  already: 'badge-gray', stepwait: 'badge-blue',
 };
 // razlog uz ishod (AUTO_EVENTS_V2): dogadjaj iz kataloga, zauzetost ili kljuc
 const reasonText = (r) => {
@@ -320,6 +630,19 @@ const reasonText = (r) => {
   return i18n.t(`automation.evt.reason.${x}`, { defaultValue: msgT(x) });
 };
 const hm = (iso) => new Date(iso).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+// ishod jednog koraka (AUTO_STEPS_V1): "2. Skripta web1, web2 ✗"
+const stepShort = (s) => {
+  if (s.type === 'wait') return `${s.n}. ${i18n.t('automation.step.waitText', { min: s.minutes })}`;
+  const where = s.type === 'webhook' ? (s.host || '').replace(/^https?:\/\//, '')
+    : s.type === 'email' ? (s.sent != null ? `(${s.sent})` : '')
+    : (s.targets || []).join(', ');
+  return `${s.n}. ${stepLabel(s.type)}${where ? ` ${where}` : ''} ${s.ok ? '✓' : '✗'}`;
+};
+const stepError = (s) => {
+  if (s.ok) return '';
+  if (s.failed?.length) return `${s.n}. ${i18n.t('automation.step.failedOn', { names: s.failed.join(', ') })}`;
+  return `${s.n}. ${msgT(s.error || s.execStatus || '')}`;
+};
 
 function EventsTab({ tenantId, eventFilter, hasText }) {
   const { t } = useTranslation();
@@ -360,16 +683,25 @@ function EventsTab({ tenantId, eventFilter, hasText }) {
           { key: 'rules', label: t('automation.evt.col.rules'), sortable: false, render: e => (
             (e.results || []).length === 0
               ? <span className="text-xs text-gray-600">{t('automation.evt.noRules')}</span>
-              : <div className="flex flex-wrap gap-1">
+              : <div className="flex flex-col items-start gap-1.5">
                   {e.results.map(r => {
-                    const err = (r.steps || []).find(s => !s.ok);
-                    const title = err ? msgT(err.error || err.execStatus || '') : reasonText(r);
-                    const extra = r.result === 'pending' && r.dueAt ? ` ${hm(r.dueAt)}`
-                      : ['waiting', 'skipped', 'cancelled'].includes(r.result) && r.reason ? ` (${reasonText(r)})` : '';
+                    const steps = r.steps || [];
+                    const title = steps.map(stepError).filter(Boolean).join('\n') || reasonText(r);
+                    const extra = ['pending', 'stepwait'].includes(r.result) && r.dueAt ? ` ${hm(r.dueAt)}`
+                      : ['waiting', 'skipped', 'cancelled', 'error'].includes(r.result) && r.reason ? ` (${reasonText(r)})` : '';
                     return (
-                      <span key={r.ruleId} className={RESULT_CLS[r.result] || 'badge-gray'} title={title}>
-                        {r.ruleName}: {t(`automation.evt.result.${r.result}`, { defaultValue: r.result })}{extra}
-                      </span>
+                      <div key={r.ruleId} title={title}>
+                        <span className={RESULT_CLS[r.result] || 'badge-gray'}>
+                          {r.ruleName}: {t(`automation.evt.result.${r.result}`, { defaultValue: r.result })}{extra}
+                        </span>
+                        {steps.length > 0 && (
+                          <div className="text-xs text-gray-500 mt-0.5 pl-1">
+                            {steps.map((s, i) => (
+                              <span key={i} className={s.ok ? '' : 'text-red-400'}>{i > 0 && ' · '}{stepShort(s)}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -382,9 +714,11 @@ function EventsTab({ tenantId, eventFilter, hasText }) {
 }
 
 export default function Automation() {
-  const { activeTenant, hasPerm } = useAuthStore();
+  const { activeTenant, hasPerm, user } = useAuthStore();
   const tenantId  = activeTenant?.id;
   const canManage = hasPerm('perm_scripts_manage');
+  const isSuper   = user?.role === 'superadmin';
+  const canEdit   = (r) => canManage && (isSuper || !r.destructive);   // AUTO_STEPS_V1
   const { t } = useTranslation();   // I18N_V1
 
   const [tab,        setTab]        = useState('rules'); // 'rules' | 'events' | 'history'
@@ -435,7 +769,7 @@ export default function Automation() {
 
   const handleToggle = async (r) => {
     try {
-      await api.put(`/tenants/${tenantId}/automation-rules/${r.id}`, { ...rulePayload(r), enabled: !r.enabled });
+      await api.put(`/tenants/${tenantId}/automation-rules/${r.id}/enabled`, { enabled: !r.enabled });
       fetchAll();
     } catch (err) {
       alert(err.response?.data?.detail || t('common.error'));
@@ -465,16 +799,12 @@ export default function Automation() {
   };
 
   const scopeText = (r) => (r.resource_names?.length ? r.resource_names.join(', ') : t('automation.allOf', { what: resLabel(r.resource_type) }));
-  const runOnText = (r) => {
-    const a = r.actions?.[0];
-    return !a || a.runOn === 'event' ? t('automation.eventServer') : (a.runOnName || '?');
-  };
-  const scriptText = (r) => r.actions?.map(a => a.scriptName).filter(Boolean).join(', ');
+  const stepsText = (r) => (r.actions || []).map(stepSummary);
 
   const q = searchQuery.trim().toLowerCase();
   const hasText = (vals) => !q || vals.filter(Boolean).some(v => String(v).toLowerCase().includes(q));
   const filteredRules = rules.filter(r => (!eventFilter || r.event_type === eventFilter) &&
-    hasText([r.name, scriptText(r), scopeText(r), runOnText(r), evLabel(r.event_type)]));
+    hasText([r.name, ...stepsText(r), scopeText(r), evLabel(r.event_type)]));
   const filteredHistory = history.filter(h => (!eventFilter || h.event_type === eventFilter) &&
     hasText([h.rule_name, h.script_name, h.status, h.event_type && evLabel(h.event_type)]));
 
@@ -510,7 +840,7 @@ export default function Automation() {
             </button>
           )}
           {tab === 'rules' && canManage && (
-            <button className="btn-primary flex-shrink-0" onClick={() => setModal('add')} disabled={scripts.length === 0}>
+            <button className="btn-primary flex-shrink-0" onClick={() => setModal('add')}>
               <Plus size={16} /> {t('automation.newRule')}
             </button>
           )}
@@ -525,13 +855,10 @@ export default function Automation() {
 
       {tab === 'rules' && (
         <>
-          {scripts.length === 0 && (
-            <Alert type="info" message={t('automation.needScript')} />
-          )}
           {rules.length === 0 ? (
             <Empty icon={Zap} title={t('automation.emptyTitle')}
               subtitle={t('automation.emptySubtitle')}
-              action={canManage && scripts.length > 0 && (
+              action={canManage && (
                 <button className="btn-primary" onClick={() => setModal('add')}>
                   <Plus size={14} /> {t('automation.newRule')}
                 </button>
@@ -567,9 +894,9 @@ export default function Automation() {
                       resizeKey="automation-rules"
                       columns={[
                   { key: 'name', label: t('automation.col.name'), render: r => (
-                    <div>
-                      <div className="font-medium text-gray-200">{r.name}</div>
-                      <div className="text-xs text-gray-600">{scriptText(r)}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-medium text-gray-200">{r.name}</span>
+                      {r.destructive && <span title={t('automation.destructive')}><Lock size={12} className="text-amber-500" /></span>}
                     </div>
                   )},
                   { key: 'trigger', label: t('automation.col.trigger'), sortValue: r => evLabel(r.event_type), render: r => (
@@ -583,8 +910,10 @@ export default function Automation() {
                   { key: 'server', label: t('automation.col.eventOn'), sortValue: r => scopeText(r), render: r => (
                     <span className="text-xs text-gray-400">{scopeText(r)}</span>
                   )},
-                  { key: 'target', label: t('automation.col.runsOn'), sortValue: r => runOnText(r), render: r => (
-                    <span className="text-xs text-gray-400">{runOnText(r)}</span>
+                  { key: 'steps', label: t('automation.col.steps'), sortable: false, render: r => (
+                    <div className="text-xs text-gray-400 space-y-0.5">
+                      {stepsText(r).map((x, i) => <div key={i}><span className="text-gray-600 mr-1">{i + 1}.</span>{x}</div>)}
+                    </div>
                   )},
                   { key: 'cooldown', label: t('automation.col.cooldown'), render: r => (
                     <span className="text-xs text-gray-500">{r.cooldown_minutes} min</span>
@@ -600,7 +929,7 @@ export default function Automation() {
                   )},
                   { key: 'actions', label: '', render: r => (
                     <div className="flex items-center gap-1">
-                      {canManage && (
+                      {canEdit(r) && (
                         <>
                           <button className="btn-ghost py-1 px-2" onClick={() => setModal(r)} title={t('common.edit')}>
                             <Edit size={13} />
@@ -676,6 +1005,7 @@ export default function Automation() {
             scripts={scripts}
             servers={servers}
             groups={groups}
+            isSuper={isSuper}
             onSave={() => { setModal(null); fetchAll(); }}
             onClose={() => setModal(null)}
           />

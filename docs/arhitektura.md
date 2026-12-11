@@ -279,9 +279,8 @@ kao `snmp.py`).
   prijavljuju sa `emit()` (merenja CPU/RAM/disk, neuspela skripta). Nov modul se uključuje samo
   registracijom — forma pravila čita katalog sa `/automation/catalog`.
   - Pravilo: `event_type` + obuhvat (`resource_type`, `resource_ids`; prazno = svi u tenantu) +
-    `conditions` (npr. `threshold`) + `actions` (JSON, redom; za sada akcija `script`, izvršava
-    se na serveru događaja ili na izabranom serveru). Cooldown po paru (pravilo, resurs), upisuje
-    se pre izvršavanja.
+    `conditions` (npr. `threshold`) + `actions` (JSON lista **koraka**, redom). Cooldown po paru
+    (pravilo, resurs), upisuje se pre izvršavanja.
   - Istorija: `automation_events` (30 dana, `cleanup_old_logs`) — događaj i ishod po pravilu
     (okinuto, greška, cooldown, uslov nije ispunjen). Merenja (`persist=False`) se upisuju samo
     kad neko pravilo okine.
@@ -301,6 +300,28 @@ kao `snmp.py`).
     (podrazumevano 30), pa „preskočeno“. Obrnuto već važi: patching čeka skripte.
   - Vremenski prozor (`conditions.window`: dani 1–7, od/do, preko ponoći) računa se u zoni
     schedulera. Grupe (`automation_groups`) imaju prekidač za sva pravila u grupi.
+  - **Koraci** (AUTO_STEPS_V1, `events._run_steps`): korak = `{type, onError: stop|continue, …}`.
+    Akcija sa `targets` (npr. `script`: `targets="server"`) ima cilj po koraku — `"event"` (resurs
+    događaja) ili listu id-jeva (`step_targets`); stari oblik `runOn` prevodi `norm_action` (i
+    migracija u `schema.sql`). Obrisan resurs izlazi iz ciljeva (`_purge_targets`), pravilo čiji
+    korak ostane bez cilja se briše. Skripta čeka kraj izvršavanja, pa tek onda ide sledeći korak.
+    Ishod po koraku ide u `automation_events.results[].steps` (`n`, `type`, `ok`, `error`, …) i
+    ažurira se posle svakog koraka.
+  - Ugrađeni koraci (`automation_actions.py`): **`wait`** (pauza: red `automation_pending`
+    `kind='step'`, `progress` = sledeći korak + dosadašnji ishodi + snimak koraka, nastavak kroz
+    deljeni scheduler; isključeno pravilo otkazuje nastavak), **`webhook`** (HTTP POST JSON, 10 s,
+    jedan ponovni pokušaj na grešku mreže/5xx/429; URL i vrednosti zaglavlja šifrovani `crypto.encrypt`,
+    API ih ne vraća — `public` + `secretRef`), **`email`** (primaoci alarma po jeziku ili posebne
+    adrese, odmah, mimo digesta). Tekst je šablon sa `{{event}} {{resource}} {{value}} {{time}}
+    {{tenant}} {{rule}} {{message}}` (`template_vars`; naziv događaja na jeziku primaoca —
+    `event_catalog.LABEL_EN`).
+  - `conditions.maxPerHour` (podrazumevano 10): najviše toliko okidanja pravila na sat
+    (`automation_fires`), preko toga „preskočeno: ograničenje“. Akcija sa `destructive=True` (3b:
+    restart, gašenje): takvo pravilo čuva, menja i briše samo superadmin (`_guard_destructive`);
+    operater ga uključuje/isključuje kroz `PUT …/automation-rules/{id}/enabled`.
+  - „Test“: `POST …/automation-rules/test` validira pravilo i vraća plan (`describe_steps`: korak,
+    detalj, ciljevi, obuhvat) bez izvršavanja. Posle restarta aplikacije ishodi „u toku“ stariji od
+    starta označavaju se kao „prekinuto“ (`recover_pending`).
 
 ## 8. Real-time (WebSocket)
 
@@ -393,7 +414,7 @@ Grupe tabela:
 | NAS | `nas_devices`, `nas_metrics`, `nas_pool_metrics`, `nas_metrics_rollup`, `nas_pool_metrics_rollup` |
 | Skripte i izvršavanje | `scripts`, `executions`, `execution_results` |
 | Zakazivanje i patching | `schedules`, `schedule_runs`, `patch_runs` |
-| Obaveštenja i automatizacija | `alert_recipients`, `smtp_settings`, `pending_notifications`, `automation_rules`, `automation_last_run` |
+| Obaveštenja i automatizacija | `alert_recipients`, `smtp_settings`, `pending_notifications`, `automation_rules`, `automation_groups`, `automation_events`, `automation_pending`, `automation_last_run`, `automation_fires` |
 | Infrastruktura (rack) | `infra_sites`, `infra_rooms`, `infra_racks`, `infra_devices`, `infra_port_info`, `infra_cables`, `infra_cable_ends`, `infra_device_nics` |
 | Ostalo | `audit_log`, `dashboard_dismissals`, `web_proxy_sessions`, `backup_settings`, `schema_versions` |
 
