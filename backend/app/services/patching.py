@@ -425,6 +425,15 @@ async def _follow(rid: str, rem: _Remote, out: _Out, platform: str) -> int:
         await asyncio.sleep(POLL_SEC)
 
 
+def _close_quiet(rem):
+    """GRACEFUL_CANCEL_V1: zatvaranje SSH-a iz otkazanog zadatka (bez await-a i bez baze)."""
+    try:
+        if rem:
+            rem.close()
+    except Exception:
+        pass
+
+
 async def _set_mute(server_id: str, minutes: int):
     await execute("UPDATE servers SET patch_mute_until = NOW() + make_interval(mins => $2) WHERE id=$1",
                   server_id, minutes)
@@ -441,6 +450,7 @@ async def run_apply(rid: str, resume: bool = False):
     srv_name = "?"
     paused: list[str] = list(run.get("paused_units") or []) if resume else []
     status, code, why, err_text = "failed", None, None, None
+    cancelled = False   # GRACEFUL_CANCEL_V1
     try:
         srv = await load_server(sid)
         srv_name = srv["name"]
@@ -479,11 +489,18 @@ async def run_apply(rid: str, resume: bool = False):
                 why = {"code": "partial", "title": "Neka azuriranja nisu instalirana", "detail": None,
                        "hint": "Vidi ResultCode/HResult po azuriranju u konzoli; pokreni proveru ponovo."}
             err_text = (why or {}).get("title") or f"Azuriranje je izaslo sa kodom {code}"
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     except Exception as e:
         why = getattr(e, "diagnosis", None) or P.diagnose(f"{out.text}\n{e}")
         err_text = str(e)[:500]
         await out.emit(f"\n[ServerManager] GRESKA: {e}\n")
     finally:
+        if cancelled:   # gasenje aplikacije: azuriranje radi dalje na serveru, recover() nastavlja pracenje
+            _close_quiet(rem)
+            _following.discard(rid)
+            raise asyncio.CancelledError()
         reboot = None
         if rem:
             if paused:
@@ -589,6 +606,7 @@ async def run_reboot(rid: str, resume: bool = False):
     srv_name = "?"
     rem = None
     t_start = time.time()
+    cancelled = False   # GRACEFUL_CANCEL_V1
     try:
         srv = await load_server(sid)
         srv_name = srv["name"]
@@ -644,12 +662,19 @@ async def run_reboot(rid: str, resume: bool = False):
             if time.time() - t_start > REBOOT_TIMEOUT_SEC[platform]:
                 raise RuntimeError(f"Server se nije vratio za {REBOOT_TIMEOUT_SEC[platform] // 60} minuta"
                                    + ("" if seen_down else " (nije ni pao -- restart mozda nije krenuo)"))
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     except Exception as e:
         await out.emit(f"[ServerManager] GRESKA pri restartu: {e}\n")
         await out.flush()
         await _update(rid, reboot_status="failed", reboot_error=str(e)[:500], reboot_done_at=_now())
         await _audit("patch.reboot_failed", run, srv_name, success=False, by="approved", error=str(e)[:300])
     finally:
+        if cancelled:   # gasenje aplikacije: recover() nastavlja cekanje na povratak servera
+            _close_quiet(rem)
+            _rebooting.discard(rid)
+            raise asyncio.CancelledError()
         if rem:
             await _io(rem.close)
         try:

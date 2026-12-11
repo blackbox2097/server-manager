@@ -10,7 +10,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Edit, Copy, Trash2, Zap, History, Search, Activity, FolderPlus, ArrowUp, ArrowDown, X, FlaskConical, Lock } from 'lucide-react';
 import clsx from 'clsx';
-import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select, copyName, Switch } from '../../components/ui';   // SWITCH_V1
+import { Table, Modal, Alert, Spinner, Empty, ConfirmDialog, Select, copyName, Switch, OrderedPicker } from '../../components/ui';   // SWITCH_V1, ORDER_PICK_V1
 import useAuthStore from '../../store/authStore';
 import api from '../../services/api';
 import { useTranslation } from 'react-i18next';   // I18N_V1
@@ -110,20 +110,17 @@ const targetsText = (a) => (a.targets === 'event' || a.targets == null ? i18n.t(
 // jedan red opisa koraka (tabela pravila)
 export const stepSummary = (a) => {
   if (a.type === 'wait') return i18n.t('automation.step.waitText', { min: a.minutes });
-  if (a.type === 'script') return `${stepLabel('script')}: ${a.scriptName || '?'} → ${targetsText(a)}`;
+  if (a.type === 'script') return `${stepLabel('script')}: ${a.scriptName || '?'} → ${targetsText(a)}${a.sequential ? ` (${i18n.t('automation.step.seqShort')})` : ''}`;
   if (a.type === 'webhook') return `${i18n.t(`automation.step.presets.${a.preset || 'json'}`)}: ${a.urlHint || '?'}`;
   if (a.type === 'email') return `${stepLabel('email')}: ${a.to === 'custom' ? (a.addresses || []).join(', ') : i18n.t('automation.step.tenantRecipients')}`;
   return stepLabel(a.type) + (a.targets ? ` → ${targetsText(a)}` : '');
 };
 
-function TargetPicker({ value, onChange, servers, onServer }) {
+// ORDER_PICK_V1: izabrani serveri se prevlace misem; "redom" = jedan po jedan po tom redosledu
+function TargetPicker({ value, onChange, servers, onServer, sequential, onSequential }) {
   const { t } = useTranslation();
   const sel = Array.isArray(value) ? value : null;
   const mode = sel ? 'selected' : (onServer ? 'event' : 'selected');
-  const toggle = (id) => {
-    const cur = sel || [];
-    onChange(cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
-  };
   return (
     <div>
       <label className="label">{t('automation.step.targets')}</label>
@@ -132,14 +129,17 @@ function TargetPicker({ value, onChange, servers, onServer }) {
         <option value="selected">{t('automation.step.targetSelected')}</option>
       </Select>
       {mode === 'selected' && (
-        <div className="mt-2 max-h-40 overflow-y-auto space-y-1 border border-gray-800 rounded-lg p-2">
-          {servers.map(s => (
-            <label key={s.id} className={clsx('flex items-center gap-2 px-2 py-1 rounded-md cursor-pointer transition-colors',
-              (sel || []).includes(s.id) ? 'bg-brand-900/40 border border-brand-700' : 'bg-gray-800/50 border border-transparent hover:bg-gray-800')}>
-              <input type="checkbox" className="accent-brand-500" checked={(sel || []).includes(s.id)} onChange={() => toggle(s.id)} />
-              <span className="text-sm text-gray-300">{s.name}</span>
-            </label>
-          ))}
+        <div className="mt-2 space-y-2">
+          <OrderedPicker items={servers.map(s => ({ id: s.id, name: s.name }))} value={sel || []} onChange={onChange} maxH="max-h-48" />
+          {(sel || []).length > 1 && onSequential && (
+            <>
+              <Select className="input py-1.5 text-sm" value={sequential ? 'seq' : 'par'} onChange={e => onSequential(e.target.value === 'seq')}>
+                <option value="par">{t('automation.step.parallel')}</option>
+                <option value="seq">{t('automation.step.sequential')}</option>
+              </Select>
+              <p className="text-xs text-gray-600">{t(sequential ? 'automation.step.sequentialHint' : 'automation.step.orderHint')}</p>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -157,7 +157,8 @@ function StepFields({ st, upd, scripts, servers, onServer }) {
           {scripts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
       </F>
-      <TargetPicker value={st.targets} onChange={v => upd({ targets: v })} servers={servers} onServer={onServer} />
+      <TargetPicker value={st.targets} onChange={v => upd({ targets: v })} servers={servers} onServer={onServer}
+        sequential={!!st.sequential} onSequential={v => upd({ sequential: v })} />
       {st.targets === 'event' && <p className="text-xs text-gray-600">{t('automation.form.runOnHint')}</p>}
     </>
   );
@@ -281,7 +282,7 @@ function TestPlan({ plan, eventType }) {
     if (s.type === 'wait') return t('automation.step.waitText', { min: s.minutes });
     if (s.type === 'email') return `${stepLabel('email')} → ${s.to === 'tenant' ? t('automation.step.tenantRecipientsN', { count: s.count }) : s.detail}`;
     if (s.type === 'webhook') return `${t(`automation.step.presets.${s.preset || 'json'}`)} → ${s.detail}`;
-    return `${stepLabel(s.type)}${s.detail ? ` „${s.detail}“` : ''}${s.targets ? ` → ${tgt}` : ''}`;
+    return `${stepLabel(s.type)}${s.detail ? ` „${s.detail}“` : ''}${s.targets ? ` → ${tgt}` : ''}${s.sequential ? ` (${t('automation.step.seqShort')})` : ''}`;
   };
   return (
     <div className="rounded-lg border border-brand-700/50 bg-brand-900/30 p-3 text-sm space-y-1.5">
@@ -640,7 +641,8 @@ const stepShort = (s) => {
 };
 const stepError = (s) => {
   if (s.ok) return '';
-  if (s.failed?.length) return `${s.n}. ${i18n.t('automation.step.failedOn', { names: s.failed.join(', ') })}`;
+  if (s.failed?.length) return `${s.n}. ${i18n.t('automation.step.failedOn', { names: s.failed.join(', ') })}`
+    + (s.skipped?.length ? ` · ${i18n.t('automation.step.skippedOn', { names: s.skipped.join(', ') })}` : '');
   return `${s.n}. ${msgT(s.error || s.execStatus || '')}`;
 };
 

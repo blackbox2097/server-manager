@@ -71,7 +71,10 @@ A missed run (e.g. the application was not running at that time) is not made up 
     own policy
   - **Selected servers** — a server policy; it applies to the servers checked in the list and
     completely replaces all tenant policies for those servers while it is active. The same policy
-    does not have to be created separately for each server.
+    does not have to be created separately for each server. The selected servers are at the top of
+    the list, numbered, and **the order is changed by dragging with the mouse**: it is the queue —
+    the first N (Servers in parallel) start right away, the next one as soon as a slot frees up. For
+    strictly one by one (e.g. DC1 first, and DC2 only after its restart), set Servers in parallel = 1.
 - **Duration** — the longest time the policy may run (maintenance window).
 - **Servers in parallel** — how many servers are updated at the same time (2 by default; with
   selected servers available when at least two are selected).

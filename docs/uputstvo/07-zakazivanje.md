@@ -70,7 +70,10 @@ Propušten termin (npr. aplikacija nije radila u to vreme) se ne nadoknađuje na
   - **Svi serveri tenanta** — politika tenanta; ne važi za servere koji imaju sopstvenu politiku
   - **Izabrani serveri** — politika servera; važi za servere štiklirane u listi i potpuno zamenjuje
     sve politike tenanta za te servere, dok je aktivna. Ista politika se tako ne pravi posebno za
-    svaki server.
+    svaki server. Izabrani serveri su na vrhu liste, numerisani, a **redosled se menja prevlačenjem
+    mišem**: to je red čekanja — prvih N (Paralelno servera) kreće odmah, sledeći čim se oslobodi
+    mesto. Za strogo jedan po jedan (npr. prvo DC1, pa tek posle njegovog restarta DC2) postavi
+    Paralelno servera = 1.
 - **Trajanje** — najduže vreme za koje politika sme da radi (prozor održavanja).
 - **Paralelno servera** — koliko servera se ažurira istovremeno (podrazumevano 2; kod izabranih
   servera dostupno kada su izabrana bar dva).

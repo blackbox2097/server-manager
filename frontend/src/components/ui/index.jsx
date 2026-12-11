@@ -3,7 +3,7 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown, Columns3 } from 'lucide-react';
+import { Loader2, AlertCircle, CheckCircle, Info, XCircle, AlertTriangle, ChevronUp, ChevronDown, ChevronsUpDown, Columns3, GripVertical } from 'lucide-react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';   // I18N_V1
 import i18n from '../../i18n';
@@ -99,6 +99,55 @@ export function useCardStagger(rootRef, replayKey) {
     s.timer = setTimeout(tick, 40);
     return () => { clearTimeout(s.timer); root.removeAttribute('data-restage'); };
   }, [replayKey]);  // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+// ── OrderedPicker: izbor više stavki sa redosledom (prevlačenje mišem) ─────────  ORDER_PICK_V1
+// items: [{ id, name, sub }] (sve ponuđene stavke), value: niz izabranih id-jeva U REDOSLEDU,
+// onChange(niz). Izabrane stavke su na vrhu, numerisane, i prevlače se mišem (ručica levo);
+// ispod su neizabrane, kako su date. ordered={false} = obična lista sa štikliranjem (bez redosleda).
+export function OrderedPicker({ items, value, onChange, ordered = true, emptyText, maxH = 'max-h-64' }) {
+  const [drag, setDrag] = useState(null);
+  const byId = new Map(items.map(it => [it.id, it]));
+  const sel = (value || []).filter(id => byId.has(id));
+  const rest = items.filter(it => !sel.includes(it.id));
+  const toggle = (id) => onChange(sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id]);
+  const over = (e, id) => {
+    if (!drag || drag === id) return;
+    e.preventDefault();
+    const n = sel.filter(x => x !== drag);
+    n.splice(n.indexOf(id) + (sel.indexOf(drag) < sel.indexOf(id) ? 1 : 0), 0, drag);
+    onChange(n);
+  };
+  const row = (it, i) => {
+    const on = i != null;
+    return (
+      <div key={it.id}
+        draggable={ordered && on}
+        onDragStart={ordered && on ? e => { setDrag(it.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.id); } : undefined}
+        onDragOver={ordered && on ? e => { e.preventDefault(); over(e, it.id); } : undefined}
+        onDragEnd={() => setDrag(null)}
+        onDrop={e => { e.preventDefault(); setDrag(null); }}
+        className={clsx('flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors',
+          on ? 'bg-brand-900/40 border border-brand-700' : 'bg-gray-800/50 border border-transparent hover:bg-gray-800',
+          drag === it.id && 'opacity-50')}>
+        {ordered && on && <GripVertical size={14} className="text-gray-500 cursor-grab active:cursor-grabbing flex-shrink-0" />}
+        {ordered && on && <span className="w-4 text-xs text-brand-300 text-right flex-shrink-0">{i + 1}.</span>}
+        <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+          <input type="checkbox" className="accent-brand-500" checked={on} onChange={() => toggle(it.id)} />
+          <span className="text-sm text-gray-300 truncate">{it.name}</span>
+          {it.sub && <span className="text-xs text-gray-600">{it.sub}</span>}
+        </label>
+      </div>
+    );
+  };
+  return (
+    <div className={clsx(maxH, 'overflow-y-auto space-y-1 border border-gray-800 rounded-lg p-2')}>
+      {items.length === 0 && <p className="text-xs text-gray-600 p-2">{emptyText}</p>}
+      {ordered
+        ? <>{sel.map((id, i) => row(byId.get(id), i))}{rest.map(it => row(it, null))}</>
+        : items.map(it => row(it, sel.includes(it.id) ? 0 : null))}
+    </div>
+  );
 }
 
 // ── Switch: vizuelni prekidač uključeno/isključeno ────────────────────────────  SWITCH_V1

@@ -7,7 +7,7 @@ import { Plus, Trash2, Edit, Copy, Play, CalendarClock, Search, ShieldAlert, Lis
 import clsx from 'clsx';
 import api from '../../services/api';
 import useAuthStore from '../../store/authStore';
-import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select, copyName, Switch } from '../../components/ui';   // SWITCH_V1
+import { Modal, ConfirmDialog, Alert, Spinner, Empty, Table, Select, copyName, Switch, OrderedPicker } from '../../components/ui';   // SWITCH_V1, ORDER_PICK_V1
 import ScheduleBuilder from '../../components/ScheduleBuilder';
 import HelpBox from '../../components/HelpBox';
 import ScheduleCalendar from './ScheduleCalendar';
@@ -186,7 +186,10 @@ function ScheduleForm({ tenantId, schedule, presetCategory, allowed, scripts, se
                 {ownScope && (
                   <div className="mt-2 space-y-1">
                     <p className="text-xs text-gray-500">{t('schedule.form.scopeSelectedN', { count: patchSelected.length })}</p>
-                    {serverList(patchServers)}
+                    {/* ORDER_PICK_V1: redosled izabranih servera = red cekanja (sa "paralelno N") */}
+                    <OrderedPicker items={patchServers.map(s => ({ id: s.id, name: s.name, sub: s.ip_address }))}
+                      value={patchSelected} onChange={ids => setSelected(new Set(ids))} emptyText={t('schedule.form.noServers')} />
+                    {patchSelected.length > 1 && <p className="text-xs text-gray-500">{t('schedule.form.orderHint')}</p>}
                     <p className="text-xs text-gray-500">{t('schedule.form.scopeHint')}</p>
                   </div>
                 )}

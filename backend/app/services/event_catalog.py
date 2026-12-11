@@ -107,30 +107,60 @@ async def _validate_script(tid: str, action: dict, ev_def: dict):
     if not action.get("scriptId") or not await fetchrow(
             "SELECT 1 FROM scripts WHERE id=$1 AND tenant_id=$2", action["scriptId"], tid):
         raise ValueError("Skripta nije pronadjena u ovom tenantu")
+    # ORDER_PICK_V1: "redom" ima smisla samo za listu od 2+ servera
+    t = action.get("targets")
+    if action.get("sequential") and isinstance(t, list) and len(t) > 1:
+        action["sequential"] = True
+    else:
+        action.pop("sequential", None)
 
 
 async def _describe_script(tid: str, action: dict) -> dict:
     r = await fetchrow("SELECT name FROM scripts WHERE id=$1", action.get("scriptId"))
-    return {"detail": r["name"] if r else "?"}
+    return {"detail": r["name"] if r else "?", **({"sequential": True} if action.get("sequential") else {})}
 
 
 async def _run_script(rule: dict, action: dict, ev: dict) -> dict:
     """Isti executor.run() kao rucno/zakazano izvrsavanje (SSH/WinRM fallback). Ceka kraj
-    izvrsavanja, da sledeci korak krene tek posle skripte."""
-    from app.services.executor import run as executor_run
+    izvrsavanja, da sledeci korak krene tek posle skripte. ORDER_PICK_V1: serveri idu redosledom
+    iz koraka; sequential = jedan po jedan (sledeci tek posle prethodnog; pri neuspehu vazi onError)."""
     script = await fetchrow("SELECT name, content FROM scripts WHERE id=$1", action.get("scriptId"))
     if not script:
         return {"ok": False, "error": "Skripta ne postoji"}
     sids = step_targets(action, ev)
     if not sids:
         return {"ok": False, "error": "Dogadjaj nije na serveru"}
-    srvs = await fetch("SELECT id, name FROM servers WHERE id = ANY($1::uuid[]) AND tenant_id=$2 AND active ORDER BY name",
+    rows = await fetch("SELECT id, name FROM servers WHERE id = ANY($1::uuid[]) AND tenant_id=$2 AND active",
                        sids, ev["tenant_id"])
+    pos = {s: i for i, s in enumerate(sids)}
+    srvs = sorted(rows, key=lambda x: pos.get(str(x["id"]), 0))
     if not srvs:
         return {"ok": False, "error": "Server za izvrsavanje ne postoji"}
     name = f"[Automatizacija] {script['name']}"
     if [str(x["id"]) for x in srvs] != [ev["resource_id"]]:
         name += f" (događaj: {ev.get('resource_name') or ev['resource_id'] or ev['type']})"
+    names = [x["name"] for x in srvs]
+    if not action.get("sequential") or len(srvs) < 2:
+        res = await _exec_once(rule, action, ev, script, name, srvs)
+        return {**res, "targets": names}
+    failed, skipped, eids = [], [], []
+    for i, srv in enumerate(srvs):
+        res = await _exec_once(rule, action, ev, script, name, [srv])
+        if res.get("executionId"):
+            eids.append(res["executionId"])
+        if not res["ok"]:
+            failed.append(srv["name"])
+            if action.get("onError") != "continue":
+                skipped = names[i + 1:]
+                break
+    out = {"ok": not failed, "targets": names, "failed": failed, "sequential": True, "executionIds": eids}
+    if skipped:
+        out["skipped"] = skipped
+    return out
+
+
+async def _exec_once(rule: dict, action: dict, ev: dict, script, name: str, srvs: list) -> dict:
+    from app.services.executor import run as executor_run
     fut = asyncio.get_running_loop().create_future()
 
     async def _done(eid):
@@ -141,17 +171,16 @@ async def _run_script(rule: dict, action: dict, ev: dict) -> dict:
         script_name=name, script_id=str(action["scriptId"]), started_by=str(rule["operator_id"]),
         started_by_username=f"automatizacija: {rule['name']}", notify=False,
         rule_id=str(rule["id"]), trigger_source="automation", on_complete=_done)
-    names = [x["name"] for x in srvs]
     try:
         await asyncio.wait_for(fut, SCRIPT_WAIT_SEC)
     except asyncio.TimeoutError:
-        return {"ok": False, "executionId": eid, "targets": names, "error": "Skripta nije zavrsena na vreme"}
+        return {"ok": False, "executionId": eid, "failed": [x["name"] for x in srvs],
+                "error": "Skripta nije zavrsena na vreme"}
     st = await fetchrow("SELECT status, error_count FROM executions WHERE id=$1", eid)
     failed = [r["server_name"] for r in await fetch(
         "SELECT server_name FROM execution_results WHERE execution_id=$1 AND status <> 'success' ORDER BY server_name", eid)]
     ok = bool(st) and st["status"] == "done" and not st["error_count"]
-    return {"ok": ok, "executionId": eid, "execStatus": st["status"] if st else None,
-            "targets": names, "failed": failed}
+    return {"ok": ok, "executionId": eid, "execStatus": st["status"] if st else None, "failed": failed}
 
 
 async def _script_busy(tid: str, action: dict, ev: dict) -> str | None:

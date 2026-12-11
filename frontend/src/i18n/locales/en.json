@@ -999,7 +999,13 @@
         "addresses": "Step {{n}}: enter at least one address",
         "minutes": "Step {{n}}: the wait must be from 1 to 1440 min",
         "waitLast": "The 'Wait' step cannot be the last one"
-      }
+      },
+      "parallel": "At the same time on all servers",
+      "sequential": "In order, one by one",
+      "seqShort": "in order",
+      "orderHint": "Change the order by dragging the servers with the mouse.",
+      "sequentialHint": "The script moves to the next server only when it finishes on the previous one, in the order of the list (drag with the mouse). If it fails on a server, “On failure” applies: stop or continue with the next server.",
+      "skippedOn": "not started on: {{names}}"
     },
     "test": {
       "button": "Test",
@@ -1135,7 +1141,8 @@
       "nameRequired": "Name is required",
       "chooseScript2": "Choose a script",
       "chooseServer": "Choose at least one server",
-      "saveError": "Error while saving"
+      "saveError": "Error while saving",
+      "orderHint": "The order of the list (drag with the mouse) is the queue: the first N (parallel) start right away, the next one as soon as a slot frees up. For strictly one by one, set parallel = 1."
     },
     "cal": {
       "today": "Today",

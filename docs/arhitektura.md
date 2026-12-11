@@ -305,6 +305,9 @@ kao `snmp.py`).
     događaja) ili listu id-jeva (`step_targets`); stari oblik `runOn` prevodi `norm_action` (i
     migracija u `schema.sql`). Obrisan resurs izlazi iz ciljeva (`_purge_targets`), pravilo čiji
     korak ostane bez cilja se briše. Skripta čeka kraj izvršavanja, pa tek onda ide sledeći korak.
+    Lista ciljeva čuva redosled; `sequential: true` (ORDER_PICK_V1, samo za 2+ servera) pokreće
+    skriptu server po server tim redom (posebno izvršavanje po serveru), a pri neuspehu važi
+    `onError` koraka — ishod ima `failed` i `skipped` (nepokrenuti).
     Ishod po koraku ide u `automation_events.results[].steps` (`n`, `type`, `ok`, `error`, …) i
     ažurira se posle svakog koraka.
   - Ugrađeni koraci (`automation_actions.py`): **`wait`** (pauza: red `automation_pending`
@@ -369,6 +372,9 @@ Pravila patching politika (`patch_schedule.py`):
 - Obuhvat je `schedules.server_ids`: prazna lista = politika tenanta, inače politika servera za
   izabrane servere (`server_id` se više ne koristi; PATCH_MULTI_V1). Brisanje servera ga uklanja iz
   lista; politika kojoj je bio jedini server briše se zajedno sa njim (audit `schedule.delete`).
+- Redosled u `server_ids` je redosled izvršavanja (ORDER_PICK_V1, `servers_for`: `array_position`):
+  serveri ulaze u semafor `max_parallel` tim redom, pa je lista red čekanja; `max_parallel = 1` =
+  strogo jedan po jedan. Politika tenanta ide po imenu.
 - Politika na nivou servera potpuno zamenjuje politike tenanta za taj server. Neaktivna politika
   servera vraća server pod politike tenanta. Potpuno isključenje je prekidač „Bez automatskog
   patchinga“.
@@ -390,6 +396,9 @@ Pravila patching politika (`patch_schedule.py`):
 
   Aplikacija prati izvršavanje čitanjem log fajla, pa pad konekcije ili restart aplikacije ne
   prekidaju ažuriranje. Posle restarta `patching.recover()` nastavlja praćenje.
+  Pri gašenju aplikacije otkazani zadatak (`asyncio.CancelledError`) u `run_apply`, `run_reboot` i
+  `run_schedule` samo zatvara SSH i prekida se — ne upisuje ishod, ne vraća pauzirane updatere, ne
+  šalje audit ni mejl (GRACEFUL_CANCEL_V1); to posle starta rade `recover()` funkcije.
 - Povratak posle restarta servera se proverava SSH heartbeat-om i promenom `boot_id`.
 - Za vreme primene server je utišan (`patch_mute_until`).
 - Linux logika (Debian/Ubuntu, pripremljeno za RHEL/Alpine) prilagođena je iz InfraLoom-a (MIT);

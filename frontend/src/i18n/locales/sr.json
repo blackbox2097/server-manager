@@ -1018,7 +1018,13 @@
         "addresses": "Korak {{n}}: upiši bar jednu adresu",
         "minutes": "Korak {{n}}: čekanje mora biti od 1 do 1440 min",
         "waitLast": "Korak „Sačekaj“ ne može biti poslednji"
-      }
+      },
+      "parallel": "Istovremeno na svim serverima",
+      "sequential": "Redom, jedan po jedan",
+      "seqShort": "redom",
+      "orderHint": "Redosled se menja prevlačenjem servera mišem.",
+      "sequentialHint": "Skripta ide na sledeći server tek kad se završi na prethodnom, po redosledu iz liste (prevuci mišem). Ako ne uspe na nekom serveru, važi „Pri neuspehu“: stani ili nastavi sa sledećim serverom.",
+      "skippedOn": "nije pokrenuto na: {{names}}"
     },
     "test": {
       "button": "Test",
@@ -1158,7 +1164,8 @@
       "nameRequired": "Naziv je obavezan",
       "chooseScript2": "Odaberi skriptu",
       "chooseServer": "Odaberi bar jedan server",
-      "saveError": "Greška pri čuvanju"
+      "saveError": "Greška pri čuvanju",
+      "orderHint": "Redosled iz liste (prevuci mišem) je red čekanja: prvih N (paralelno) kreće odmah, sledeći čim se oslobodi mesto. Za strogo jedan po jedan postavi paralelno = 1."
     },
     "cal": {
       "today": "Danas",

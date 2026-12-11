@@ -130,6 +130,12 @@ napraviti git tag `vX.Y.Z`.
 - Ograničenje okidanja pravila na sat (podrazumevano 10), dugme **Test** u formi (šta bi se
   izvršilo, bez izvršavanja), ishod po koraku u tabu Događaji, pravilo prekinuto restartom
   aplikacije označeno je kao takvo. Za pravljenje pravila više nije potrebna nijedna skripta.
+- Ispravka: restart Server Managera dok traje patching servera mogao je da označi ažuriranje kao
+  neuspešno (iako je nastavilo na serveru), da pre vremena ponovo pokrene pauzirane automatske
+  updatere i da pošalje lažan „Patching neuspešan“; sada se praćenje posle starta samo nastavlja.
+- **Redosled servera** prevlačenjem mišem: u koraku skripte (uz izbor „istovremeno“ ili „redom,
+  jedan po jedan“) i u patching politici za izabrane servere (redosled = red čekanja uz „Paralelno
+  servera“).
 
 ## [1.0.0] — 2026-12-04
 

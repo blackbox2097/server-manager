@@ -93,12 +93,13 @@ async def fire(row: dict, occ: datetime, manual: bool, user: dict | None = None)
 # ── ko je obuhvacen ───────────────────────────────────────────────────────────
 async def servers_for(sched: dict) -> list[dict]:
     """Politika servera -> taj server. Politika tenanta -> serveri tenanta koji nemaju
-    sopstvenu politiku. Iskljuceni serveri nikad."""
+    sopstvenu politiku. Iskljuceni serveri nikad.
+    ORDER_PICK_V1: izabrani serveri idu redosledom iz politike (red cekanja uz max_parallel)."""
     if sched.get("server_ids"):
         rows = await fetch(
             """SELECT id, name, patch_require_approval FROM servers
                WHERE id = ANY($1::uuid[]) AND active AND NOT patch_automation_off AND os_type = ANY($2::text[])
-               ORDER BY name""",
+               ORDER BY array_position($1::uuid[], id)""",
             list(sched["server_ids"]), list(svc.PATCHABLE_OS))
     else:
         rows = await fetch(
@@ -296,6 +297,7 @@ async def run_schedule(srid: str, tid: str):
         return
     _running.add(srid)
     results: list[dict] = []
+    cancelled = False   # GRACEFUL_CANCEL_V1: pri gasenju recover() zatvara izvrsavanje kao prekinuto i salje mejl
     try:
         # izvrsavanja jednog tenanta idu jedno za drugim, redom kojim su zakazana --
         # zakljucavanje je PRVI await, da red ostane hronoloski
@@ -331,12 +333,17 @@ async def run_schedule(srid: str, tid: str):
             await asyncio.gather(*(one(s) for s in servers))
             await execute("UPDATE schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
                           srid, results)
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
     except Exception as e:
         logger.exception(f"patch politika {srid}")
         await execute("UPDATE schedule_runs SET status='done', finished_at=NOW(), summary=$2 WHERE id=$1",
                       srid, results + [{"server": "—", "result": "failed", "note": f"greška: {e}"[:300]}])
     finally:
         _running.discard(srid)
+        if cancelled:
+            raise asyncio.CancelledError()
         try:
             await send_summary(srid)
         except Exception as e:
